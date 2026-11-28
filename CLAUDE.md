@@ -983,7 +983,8 @@ repos/betyourluck/winget-pkgs/git/refs/heads/master -f sha=<本家の先頭> -F 
 0.7.0 = PR #478283（2026-11-12 08:41 UTC 提出 = publish の 50 秒後。wingetcreate で通った。2026-11-12 09:49 UTC マージ = publish の 1 時間 8 分後。2026-11-15 に `winget search` が 0.7.0 を返すことを確認）/
 0.7.1 = PR #481489（2026-11-16 11:27 UTC 提出 = publish の 55 秒後。wingetcreate で通った。2026-11-16 12:25 UTC マージ = publish の 59 分後。2026-11-19 に `winget search` が 0.7.1 を返すことを確認）/
 0.7.2 = PR #486194（2026-11-22 02:40 UTC 提出 = publish の 47 秒後。wingetcreate で通った。2026-11-22 03:37 UTC マージ = publish の 58 分後。2026-11-27 に `winget search` が 0.7.2 を返すことを確認）/
-0.7.3 = PR #491181（2026-11-27 13:47 UTC 提出 = publish の 52 秒後。wingetcreate で通った。2026-11-27 14:39 UTC マージ = publish の 53 分後。2026-11-28 に `winget search` が 0.7.3 を返すことを確認）。** 所要を測れた update PR
+0.7.3 = PR #491181（2026-11-27 13:47 UTC 提出 = publish の 52 秒後。wingetcreate で通った。2026-11-27 14:39 UTC マージ = publish の 53 分後。2026-11-28 に `winget search` が 0.7.3 を返すことを確認）/
+0.7.4 = PR #491996（2026-11-28 20:47 UTC 提出 = publish の 58 秒後。wingetcreate で通った。マージ待ち）。** 所要を測れた update PR
 （0.1.12 / 0.2.0〜0.2.5 / 0.3.2〜0.3.7 / 0.4.0 / 0.5.0 / 0.6.0〜0.6.9 / 0.7.0〜0.7.3）は、**0.3.4 を除く全部が 46 分〜3 時間 52 分・
 中央値 1 時間前後、0.3.4 だけ 29 時間**。自動検証は毎回 1 時間以内に終わり、幅を作っているのは人の承認の待ち。
 **古い版は壊れずに止まる**（エラーが出ないので気づく契機が無い）ので、
@@ -3187,8 +3188,11 @@ D5 の検査でボタンが死ぬ」と指摘したが、**承認待ちが出る
 ## 現在地（2026-11-29 更新）
 
 **判断役をグループの非表示に連動させた**（上の「判断役をグループの非表示に連動させる」の節が正。表示だけ・Spec 不要）。
-**実機は未確認**。配布物にはまだ入っていない — 次のタグのノートの「利用者が負う条件」の候補 = 連動は地図だけで左の
-「判断特化」の一覧には効かない / v0.7.3 以前で開いても欄は未知の欄として残る（UnknownFields）が、旧版の画面では選べない。
+**`v0.7.4` = `7186177` で 4 経路に配った**（接地の告知の書き換えと切れた答えの注記も初めて配布物に入った。タグ履歴が正）。
+publish 2026-11-28 20:46:59 UTC / winget PR #491996（20:47:57 UTC 提出・マージ待ち）/ tap `2fbd4a1`。
+連動は Windows の開発ビルドで試された跡が `world.json` にある（利用者の報告は受けていない）。
+**次の一手**: winget 0.7.4（PR #491996）のマージ確認 → タグ履歴と winget の節へ書き戻し / 切れた答えの注記を実機で見る
+（`output cut:` の行はまだログに 0 本）/ 11-28 の節の残り（hydrogen の読み込みトークンの課金・書き換えた告知で 3.5-flash-lite と 4-neon）。
 
 ## 現在地（2026-11-28 更新）
 
@@ -5327,6 +5331,15 @@ P4 は D12 どおり単独コミット = revert 単位が撤去に一致）。
   **タグは利用者、publish・winget・tap は Neo** — winget 0.7.3 = PR #491181（`gh repo sync` → `wingetcreate update … --out` で生成して確かめてから
   `wingetcreate submit --token`。`InstallerLocale` 無し・ProductCode は `{6A5AC8BF-…}`・`InstallerSha256` は Release の digest と一致。13:47:51 UTC 提出 =
   publish の 52 秒後。14:39:51 UTC マージ = publish の 53 分後）/ tap `e0ea261`（sha256 は Release API の `digest`）/ LP は `releases/latest` なので触らない
+- **`v0.7.4` = `7186177`（2026-11-29 JST タグ。7 コミット・うちコードは 3 本 — 接地の告知を書き換える（`fc2cea2`）/ 出力の上限で切れた答えに
+  切れたと書く（`8b24c9b`・`failures.md` #163）/ 判断役をグループの非表示に連動させる（`7186177`））**。3 OS 緑（1 度目で通った・33 分）・
+  アセット 7 件・publish 2026-11-28 20:46:59 UTC。パスとプロセスに触れていないので Docker の Linux では回していない。ノートは英・中・日の 3 部で、
+  主題は判断役の連動と切れた答えの注記、「利用者が負う条件」3 つ（Google グラウンディングを使うサーヴァントは更新後に入力キャッシュを 1 回書き直す /
+  v0.7.3 以前で開くと連動の設定は残るが効かない / Windows の開発ビルドで試したのは連動だけで、切れた答えの文と Gemini の告知は自動テストだけ・
+  macOS と Linux は未確認）。連動を試した根拠は `world.json` の保存の跡（判断役「窓口」に `hideWithGroup`・開発ビルドの起動の後に保存）で、
+  利用者の報告ではない。**タグは利用者、publish・winget・tap は Neo** — winget 0.7.4 = PR #491996（`gh repo sync` → `wingetcreate update … --out`
+  で生成して確かめてから `wingetcreate submit --token`。`InstallerLocale` 無し・ProductCode は `{320F2517-…}`・`InstallerSha256` は Release の
+  digest と一致。20:47:57 UTC 提出 = publish の 58 秒後。マージ待ち）/ tap `2fbd4a1`（sha256 は Release API の `digest`）/ LP は `releases/latest` なので触らない
 - **`v0.7.2` = `f119061`（2026-11-22 JST タグ。18 コミット — Spec 77 の A〜C 群と #8b、Gemini 4 の `thought_signature` の 400（#162）、
   タイムアウトの案内、新しいテンプレートとサーヴァントの既定値の引き上げ、Spec 78（同梱の `fetch`）の起票から Done）**。3 OS 緑・アセット 7 件・
   publish 2026-11-22 02:39:35 UTC。**1 度目のタグ（利用者が `fea3fca` に打った）は Ubuntu だけ赤** — Spec 77 の A 群で足した `process.rs` のテスト
