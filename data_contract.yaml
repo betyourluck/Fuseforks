@@ -341,8 +341,9 @@ enums:
         sessions: TableDefinition<&str, &[u8]>        # key = session_id, value = SessionMeta(JSON)
         records:  TableDefinition<(&str, u64), &[u8]> # key = (session_id, seq), value = Record(JSON)
       SessionMeta (JSON):
-        { title, createdAt, updatedAt, parentId?, forkedAtSeq?, recordCount }
-        title は自動生成 (最初のユーザー発話の先頭 30 字)。
+        { title, createdAt, updatedAt, parentId?, forkedAtSeq?, recordCount,
+          participants?, messageCount? }   # 最後の 2 つは Spec 79 (末尾の「Spec 79 改訂」が正)
+        title は自動生成 (最初のユーザー発話の先頭 30 字)。Spec 79 から rename_session で書き換えられる。
         parentId / forkedAtSeq は fork で生まれたときだけ入る。
         「最新」の判定は **updatedAt** で行う (session_id の辞書順に依存しない)。
       Record は **5 種別で閉じる** (kind の閉じた列挙。~~3 種別~~ → **Spec 39 P0 で
@@ -579,6 +580,7 @@ enums:
       P3 で着地した投影 (2026-08-03):
         IPC 7 本: list_sessions / current_session / resume_session /
         list_fork_points / fork_session / delete_session / export_session。
+        (Spec 79 で rename_session / list_busy_sessions / session_preview を足す — 末尾の「Spec 79 改訂」)
         **create_session の IPC は作らない** — 新規チャットは reset_conversation が
         担うので、同じ操作の入口を 2 つ作らない。
         UI は会話ペインのヘッダに「会話一覧」ボタン + SessionDialog.vue
@@ -618,6 +620,56 @@ enums:
         比較: SQLite FTS5 の既定 unicode61 は**日本語で 0 件ヒット**、
         tokenize='trigram' なら全ヒット — 日本語検索に形態素解析は要らない
         (lindera の 451 依存を外した根拠)
+      Spec 79 改訂 (会話一覧を 2 ペインにする・2026-12-03 P0 凍結。実装は P1 / P2):
+        1. SessionMeta に participants? / messageCount? の 2 欄を足す。**保存の型は Option**
+           (participants: Option<Vec<AgentId>> / message_count: Option<u64>・skip_serializing_if = is_none)。
+           **None = まだ数えていない / Some = 全部数えた。** 非 Option + serde(default) にすると
+           「欄の無い旧い会話」と「発話 0 件の新しい会話 (空・System 行だけ)」がどちらも [] / 0 に読めて
+           区別できない。
+        2. 数え方 (Record::Message だけを見る。exchange / summary / turn / assist は数えない):
+           participants = from / to が Endpoint::Agent の個体を**初めて現れた順**に。User / System /
+           External は入れない。messageCount = from が User / Agent / External の Message の数
+           (**System の行は数えない** — 入退室や予定の告知で増える数を「発話」と呼ばない)。
+        3. 更新は **append の同じトランザクション**で、**Some のときだけ**足す (None の会話へ発話を足しても
+           None のまま — 途中から数えた値を「全部数えた値」と読ませない)。create_session は Some([]) /
+           Some(0) で始める。fork_session は複製したレコードから 2 つを数え直して Some で書く
+           (写した範囲が親と違う)。**fork_session は親の title をそのまま写す** (既存の挙動。手で付けた
+           名前も写る。だから「親の表題を出す」は分岐の子の区別の材料にならない)。
+        4. **欠けた会話の埋め方**: SessionStore::open の直後に 1 回、None の会話だけレコードを走査して
+           Some で書き戻す (会話ごとに 1 トランザクション。失敗した会話は WARN 1 行で None のまま・
+           起動は止めない)。旧版 (v0.7.4 以前) は未知の欄を読み飛ばし、append でメタを書き直すと 2 欄を
+           消す (failures.md #112 の形) — 消えた欄は None に読め、次に新版で開いたときこの手順で埋まる。
+           2 欄は数え直せる値なので、旧版で開いて失われる情報は無い。
+        5. recordCount は残す (RECORD_COUNT_WARN が読む)。**画面の「N 件」は messageCount へ替え、
+           recordCount は画面に出さない** (全種別のレコード数で、1 往復でおよそ 4 件増える)。
+           画面は None を「—」と出す。
+        6. **改名** Orchestrator::rename_session(id, title) / IPC rename_session。前後の空白を落とした結果が
+           空でなければ title に書く — 上限 **80 字 (chars().count()。バイトではない)**・**改行を含めば拒否**。
+           超過と改行はエラー INVALID_SESSION_TITLE (保存しない)。空なら title を**レコードから組み直す**
+           (auto_title と同じ規則 = 最初の from = User の Message の先頭 30 字・空白を潰す。まだ無ければ空)。
+           **改名は updatedAt を変えない** (整理のための改名で一覧の先頭へ上がらないように)。
+           **「手で付けたか」の欄は持たない** (titleSource は rev2 で外した — 読む箇所が無く、旧版で
+           開くと消えるだけの情報になる)。append の自動の表題は今どおり title が空のときだけ動くので、
+           手で付けた名前は上書きされない。表題は Record にも履歴にもプロンプトにも入らない。
+           居ない会話は SESSION_NOT_FOUND。処理中でも改名できる (メタだけの書き込みで、参照の表に触らない)。
+        7. **処理中の会話** Orchestrator::busy_sessions() / IPC list_busy_sessions() → 会話 ID の列。
+           材料は **delete_session が SESSION_BUSY を判定するのと同じ SessionRefs の表** (生きている
+           強い参照のある ID。表の lock 1 回で写す)。画面の印とコアの拒否を別の述語に割らない —
+           state.typingSession から作らない (生成中の個体しか持たず、受信箱で待つ依頼・確認待ちの計画・
+           予定の後処理・要約・下書き補助を数えない)。写しはその時点のもので、削除の可否は今どおりコアが決める。
+           保存先の無い村は空の列。
+        8. **取り直しはダイアログが開いている間だけ、2 秒ごと** (開いた直後と、削除が SESSION_BUSY で
+           断られた直後にも取る)。イベントを契機にしない — 参照を手放す経路の多くはイベントを出さない
+           (SessionUpdated は開いていない会話へ書いたときだけ・計画の破棄・予定の後処理・要約・下書き補助の
+           終わりは何も出さない)。参照が 0 になった瞬間にイベントを出す形 (Ticket の Drop から送る) は
+           採らない — Drop は任意の文脈で走る。上の「一覧は常時追いかけない」は一覧 (list_sessions) の
+           規律で、処理中の写しの取り直しはそれと別。
+        9. **プレビュー** Orchestrator::session_preview(id) / IPC session_preview → AgentMessage の列
+           (古い順)。コアが末尾から逆順に走査し、**from が System でない Message を 8 件**集める
+           (tail_messages と同じ走査に送り手の条件を足した SessionStore の関数)。画面で System を落とす形は
+           採らない — System 行が続くと発話のある会話のプレビューが空になる。開いている会話も同じ IPC で読む。
+           居ない会話は SESSION_NOT_FOUND。
+        10. 外へ送るものは増えない (3 本ともローカルの IPC)。プロンプト・ログの行・統計は変わらない。
 
     session_binding_contract: |
       会話を依頼の根に結び付ける (Spec 75 rev3・2026-11-12 P0 で凍結。実装は P1 から)。
@@ -3417,6 +3469,7 @@ entities:
       - SESSION_BUSY            # Spec 75。消そうとした会話にまだ処理が残っている (その会話の SessionRef を
                                 # 封筒・承認待ちの波・予定の後処理・要約・下書き補助のどれかが持っている)。
                                 # 開いているかを問わない (session_binding_contract 凍結 11)
+      - INVALID_SESSION_TITLE   # Spec 79。rename_session の名前が 80 字 (chars) を超えるか改行を含む (保存しない)
       - SESSION_STORE_LOCKED    # Spec 64 (P0 凍結・2026-10-06 P2 着地)。sessions.redb を別のプロセスが開いている
                                 # (redb の DatabaseAlreadyOpen)。bootstrap はこれだけを止める
       - INVALID_TOKEN_BUDGET    # Spec 13。set_token_budget の Some(0)。0 のマジック値を作らない
@@ -4125,12 +4178,15 @@ entities:
       meta: SessionMeta
   SessionMeta:
     fields:
-      title: String                # 最初のユーザー発話の先頭 30 字 (文字数。バイトではない)
+      title: String                # 最初のユーザー発話の先頭 30 字 (文字数。バイトではない)。
+                                   # Spec 79 から rename_session で書き換えられる (80 字まで・改行なし)
       createdAt: u64               # epoch ms
-      updatedAt: u64               # epoch ms。**一覧の並びと「最新」の判定はこれ**
+      updatedAt: u64               # epoch ms。**一覧の並びと「最新」の判定はこれ**。改名では動かない (Spec 79)
       parentId: String | 省略       # 分岐で生まれたときだけ出る
       forkedAtSeq: u64 | 省略       # 同上。**この seq を含めて**複製された
-      recordCount: u64
+      recordCount: u64             # 全種別のレコード数。画面には出さない (Spec 79)
+      participants: AgentId[] | 省略 # Spec 79。Message の from / to に現れた Agent (初出順)。省略 = まだ数えていない
+      messageCount: u64 | 省略      # Spec 79。from が User / Agent / External の Message の数。省略 = まだ数えていない
   ForkPoint:
     description: 分岐できる地点 (Spec 12 P3)。fork の UI が枝を切る位置を選ぶための投影
     fields:

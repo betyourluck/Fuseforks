@@ -8747,7 +8747,8 @@ FSF の立場では派生物で逃げられず、MPL 2.0 にすれば**ファイ
 
 - [Spec 79](specs/79_session-dialog-two-pane.md)（会話一覧を 2 ペインにする — 開かずに中身を確かめ、名前と顔ぶれで探す）:
   **Draft rev2・未決 0**（2026-12-03 起票 → 同日、査読 2 系統 = 未決への意見 + 矛盾と未定義の 7 点を反映。採用 7 / 反証 0 →
-  同日、利用者が未決 1（起動の後に `None` の会話だけ埋める）と未決 3（改名 80 字）を推しで確定）。
+  同日、利用者が未決 1（起動の後に `None` の会話だけ埋める）と未決 3（改名 80 字）を推しで確定 → 同日 **P0 完了** = `data_contract.yaml` の `session_store` に「Spec 79 改訂」10 項目・
+  `entities` の `SessionMeta`・エラーコード `INVALID_SESSION_TITLE`）。
   起点は利用者が持ち込んだ外部のデザインレビュー。骨格 = 880×600 の 2 ペイン（行は選ぶだけ・開くのは右の「開く」か
   ダブルクリック）/ `SessionMeta` に `participants`・`messageCount` を **`Option`** で（`None` = まだ数えていない。非 `Option` +
   `serde(default)` では欄の欠けと発話 0 件が区別できない）・`open` の後に `None` の会話だけ埋める・`recordCount` は画面から外す /
