@@ -317,7 +317,7 @@
 プレビューの watch が「選択は同じ id・`selected?.meta.updatedAt` だけが消えた」として動き、消えた会話を読みに行っていた。
 処方 = `lib/sessionList.ts` の `previewTarget(selectedId, sessions)`（一覧に居ない会話は読みに行かない）を watch が通す。
 単体 3 本（`sessionList.test.ts`）+ 走査 1 本（`sessionDialogWiring.test.ts`。修正前に赤を確認）・変異 1 回（常に id を返す → 1 本赤）。
-vitest 1,274・vue-tsc 0。**実機は未確認**。
+vitest 1,274・vue-tsc 0。**実機で確認済み**（2026-12-04 利用者「実機確認できました」。開発ビルド）。
 
 ## 未決
 
