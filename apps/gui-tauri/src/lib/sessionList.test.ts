@@ -10,6 +10,7 @@ import {
   buildSessionList,
   lineageOf,
   matchesSession,
+  previewTarget,
   type SessionGroup,
 } from "./sessionList";
 import { searchTokens } from "./agentSearch";
@@ -202,5 +203,21 @@ describe("avatarSlice", () => {
   it("3 体まで出し、残りの数を返す", () => {
     expect(avatarSlice(["a", "b", "c", "d", "e"])).toEqual({ shown: ["a", "b", "c"], more: 2 });
     expect(avatarSlice(undefined)).toEqual({ shown: [], more: 0 });
+  });
+});
+
+describe("previewTarget", () => {
+  const listed = [session("a", at(3)), session("b", at(2))];
+
+  it("一覧に居る会話はそのまま返す", () => {
+    expect(previewTarget("a", listed)).toBe("a");
+  });
+
+  it("消えた会話（一覧に居ない）は読みに行かない", () => {
+    expect(previewTarget("gone", listed)).toBeNull();
+  });
+
+  it("選んでいなければ読みに行かない", () => {
+    expect(previewTarget(null, listed)).toBeNull();
   });
 });

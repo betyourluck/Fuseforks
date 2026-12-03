@@ -185,6 +185,20 @@ export function lineageOf(sessions: readonly SessionSummary[], session: SessionS
   };
 }
 
+/**
+ * プレビューを読みに行く会話。選んでいても一覧に居なければ `null`（読みに行かない）。
+ *
+ * 削除は一覧を取り直してから戻り、選択の付け替えはその後になる。その間、選んでいる id は
+ * 消えた会話を指したままなので、そのまま読みに行くと保存先が `SESSION_NOT_FOUND` を返す。
+ */
+export function previewTarget(
+  selectedId: string | null,
+  sessions: readonly SessionSummary[],
+): string | null {
+  if (!selectedId) return null;
+  return sessions.some((s) => s.id === selectedId) ? selectedId : null;
+}
+
 /** 一覧の行に出すアバターの上限（4 体目からは「+N」）。 */
 export const AVATAR_LIMIT = 3;
 

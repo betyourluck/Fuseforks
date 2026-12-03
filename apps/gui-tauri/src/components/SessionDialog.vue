@@ -20,7 +20,7 @@ import { askConfirm } from "../composables/useConfirm";
 import { useOrchestrator } from "../composables/useOrchestrator";
 import { avatarHue, avatarInitial } from "../lib/avatar";
 import { startBusyPolling, type BusyPoller } from "../lib/sessionBusy";
-import { avatarSlice, buildSessionList, lineageOf } from "../lib/sessionList";
+import { avatarSlice, buildSessionList, lineageOf, previewTarget } from "../lib/sessionList";
 import type { AgentId, AgentMessage, Endpoint, ForkPoint, SessionSummary } from "../types";
 
 const emit = defineEmits<{
@@ -107,13 +107,16 @@ watch(
       forking.value = false;
       renameDraft.value = null;
     }
-    if (!id) {
+    // 一覧に居ない会話（消した直後で、選択の付け替えがまだ）は読みに行かない。
+    const target = previewTarget(id, sessions.value);
+    if (!target) {
       preview.value = null;
+      previewFailed.value = false;
       return;
     }
     if (!previous || previous[0] !== id) preview.value = null;
     previewFailed.value = false;
-    const messages = await orchestrator.sessionPreview(id);
+    const messages = await orchestrator.sessionPreview(target);
     if (selectedId.value !== id) return;
     preview.value = messages;
     previewFailed.value = messages === null;

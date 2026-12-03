@@ -63,6 +63,16 @@ describe("会話一覧の配線（Spec 79）", () => {
     expect(row).toContain('@dblclick="open(row.session.id)"');
   });
 
+  it("プレビューは一覧に居る会話だけ読む（消した直後に SESSION_NOT_FOUND を出さない）", () => {
+    // 削除は一覧を取り直してから戻る。選択の付け替えはその後なので、間に watch が
+    // 「選択は同じ id・updatedAt だけが消えた」として動き、消えた会話を読みに行っていた。
+    const start = dialog.indexOf("orchestrator.sessionPreview(");
+    expect(start).toBeGreaterThan(0);
+    const watchBody = dialog.slice(dialog.lastIndexOf("watch(", start), start);
+    expect(watchBody).toContain("previewTarget(id, sessions.value)");
+    expect(dialog.slice(start, start + 60)).toContain("orchestrator.sessionPreview(target)");
+  });
+
   it("body へ出す（会話ペインの container query が fixed の基準を作り、880px が切れる）", () => {
     expect(dialog).toContain('<Teleport to="body">');
   });
