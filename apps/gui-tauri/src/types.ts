@@ -1294,7 +1294,7 @@ export interface PlanWaveRecord {
 /** 保存された会話 1 本の表題と系譜（Spec 12）。 */
 export interface SessionMeta {
   /**
-   * 最初のユーザー発話の先頭 30 字から自動生成される。利用者が書き換えられる（Spec 79 D3・
+   * 最初の依頼（利用者・予定・外部クライアント）の先頭 30 字から自動生成される。利用者が書き換えられる（Spec 79 D3・
    * `renameSession`）。手で付けた名前か自動の表題かは区別しない。
    */
   title: string;

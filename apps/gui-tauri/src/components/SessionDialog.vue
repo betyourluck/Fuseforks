@@ -134,7 +134,7 @@ function stamp(ms: number): string {
 }
 
 function titleOf(session: SessionSummary): string {
-  // 表題は最初のユーザー発話から採るので、まだ誰も話していない会話は空になる。
+  // 表題は最初の依頼（利用者・予定・外部クライアント）から採るので、依頼の無い会話は空になる。
   return session.meta.title || t("session.untitled", { id: session.id.slice(-8) });
 }
 

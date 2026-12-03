@@ -41,7 +41,7 @@
 
 - `SessionMeta { title, createdAt, updatedAt, parentId?, forkedAtSeq?, recordCount }`（`data_contract.yaml` の
   `session_store` に凍結）。メタは `append` の**同じトランザクション**で毎回書き直している
-- `title` は `append` の中で**空のときだけ** `auto_title`（最初の `from = User` の `Message` の先頭 30 字・空白を潰す）で
+- `title` は `append` の中で**空のときだけ** `auto_title`（最初の `from = User` の `Message` の先頭 30 字・空白を潰す。**2026-12-04 に依頼全般へ広げた** — 末尾の「P4 の後に直したもの」）で
   埋まる。**改名の経路は無い**
 - **`recordCount` は全種別のレコード数**（`message` / `exchange` / `summary` / `turn` / `assist`）。1 往復でおよそ 4 件
   増えるので、画面の「12 件」は 3 往復ほど
@@ -318,6 +318,14 @@
 処方 = `lib/sessionList.ts` の `previewTarget(selectedId, sessions)`（一覧に居ない会話は読みに行かない）を watch が通す。
 単体 3 本（`sessionList.test.ts`）+ 走査 1 本（`sessionDialogWiring.test.ts`。修正前に赤を確認）・変異 1 回（常に id を返す → 1 本赤）。
 vitest 1,274・vue-tsc 0。**実機で確認済み**（2026-12-04 利用者「実機確認できました」。開発ビルド）。
+
+**予定から始まった会話に名前が付かず「（まだ発話のない会話 …）発話 9」と出ていた**（同日の画面で見つけ、利用者が直すよう依頼）。
+`auto_title` が `from = User` の発話しか見ていなかった。`fuseforks.log` で f490a25e は Spec 46 の検収の予定が
+`from=system` で依頼した会話だと確かめた。処方 = **表題は最初の「依頼」から採る** — 依頼 = `from = User` / `from = External`
+（MCP の扉）/ `from = System, to = Agent`（予定・承認の続行）。System → User の通知とサーヴァントの発話は依頼ではない。
+規則を広げる前に書かれた会話は `SessionStore::open` の直後に `fill_missing_titles` が埋める（空の表題は「自動」の意味なので
+埋めてよい。手で付けた名前は空ではないので触らない。依頼を持たない会話は起動のたびに読み直す）。ログは埋めたときだけ
+`session store: titled sessions=N/M`。単体 2 本（修正前に 2 本とも赤を確認）。
 
 ## 未決
 

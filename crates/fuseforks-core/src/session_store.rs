@@ -79,7 +79,7 @@ pub const PREVIEW_MESSAGES: usize = 8;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionMeta {
-    /// 表題。最初のユーザー発話の先頭 [`TITLE_MAX_CHARS`] 字から自動生成する。
+    /// 表題。最初の依頼（[`auto_title`]）の先頭 [`TITLE_MAX_CHARS`] 字から自動生成する。
     pub title: String,
     /// 作成時刻（UNIX エポックからのミリ秒）。
     pub created_at: u64,
@@ -527,6 +527,7 @@ impl SessionStore {
         txn.commit().map_err(|e| store.err("確定", e))?;
 
         store.fill_missing_counts();
+        store.fill_missing_titles();
 
         let count = store.list_sessions()?.len();
         if count > SESSION_COUNT_WARN {
@@ -546,7 +547,7 @@ impl SessionStore {
 
     /// 新しいセッションを開く。ID は `{epoch_ms}-{短い乱数}` で時刻順に並ぶ。
     ///
-    /// `title` を省略すると空のまま始まり、**最初のユーザー発話**が積まれた時点で
+    /// `title` を省略すると空のまま始まり、**最初の依頼**（[`auto_title`]）が積まれた時点で
     /// その先頭 [`TITLE_MAX_CHARS`] 字から自動生成される。
     ///
     /// # Errors
@@ -1060,7 +1061,7 @@ impl SessionStore {
     ///
     /// 前後の空白を落とした結果が空でなければその名前を書く — [`SESSION_TITLE_MAX_CHARS`] 字
     /// （`chars().count()`）を超えるか改行を含めば [`CoreError::InvalidSessionTitle`] で何も書かない。
-    /// 空なら**レコードから自動の表題を組み直す**（最初の `from = User` の発話。まだ無ければ空）。
+    /// 空なら**レコードから自動の表題を組み直す**（[`auto_title`] の規則で最初の依頼。まだ無ければ空）。
     ///
     /// **`updatedAt` は変えない** — 整理のための改名で一覧の先頭へ上がらないように。
     /// 「手で付けたか」の印は持たない（`append` の自動の表題は `title` が空のときだけ動くので、
@@ -1092,18 +1093,7 @@ impl SessionStore {
             };
             meta.title = if trimmed.is_empty() {
                 let records = txn.open_table(RECORDS).map_err(|e| self.err("読み込み", e))?;
-                let range = records
-                    .range((session_id, 0u64)..=(session_id, u64::MAX))
-                    .map_err(|e| self.err("読み込み", e))?;
-                let mut found = String::new();
-                for entry in range {
-                    let (_, value) = entry.map_err(|e| self.err("読み込み", e))?;
-                    if let Some(title) = auto_title(&serde_json::from_slice::<Record>(value.value())?) {
-                        found = title;
-                        break;
-                    }
-                }
-                found
+                self.first_auto_title(&records, session_id)?
             } else {
                 trimmed.to_owned()
             };
@@ -1115,6 +1105,89 @@ impl SessionStore {
         }
         txn.commit().map_err(|e| self.err("確定", e))?;
         Ok(written)
+    }
+
+    /// レコードを頭から読み、[`auto_title`] が最初に表題を返したものを使う。無ければ空。
+    fn first_auto_title<T: ReadableTable<(&'static str, u64), &'static [u8]>>(
+        &self,
+        records: &T,
+        session_id: &str,
+    ) -> CoreResult<String> {
+        let range = records
+            .range((session_id, 0u64)..=(session_id, u64::MAX))
+            .map_err(|e| self.err("読み込み", e))?;
+        for entry in range {
+            let (_, value) = entry.map_err(|e| self.err("読み込み", e))?;
+            if let Some(title) = auto_title(&serde_json::from_slice::<Record>(value.value())?) {
+                return Ok(title);
+            }
+        }
+        Ok(String::new())
+    }
+
+    /// 表題が空のまま依頼を持つ会話に表題を付ける。[`Self::open`] の直後に 1 回。
+    ///
+    /// 2026-12-04 より前の [`auto_title`] は `from = User` の発話しか見ず、予定（System → Agent）や
+    /// MCP の扉（External → Agent）から始まった会話は名前が付かないまま残った。**空の表題は「自動」の
+    /// 意味**（改名で空に戻すとレコードから組み直す）なので、ここで埋めてよい。手で付けた名前は
+    /// 空ではないので触らない。対象はレコードを持つ空の表題の会話だけで、依頼を 1 件も持たない会話は
+    /// 起動のたびに読み直す（数は少なく、読み直すほうが「読んだか」の印を持つより単純）。
+    /// **失敗した会話は WARN 1 行で空のまま残し、起動は止めない。**
+    fn fill_missing_titles(&self) {
+        let pending: Vec<String> = match self.list_sessions() {
+            Ok(list) => list
+                .into_iter()
+                .filter(|summary| summary.meta.title.is_empty() && summary.meta.record_count > 0)
+                .map(|summary| summary.id)
+                .collect(),
+            Err(err) => {
+                note!("WARN session store: 表題を付ける前に会話の一覧を読めませんでした — {err}");
+                return;
+            }
+        };
+        let mut titled = 0usize;
+        for id in &pending {
+            match self.fill_title(id) {
+                Ok(true) => titled += 1,
+                Ok(false) => {}
+                Err(err) => note!(
+                    "WARN session store: 会話 `{id}` に表題を付けられませんでした（次に開くとき付け直します）— {err}"
+                ),
+            }
+        }
+        if titled > 0 {
+            note!("session store: titled sessions={titled}/{}", pending.len());
+        }
+    }
+
+    /// 1 つの会話の表題をレコードから組み、空でなければ書く。書いたら `true`。
+    fn fill_title(&self, session_id: &str) -> CoreResult<bool> {
+        let txn = self.db.begin_write().map_err(|e| self.err("開始", e))?;
+        {
+            let mut sessions = txn.open_table(SESSIONS).map_err(|e| self.err("書き込み", e))?;
+            let mut meta = {
+                let guard = sessions
+                    .get(session_id)
+                    .map_err(|e| self.err("読み込み", e))?
+                    .ok_or_else(|| CoreError::SessionNotFound(session_id.to_owned()))?;
+                serde_json::from_slice::<SessionMeta>(guard.value())?
+            };
+            if !meta.title.is_empty() {
+                return Ok(false);
+            }
+            let records = txn.open_table(RECORDS).map_err(|e| self.err("読み込み", e))?;
+            let title = self.first_auto_title(&records, session_id)?;
+            if title.is_empty() {
+                return Ok(false);
+            }
+            meta.title = title;
+            let encoded = serde_json::to_vec(&meta)?;
+            sessions
+                .insert(session_id, encoded.as_slice())
+                .map_err(|e| self.err("書き込み", e))?;
+        }
+        txn.commit().map_err(|e| self.err("確定", e))?;
+        Ok(true)
     }
 
     /// 顔ぶれと発話数を持たない会話を数えて埋める（Spec 79 改訂 4）。[`Self::open`] の直後に 1 回。
@@ -1227,14 +1300,23 @@ struct ExportLine<'a> {
     record: &'a Record,
 }
 
-/// 最初のユーザー発話から表題を作る。ユーザー発話でなければ `None`。
+/// 会話の最初の依頼から表題を作る。依頼でなければ `None`。
+///
+/// 依頼 = 利用者の発話（`from = User`）・MCP の扉の依頼（`from = External`）・サーヴァントへ届いた
+/// System の配送（予定・承認の続行。`from = System, to = Agent`）。**System → User の通知（入退室・
+/// エラー）とサーヴァントの発話は依頼ではない**ので表題にしない。2026-12-04 までは `User` だけを
+/// 見ており、予定から始まった会話は発話があっても名前が付かなかった。
 ///
 /// 改行は空白へ潰す。一覧は 1 行で並ぶので、改行が入ると表題が崩れる。
 fn auto_title(record: &Record) -> Option<String> {
     let Record::Message(message) = record else {
         return None;
     };
-    if !matches!(message.from, Endpoint::User) {
+    let is_request = matches!(
+        (&message.from, &message.to),
+        (Endpoint::User | Endpoint::External { .. }, _) | (Endpoint::System, Endpoint::Agent { .. })
+    );
+    if !is_request {
         return None;
     }
     let flattened = message.content.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -1401,6 +1483,74 @@ mod tests {
             title,
             "一度決まった表題は後の発話で上書きしない"
         );
+    }
+
+    /// 利用者が一度も話していない会話も、サーヴァントへ届いた最初の依頼から表題が付く
+    /// （予定の配送 = System → Agent / MCP の扉 = External → Agent）。System → User の通知は
+    /// 依頼ではないので表題にしない。
+    #[test]
+    fn title_comes_from_the_first_request_to_a_servant() {
+        let dir = TempDir::new();
+        let store = SessionStore::open(dir.db()).expect("開けること");
+
+        let scheduled = store.create_session(None).unwrap();
+        store
+            .append(&scheduled, &Record::message(AgentMessage::new(
+                Endpoint::System,
+                Endpoint::User,
+                "ザリが入室しました",
+                0,
+            )))
+            .unwrap();
+        assert_eq!(store.session_meta(&scheduled).unwrap().unwrap().title, "", "通知は表題にしない");
+        store
+            .append(&scheduled, &Record::message(AgentMessage::new(
+                Endpoint::System,
+                Endpoint::Agent { id: agent() },
+                "【定期実行: 朝の確認】\n株価を調べて",
+                0,
+            )))
+            .unwrap();
+        assert_eq!(
+            store.session_meta(&scheduled).unwrap().unwrap().title,
+            "【定期実行: 朝の確認】 株価を調べて"
+        );
+
+        let external = store.create_session(None).unwrap();
+        store
+            .append(&external, &Record::message(AgentMessage::new(
+                Endpoint::External { client: "claude-code".to_owned() },
+                Endpoint::Agent { id: agent() },
+                "外からの依頼",
+                0,
+            )))
+            .unwrap();
+        assert_eq!(store.session_meta(&external).unwrap().unwrap().title, "外からの依頼");
+    }
+
+    /// 規則を広げる前に書かれた会話（表題が空のまま依頼を持つ）は、開いた直後に埋まる。
+    /// 空の表題は「自動」の意味なので（改名で空に戻すと組み直す）、埋めてよい。
+    #[test]
+    fn an_untitled_conversation_with_a_request_is_titled_on_open() {
+        let dir = TempDir::new();
+        let id;
+        {
+            let store = SessionStore::open(dir.db()).unwrap();
+            id = store.create_session(None).unwrap();
+            store
+                .append(&id, &Record::message(AgentMessage::new(
+                    Endpoint::System,
+                    Endpoint::Agent { id: agent() },
+                    "【定期実行: 検収】 確かめて",
+                    0,
+                )))
+                .unwrap();
+            let mut meta = store.session_meta(&id).unwrap().unwrap();
+            meta.title = String::new();
+            store.put_meta(&id, &meta).unwrap();
+        }
+        let store = SessionStore::open(dir.db()).unwrap();
+        assert_eq!(store.session_meta(&id).unwrap().unwrap().title, "【定期実行: 検収】 確かめて");
     }
 
     fn sample_turn(stop: TurnStop) -> TurnRecord {

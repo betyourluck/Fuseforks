@@ -317,7 +317,7 @@ export function dismissToast(id: number): void {
 }
 
 /**
- * 会話の表示名（一覧の表題。まだ誰も話していない会話は ID の末尾）。
+ * 会話の表示名（一覧の表題。依頼の無い会話は ID の末尾）。
  * 一覧（`state.sessions`）に無ければ ID の末尾で出す — 一覧は常時は追いかけていない。
  */
 function sessionTitle(sessionId: string): string {

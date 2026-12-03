@@ -343,7 +343,7 @@ enums:
       SessionMeta (JSON):
         { title, createdAt, updatedAt, parentId?, forkedAtSeq?, recordCount,
           participants?, messageCount? }   # 最後の 2 つは Spec 79 (末尾の「Spec 79 改訂」が正)
-        title は自動生成 (最初のユーザー発話の先頭 30 字)。Spec 79 から rename_session で書き換えられる。
+        title は自動生成 (最初の依頼の先頭 30 字。依頼 = from User / External、または from System to Agent。2026-12-04 から — それまでは from User だけ)。Spec 79 から rename_session で書き換えられる。
         parentId / forkedAtSeq は fork で生まれたときだけ入る。
         「最新」の判定は **updatedAt** で行う (session_id の辞書順に依存しない)。
       Record は **5 種別で閉じる** (kind の閉じた列挙。~~3 種別~~ → **Spec 39 P0 で
@@ -646,7 +646,7 @@ enums:
         6. **改名** Orchestrator::rename_session(id, title) / IPC rename_session。前後の空白を落とした結果が
            空でなければ title に書く — 上限 **80 字 (chars().count()。バイトではない)**・**改行を含めば拒否**。
            超過と改行はエラー INVALID_SESSION_TITLE (保存しない)。空なら title を**レコードから組み直す**
-           (auto_title と同じ規則 = 最初の from = User の Message の先頭 30 字・空白を潰す。まだ無ければ空)。
+           (auto_title と同じ規則 = 最初の依頼の先頭 30 字・空白を潰す。まだ無ければ空)。
            **改名は updatedAt を変えない** (整理のための改名で一覧の先頭へ上がらないように)。
            **「手で付けたか」の欄は持たない** (titleSource は rev2 で外した — 読む箇所が無く、旧版で
            開くと消えるだけの情報になる)。append の自動の表題は今どおり title が空のときだけ動くので、
@@ -4178,7 +4178,7 @@ entities:
       meta: SessionMeta
   SessionMeta:
     fields:
-      title: String                # 最初のユーザー発話の先頭 30 字 (文字数。バイトではない)。
+      title: String                # 最初の依頼の先頭 30 字 (文字数。バイトではない。依頼の定義は session_store の節)。
                                    # Spec 79 から rename_session で書き換えられる (80 字まで・改行なし)
       createdAt: u64               # epoch ms
       updatedAt: u64               # epoch ms。**一覧の並びと「最新」の判定はこれ**。改名では動かない (Spec 79)
