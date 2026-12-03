@@ -264,6 +264,10 @@ function onRenameKey(event: KeyboardEvent): void {
 </script>
 
 <template>
+  <!-- 会話ペインの根は container query のコンテナ（`container-type: inline-size`）で、その封じ込めが
+       `fixed` の基準を作る。中に置くと覆いもダイアログも会話ペインの枠に閉じ込められ、880px が
+       ペインより広いと切れる。`ImagePreview` と同じく body へ出す。 -->
+  <Teleport to="body">
   <div
     class="fixed inset-0 z-40 flex items-center justify-center bg-scrim"
     @click.self="emit('close')"
@@ -620,4 +624,5 @@ function onRenameKey(event: KeyboardEvent): void {
       </div>
     </div>
   </div>
+  </Teleport>
 </template>

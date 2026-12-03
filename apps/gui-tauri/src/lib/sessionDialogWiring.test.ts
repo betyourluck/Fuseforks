@@ -63,6 +63,10 @@ describe("会話一覧の配線（Spec 79）", () => {
     expect(row).toContain('@dblclick="open(row.session.id)"');
   });
 
+  it("body へ出す（会話ペインの container query が fixed の基準を作り、880px が切れる）", () => {
+    expect(dialog).toContain('<Teleport to="body">');
+  });
+
   it("busySessions は guard を通さない（2 秒ごとの失敗で通知を積まない）", () => {
     const orchestrator = code(source("../composables/useOrchestrator.ts"));
     const body = orchestrator.slice(orchestrator.indexOf("busySessions(): Promise<string[]>"));

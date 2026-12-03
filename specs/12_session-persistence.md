@@ -19,6 +19,11 @@ LGTM 時の明記 3 点も凍結済み — `seq` は 0 から単調増加の u64
 `at_seq` **inclusive** / `coversUpToSeq < summary 自身の seq` /
 `SessionMeta { title, createdAt, updatedAt, parentId?, forkedAtSeq?,
 recordCount }`。実装は P1 から。
+**→ 2026-12-03 [Spec 79](79_session-dialog-two-pane.md) で 3 点を改めた**: 会話一覧は 2 ペイン
+（行は選ぶだけ・開くのは「開く」かダブルクリック）/ `SessionMeta` へ `participants?` / `messageCount?` を加算
+（欠けている = まだ数えていない。起動の直後に埋める。既存の欄のシリアライズは不変）し、**一覧の件数は
+`recordCount`（全種別のレコード数）から `messageCount`（System 以外の発話）へ替えた** / **表題は自動生成だけでなく
+利用者が書き換えられる**（`rename_session`。`updatedAt` を動かさない・空なら自動の表題へ戻す）。
 **Branch**: なし（main へ Phase 単位で直接コミット — Spec 01〜11 と同じプロセス）
 
 rev2 で入った差分（査読 2026-08-02）:

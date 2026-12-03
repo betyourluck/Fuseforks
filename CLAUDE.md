@@ -8751,7 +8751,9 @@ FSF の立場では派生物で逃げられず、MPL 2.0 にすれば**ファイ
   `entities` の `SessionMeta`・エラーコード `INVALID_SESSION_TITLE` → 同日 **P1 完了** = コアの 2 欄・改名・
   処理中の写し・プレビュー。単体 7 + 結合 2 + ワイヤ凍結 1・変異 6 回とも予測どおり → 同日 **P2 完了** = IPC 3 本・
   `lib/sessionList.ts`（系譜と絞り込み）・`lib/sessionBusy.ts`（開いている間だけ 2 秒ごと）・2 ペインの `SessionDialog.vue`・辞書 3 言語。
-  単体 21 + 走査 9・変異 7 回とも予測どおり。実機は未確認）。
+  単体 21 + 走査 9・変異 7 回とも予測どおり。実機は未確認 → 同日 **P3 完了** = DETAIL 3 言語・README 3 言語に 1 文（行数不変）・
+  Spec 12 に覆しの行。追従の grep で、会話一覧が会話ペインの container query に閉じ込められて 880px が切れる穴を見つけ、
+  `Teleport` で body へ出した（Spec 76 P2 が「未確認」と残していたもの）。**残りは P4 の実機 7 件**）。
   起点は利用者が持ち込んだ外部のデザインレビュー。骨格 = 880×600 の 2 ペイン（行は選ぶだけ・開くのは右の「開く」か
   ダブルクリック）/ `SessionMeta` に `participants`・`messageCount` を **`Option`** で（`None` = まだ数えていない。非 `Option` +
   `serde(default)` では欄の欠けと発話 0 件が区別できない）・`open` の後に `None` の会話だけ埋める・`recordCount` は画面から外す /
