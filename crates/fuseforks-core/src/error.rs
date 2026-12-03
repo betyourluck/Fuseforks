@@ -95,6 +95,20 @@ pub enum CoreError {
         refs: usize,
     },
 
+    /// 会話の名前が改名の検査に落ちた（Spec 79 D3）。**保存しない。**
+    ///
+    /// 上限は文字数（`chars().count()`）で、バイトではない。改行は一覧の 1 行と削除の確認の
+    /// 見出しを壊すので断る。文言は利用者に見える（UI は code で訳す）。**入力値は含めない。**
+    #[error("会話の名前は改行を含まない {max} 字以内にしてください（いまは {chars} 字）")]
+    InvalidSessionTitle {
+        /// 前後の空白を落とした後の文字数。
+        chars: usize,
+        /// 上限（`SESSION_TITLE_MAX_CHARS`）。
+        max: usize,
+        /// 改行を含んでいたか。
+        has_newline: bool,
+    },
+
     /// 会話の保存先（`sessions.redb`）の操作に失敗した（Spec 12）。
     ///
     /// **どの操作で落ちたか**を必ず伴わせる。redb の失敗は開く・読む・書く・
@@ -429,6 +443,7 @@ impl CoreError {
             Self::SessionStore { .. } => "SESSION_STORE_FAILED",
             Self::SessionStoreLocked { .. } => "SESSION_STORE_LOCKED",
             Self::SessionBusy { .. } => "SESSION_BUSY",
+            Self::InvalidSessionTitle { .. } => "INVALID_SESSION_TITLE",
             Self::InvalidTokenBudget => "INVALID_TOKEN_BUDGET",
             Self::InvalidJudgeFile { .. } => "INVALID_JUDGE_FILE",
             Self::InvalidAssistRequest { .. } => "INVALID_ASSIST_REQUEST",

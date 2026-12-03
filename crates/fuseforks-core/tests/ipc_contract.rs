@@ -714,13 +714,33 @@ fn session_wire_fields_are_frozen() {
             parent_id: None,
             forked_at_seq: None,
             record_count: 12,
+            participants: None,
+            message_count: None,
         },
     };
     assert_eq!(wire_keys(&plain), vec!["id", "meta"]);
     assert_eq!(
         wire_keys(&plain.meta),
         vec!["createdAt", "recordCount", "title", "updatedAt"],
-        "分岐していない会話は parentId / forkedAtSeq を出さない"
+        "分岐していない会話は parentId / forkedAtSeq を出さない。まだ数えていない会話は participants / messageCount を出さない"
+    );
+
+    // Spec 79 — 数えた会話は顔ぶれと発話数を出す（TS 側では省略可能 = まだ数えていない）。
+    let counted = SessionMeta {
+        participants: Some(vec!["agent_01".into()]),
+        message_count: Some(4),
+        ..plain.meta.clone()
+    };
+    assert_eq!(
+        wire_keys(&counted),
+        vec![
+            "createdAt",
+            "messageCount",
+            "participants",
+            "recordCount",
+            "title",
+            "updatedAt",
+        ],
     );
 
     let forked = SessionMeta {

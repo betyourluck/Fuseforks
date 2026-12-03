@@ -110,6 +110,40 @@ impl Orchestrator {
         self.sessions()?.fork_points(session_id)
     }
 
+    /// 会話の名前を書き換え、書いた結果の表題を返す（Spec 79 D3）。空なら自動の表題へ戻す。
+    ///
+    /// **処理中でも通す** — 書くのはメタだけで、参照の表に触らない。`updatedAt` は変えない。
+    ///
+    /// # Errors
+    /// 保存先が開けていない、名前が検査に落ちた（[`CoreError::InvalidSessionTitle`]）、
+    /// 会話が存在しない、または書き込みに失敗した場合。
+    pub async fn rename_session(&self, session_id: &str, title: &str) -> CoreResult<String> {
+        self.sessions()?.rename_session(session_id, title)
+    }
+
+    /// 処理の残っている会話の ID（Spec 79 D5 — 会話一覧の「処理中」の印）。
+    ///
+    /// 材料は [`Self::delete_session`] が `SESSION_BUSY` を判定するのと同じ参照の表。
+    /// 写しはその時点のもので、削除の可否は今どおり削除の側が決める。保存先の無い村は空。
+    pub fn busy_sessions(&self) -> Vec<String> {
+        if self.shared.sessions.is_none() {
+            return Vec::new();
+        }
+        self.shared.session_refs.live_ids()
+    }
+
+    /// 会話一覧のプレビュー（Spec 79 D6）— 末尾から System 以外の発話を
+    /// [`PREVIEW_MESSAGES`](crate::session_store::PREVIEW_MESSAGES) 件、古い順で。
+    ///
+    /// 開いている会話も保存先から読む（メモリの会話ログと保存先の末尾は同じ）。
+    ///
+    /// # Errors
+    /// 保存先が開けていない、会話が存在しない、または読み込みに失敗した場合。
+    pub async fn session_preview(&self, session_id: &str) -> CoreResult<Vec<AgentMessage>> {
+        self.sessions()?
+            .tail_utterances(session_id, crate::session_store::PREVIEW_MESSAGES)
+    }
+
     /// 会話を `at_seq` **まで含めて**複製し、複製した側を開く。元は不変のまま残る。
     ///
     /// # Errors

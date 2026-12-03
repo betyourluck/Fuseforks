@@ -1,7 +1,7 @@
 # Spec 79: 会話一覧を 2 ペインにする — 開かずに中身を確かめ、名前と顔ぶれで探す
 
 - 状態: **Draft rev2・未決 0**（2026-12-03 起票 → 同日、査読 2 系統を反映して rev2。採用 7 / 反証 0。表は Notes 4。
-  rev2 で `titleSource` を外し、2 欄を `Option` に、処理中の取り直しをイベントから 2 秒ごとの取り直しへ変えた → 同日、利用者が未決 1・3 を推しで確定 → 同日 **P0 完了**（`data_contract.yaml`。記録は「P0 契約記録」））
+  rev2 で `titleSource` を外し、2 欄を `Option` に、処理中の取り直しをイベントから 2 秒ごとの取り直しへ変えた → 同日、利用者が未決 1・3 を推しで確定 → 同日 **P0 完了**（`data_contract.yaml`。記録は「P0 契約記録」）→ 同日 **P1 完了**（コア。記録は「P1 実装記録」））
 - 起点: 利用者が持ち込んだ外部のデザインレビュー（2026-12-03。会話一覧ダイアログ `SessionDialog.vue` の見やすさと機能）。
   Neo が実装と突き合わせて見立てを返し、利用者「起票して」
 - 調査だけのターンを 1 回取った（`SessionDialog.vue` / `types.ts` の `SessionMeta`・`ForkPoint` / `session_store.rs` の
@@ -222,6 +222,31 @@
 **本文から 1 つ足した**: 改名は**処理中でも通す**（メタだけの書き込みで、参照の表に触らない）。D3 は処理中の扱いを
 書いていなかった。**既存の契約との兼ね合いを 1 つ書いた**: 同じ節の「一覧は常時追いかけない」（P3）は `list_sessions` の
 規律で、処理中の写しの 2 秒ごとの取り直しはそれと別だと名指しした — 読むと矛盾に見えるため。
+
+## P1 実装記録（2026-12-03）
+
+コアだけ。IPC と画面は P2。
+
+- **`session_store.rs`**: `SessionMeta` に `participants` / `message_count`（`Option`・`skip_serializing_if`）。数え方は
+  自由関数 `tally_into`（`Some` の欄にだけ足す）と `count_records`（空から数え直す）の 2 本に閉じ、`append`・`fork_session`・
+  埋め直しが共有する。`create_session` は `Some([])` / `Some(0)` で始める。`fork_session` は写したレコードを読み直して数える。
+  `open` の直後に `fill_missing_counts`（欠けた会話だけ・会話ごとに 1 トランザクション・失敗は WARN で `None` のまま・
+  埋めたら `session store: counted sessions=N/M` を 1 行）。`rename_session`（検査 → 同じトランザクションで読んで書く・
+  `updatedAt` に触らない）。`tail_utterances` は `tail_messages` と走査を共有する `tail_messages_where` に送り手の条件を渡す形。
+  定数 `SESSION_TITLE_MAX_CHARS = 80` / `PREVIEW_MESSAGES = 8`
+- **`error.rs`**: `CoreError::InvalidSessionTitle { chars, max, has_newline }` → `INVALID_SESSION_TITLE`（文に入力値を入れない）
+- **`orchestrator/session_ref.rs`**: `SessionRefs::live_ids`（`when_unreferenced` と同じ表・同じ `strong_count` で数える）
+- **`orchestrator/sessions.rs`**: `rename_session` / `busy_sessions`（保存先の無い村は空）/ `session_preview`
+- **テスト**: 単体 7 本（数え方 / `None` のまま足さず開き直すと埋まる / 欄の無い生の JSON が `None` に読めて埋まり、
+  発話 0 件の新しい会話は欄を持つ / 分岐が範囲で数え直し名前を写す / 改名が残り `updatedAt` が動かず空で組み直す /
+  80 字（240 バイト）は通り 81 字と改行は断る / System 行 20 件の後でもプレビュー 8 件）+ 結合 2 本（飛行中と受信箱で
+  写しが削除の拒否と一致し終われば外れる / 確認待ちの計画が会話を「処理中」にし破棄で外れる）+ ワイヤ凍結 1 本
+  （数えた会話は `messageCount` / `participants` を出し、数えていない会話は出さない）
+- **変異 6 回とも予測どおり**（System も数える → 1 / `append` で数えない → 1 / `open` で埋めない → 2 /
+  改名で `updatedAt` を動かす → 1 / 処理中の写しが空 → 2 / プレビューが System を落とさない → 1。復元はハッシュで確認）。
+  GUI 以外の全体 94 バイナリ・1,684 本緑・clippy 0・`cargo check -p fuseforks` 緑
+- **踏んだもの**: Bash のヒアドキュメントがフックで壊れた（テストは Write で書いて挿した）/ バイト列リテラルに日本語を
+  書いてコンパイルエラー / Edit で触った 2 ファイルの作業コピーが CRLF になり、変異の置換が当たらなかった（LF へ戻した）
 
 ## 未決
 

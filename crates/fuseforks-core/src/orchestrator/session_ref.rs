@@ -77,6 +77,21 @@ impl SessionRefs {
         Ok(act())
     }
 
+    /// 生きている参照のある会話 ID（Spec 79 D5 — 会話一覧の「処理中」）。並びは ID 順。
+    ///
+    /// **[`Self::when_unreferenced`] と同じ表を同じ数え方で読む** — 画面の印とコアの削除の拒否を
+    /// 別の述語に割らない。写しはその時点のもので、削除の可否は今どおり `when_unreferenced` が決める。
+    pub(super) fn live_ids(&self) -> Vec<String> {
+        let tickets = self.lock();
+        let mut ids: Vec<String> = tickets
+            .iter()
+            .filter(|(_, weak)| weak.strong_count() > 0)
+            .map(|(id, _)| id.clone())
+            .collect();
+        ids.sort();
+        ids
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Weak<Ticket>>> {
         // 毒されても使う — 表は弱い参照の写しで、壊れて困る不変条件を持たない。
         self.tickets.lock().unwrap_or_else(std::sync::PoisonError::into_inner)

@@ -340,6 +340,27 @@ async fn discarding_a_pending_plan_delivers_nothing() {
     ));
 }
 
+/// Spec 79 D5 — 確認待ちの計画は、提示した会話を「処理中」にする（会話一覧の写しに出る）。
+/// 破棄すれば外れる。イベントの出ない経路なので、会話一覧は時間で取り直す（Spec 79 改訂 8）。
+#[tokio::test]
+async fn a_pending_plan_keeps_its_conversation_busy_until_discarded() {
+    let (_dir, orchestrator, coordinator, _worker_a, _worker_b) =
+        setup("busylist", Duration::ZERO, true, ("busy_c", "busy_wa", "busy_wb")).await;
+    let mut rx = orchestrator.subscribe();
+    orchestrator
+        .send_user_message(&coordinator, "撒いて")
+        .await
+        .unwrap();
+    drain(&mut rx).await;
+    let session_id = orchestrator.current_session();
+    assert_eq!(orchestrator.busy_sessions(), vec![session_id.clone()], "確認待ちの計画が持つ");
+
+    let plan_id = orchestrator.list_plan_waves().await[0].plan_id;
+    orchestrator.discard_plan_wave(plan_id).await.unwrap();
+    drain(&mut rx).await;
+    assert!(orchestrator.busy_sessions().is_empty(), "破棄で外れる");
+}
+
 /// 波の記録の上限で押し出された確認待ちの提案は、提示した会話の参照を残さず、破棄の行を残す
 /// （Spec 77 #14）。
 ///

@@ -63,6 +63,14 @@ pub const RECORD_COUNT_WARN: u64 = 50_000;
 /// 自動生成するタイトルの長さ（文字数。バイトではない）。
 pub const TITLE_MAX_CHARS: usize = 30;
 
+/// 利用者が付ける会話の名前の上限（Spec 79 D3。文字数。バイトではない）。
+///
+/// 自動の [`TITLE_MAX_CHARS`] は「先頭を切り取る」ための長さで、人が付ける名前の上限ではない。
+pub const SESSION_TITLE_MAX_CHARS: usize = 80;
+
+/// 会話一覧のプレビューに出す発話の数（Spec 79 D6）。
+pub const PREVIEW_MESSAGES: usize = 8;
+
 /// セッション 1 つの表題と系譜。
 ///
 /// `parentId` / `forkedAtSeq` は [`SessionStore::fork_session`] で生まれたときだけ入る。
@@ -83,8 +91,67 @@ pub struct SessionMeta {
     /// 分岐した地点の `seq`（**この seq を含む**）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forked_at_seq: Option<u64>,
-    /// 保持しているレコード数。
+    /// 保持しているレコード数（全種別）。[`RECORD_COUNT_WARN`] が読む。**画面には出さない**（Spec 79 —
+    /// 1 往復でおよそ 4 件増えるので、利用者の「件数」にならない）。
     pub record_count: u64,
+    /// 会話に現れたサーヴァント（`Message` の `from` / `to` が `Endpoint::Agent` の個体。初出順。Spec 79 D4）。
+    ///
+    /// **`None` = まだ数えていない / `Some` = 全部数えた。** 欄の無い旧い会話と、発話 0 件の新しい会話を
+    /// 区別するために `Option` で持つ — 非 `Option` + `serde(default)` だとどちらも空に読める。
+    /// 欠けた会話は [`SessionStore::open`] の直後に埋める。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub participants: Option<Vec<AgentId>>,
+    /// 発話の数（`Message` のうち `from` が `User` / `Agent` / `External` のもの。**System の行は数えない**）。
+    /// `None` の意味は `participants` と同じ。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_count: Option<u64>,
+}
+
+impl SessionMeta {
+    /// レコード 1 件を顔ぶれと発話数へ数え込む（Spec 79 改訂 2・3）。`Some` の欄にだけ足す。
+    fn tally(&mut self, record: &Record) {
+        tally_into(&mut self.participants, &mut self.message_count, record);
+    }
+
+    /// 2 欄のどちらかがまだ数えられていないか。
+    fn needs_count(&self) -> bool {
+        self.participants.is_none() || self.message_count.is_none()
+    }
+}
+
+/// レコードを顔ぶれと発話数へ数え込む（Spec 79 改訂 2・3）。
+///
+/// **`Some` の欄にだけ足す** — `None` の会話へ足しても `None` のまま（途中から数えた値を
+/// 「全部数えた値」と読ませない）。数えるのは `Message` だけ。顔ぶれは `from` / `to` が
+/// `Endpoint::Agent` の個体を初出順に、発話数は `from` が System でないものを。
+fn tally_into(participants: &mut Option<Vec<AgentId>>, count: &mut Option<u64>, record: &Record) {
+    let Record::Message(message) = record else {
+        return;
+    };
+    if let Some(participants) = participants.as_mut() {
+        for endpoint in [&message.from, &message.to] {
+            if let Endpoint::Agent { id } = endpoint
+                && !participants.contains(id)
+            {
+                participants.push(id.clone());
+            }
+        }
+    }
+    if let Some(count) = count.as_mut()
+        && !matches!(message.from, Endpoint::System)
+    {
+        *count = count.saturating_add(1);
+    }
+}
+
+/// 空から数え直した顔ぶれと発話数（分岐と、欠けた会話の埋め直し）。
+fn count_records<'a>(records: impl IntoIterator<Item = &'a Record>) -> (Vec<AgentId>, u64) {
+    let mut participants = Some(Vec::new());
+    let mut count = Some(0);
+    for record in records {
+        tally_into(&mut participants, &mut count, record);
+    }
+    (participants.unwrap_or_default(), count.unwrap_or_default())
 }
 
 /// 一覧の 1 行。ID とメタデータの対。
@@ -459,6 +526,8 @@ impl SessionStore {
         }
         txn.commit().map_err(|e| store.err("確定", e))?;
 
+        store.fill_missing_counts();
+
         let count = store.list_sessions()?.len();
         if count > SESSION_COUNT_WARN {
             note!(
@@ -492,6 +561,9 @@ impl SessionStore {
             parent_id: None,
             forked_at_seq: None,
             record_count: 0,
+            // 新しい会話は最初から数える（Spec 79 改訂 3）。
+            participants: Some(Vec::new()),
+            message_count: Some(0),
         };
         self.put_meta(&id, &meta)?;
         Ok(id)
@@ -541,6 +613,7 @@ impl SessionStore {
 
             meta.updated_at = now_ms();
             meta.record_count = meta.record_count.saturating_add(1);
+            meta.tally(record);
             if meta.title.is_empty()
                 && let Some(title) = auto_title(record)
             {
@@ -656,6 +729,29 @@ impl SessionStore {
     /// # Errors
     /// セッションが存在しない、または読み込みに失敗した場合。
     pub fn tail_messages(&self, session_id: &str, limit: usize) -> CoreResult<Vec<AgentMessage>> {
+        self.tail_messages_where(session_id, limit, |_| true)
+    }
+
+    /// 末尾から **System 以外の発話**を `limit` 件、古い順で返す（Spec 79 D6 — 会話一覧のプレビュー）。
+    ///
+    /// 画面で System を落とす形は採らない — 入退室や予定の告知の行が続くと、発話のある会話の
+    /// プレビューが空になる。
+    ///
+    /// # Errors
+    /// セッションが存在しない、または読み込みに失敗した場合。
+    pub fn tail_utterances(&self, session_id: &str, limit: usize) -> CoreResult<Vec<AgentMessage>> {
+        self.tail_messages_where(session_id, limit, |message| {
+            !matches!(message.from, Endpoint::System)
+        })
+    }
+
+    /// 末尾から `keep` を満たす発話を `limit` 件集め、古い順で返す（走査は 1 実装）。
+    fn tail_messages_where(
+        &self,
+        session_id: &str,
+        limit: usize,
+        keep: impl Fn(&AgentMessage) -> bool,
+    ) -> CoreResult<Vec<AgentMessage>> {
         self.ensure_exists(session_id)?;
         if limit == 0 {
             return Ok(Vec::new());
@@ -668,7 +764,9 @@ impl SessionStore {
             .map_err(|e| self.err("読み込み", e))?;
         for entry in range.rev() {
             let (_, value) = entry.map_err(|e| self.err("読み込み", e))?;
-            if let Record::Message(message) = serde_json::from_slice::<Record>(value.value())? {
+            if let Record::Message(message) = serde_json::from_slice::<Record>(value.value())?
+                && keep(&message)
+            {
                 out.push(*message);
                 if out.len() >= limit {
                     break;
@@ -854,6 +952,12 @@ impl SessionStore {
                 buf
             };
             let record_count = copied.len() as u64;
+            // 顔ぶれと発話数は写した範囲で数え直す（親と範囲が違う。Spec 79 改訂 3）。
+            let decoded = copied
+                .iter()
+                .map(|(_, payload)| serde_json::from_slice::<Record>(payload))
+                .collect::<Result<Vec<_>, _>>()?;
+            let (participants, message_count) = count_records(&decoded);
             for (seq, payload) in copied {
                 records
                     .insert((new_id.as_str(), seq), payload.as_slice())
@@ -867,6 +971,8 @@ impl SessionStore {
                 parent_id: Some(source_id.to_owned()),
                 forked_at_seq: Some(at_seq),
                 record_count,
+                participants: Some(participants),
+                message_count: Some(message_count),
             };
             let encoded = serde_json::to_vec(&meta)?;
             sessions
@@ -948,6 +1054,135 @@ impl SessionStore {
             reason: err.to_string(),
         })?;
         self.export_session(session_id, &mut file)
+    }
+
+    /// 会話の名前を書き換え、書いた結果の表題を返す（Spec 79 D3・改訂 6）。
+    ///
+    /// 前後の空白を落とした結果が空でなければその名前を書く — [`SESSION_TITLE_MAX_CHARS`] 字
+    /// （`chars().count()`）を超えるか改行を含めば [`CoreError::InvalidSessionTitle`] で何も書かない。
+    /// 空なら**レコードから自動の表題を組み直す**（最初の `from = User` の発話。まだ無ければ空）。
+    ///
+    /// **`updatedAt` は変えない** — 整理のための改名で一覧の先頭へ上がらないように。
+    /// 「手で付けたか」の印は持たない（`append` の自動の表題は `title` が空のときだけ動くので、
+    /// 手で付けた名前は上書きされない）。
+    ///
+    /// # Errors
+    /// 名前が検査に落ちた、セッションが存在しない、または書き込みに失敗した場合。
+    pub fn rename_session(&self, session_id: &str, title: &str) -> CoreResult<String> {
+        let trimmed = title.trim();
+        let chars = trimmed.chars().count();
+        let has_newline = trimmed.contains(['\n', '\r']);
+        if has_newline || chars > SESSION_TITLE_MAX_CHARS {
+            return Err(CoreError::InvalidSessionTitle {
+                chars,
+                max: SESSION_TITLE_MAX_CHARS,
+                has_newline,
+            });
+        }
+        let txn = self.db.begin_write().map_err(|e| self.err("開始", e))?;
+        let written;
+        {
+            let mut sessions = txn.open_table(SESSIONS).map_err(|e| self.err("書き込み", e))?;
+            let mut meta = {
+                let guard = sessions
+                    .get(session_id)
+                    .map_err(|e| self.err("読み込み", e))?
+                    .ok_or_else(|| CoreError::SessionNotFound(session_id.to_owned()))?;
+                serde_json::from_slice::<SessionMeta>(guard.value())?
+            };
+            meta.title = if trimmed.is_empty() {
+                let records = txn.open_table(RECORDS).map_err(|e| self.err("読み込み", e))?;
+                let range = records
+                    .range((session_id, 0u64)..=(session_id, u64::MAX))
+                    .map_err(|e| self.err("読み込み", e))?;
+                let mut found = String::new();
+                for entry in range {
+                    let (_, value) = entry.map_err(|e| self.err("読み込み", e))?;
+                    if let Some(title) = auto_title(&serde_json::from_slice::<Record>(value.value())?) {
+                        found = title;
+                        break;
+                    }
+                }
+                found
+            } else {
+                trimmed.to_owned()
+            };
+            written = meta.title.clone();
+            let encoded = serde_json::to_vec(&meta)?;
+            sessions
+                .insert(session_id, encoded.as_slice())
+                .map_err(|e| self.err("書き込み", e))?;
+        }
+        txn.commit().map_err(|e| self.err("確定", e))?;
+        Ok(written)
+    }
+
+    /// 顔ぶれと発話数を持たない会話を数えて埋める（Spec 79 改訂 4）。[`Self::open`] の直後に 1 回。
+    ///
+    /// 欄の無い会話は 2 種類 — この版より前に作られた会話と、旧版（v0.7.4 以前）が `append` で
+    /// メタを書き直して欄を消した会話。どちらも数え直せる値なので、レコードから組み直す。
+    /// **失敗した会話は WARN 1 行で `None` のまま残し、起動は止めない**（次に開くとき数え直す）。
+    fn fill_missing_counts(&self) {
+        let pending: Vec<String> = match self.list_sessions() {
+            Ok(list) => list
+                .into_iter()
+                .filter(|summary| summary.meta.needs_count())
+                .map(|summary| summary.id)
+                .collect(),
+            Err(err) => {
+                note!("WARN session store: 顔ぶれと発話数を数える前に会話の一覧を読めませんでした — {err}");
+                return;
+            }
+        };
+        if pending.is_empty() {
+            return;
+        }
+        let mut filled = 0usize;
+        for id in &pending {
+            match self.fill_counts(id) {
+                Ok(()) => filled += 1,
+                Err(err) => note!(
+                    "WARN session store: 会話 `{id}` の顔ぶれと発話数を数えられませんでした（次に開くとき数え直します）— {err}"
+                ),
+            }
+        }
+        note!("session store: counted sessions={filled}/{}", pending.len());
+    }
+
+    /// 1 つの会話の顔ぶれと発話数をレコードから数え、メタへ書く（読みと書きは同じトランザクション）。
+    fn fill_counts(&self, session_id: &str) -> CoreResult<()> {
+        let txn = self.db.begin_write().map_err(|e| self.err("開始", e))?;
+        {
+            let mut sessions = txn.open_table(SESSIONS).map_err(|e| self.err("書き込み", e))?;
+            let mut meta = {
+                let guard = sessions
+                    .get(session_id)
+                    .map_err(|e| self.err("読み込み", e))?
+                    .ok_or_else(|| CoreError::SessionNotFound(session_id.to_owned()))?;
+                serde_json::from_slice::<SessionMeta>(guard.value())?
+            };
+            if !meta.needs_count() {
+                return Ok(());
+            }
+            let records = txn.open_table(RECORDS).map_err(|e| self.err("読み込み", e))?;
+            let mut decoded = Vec::new();
+            for entry in records
+                .range((session_id, 0u64)..=(session_id, u64::MAX))
+                .map_err(|e| self.err("読み込み", e))?
+            {
+                let (_, value) = entry.map_err(|e| self.err("読み込み", e))?;
+                decoded.push(serde_json::from_slice::<Record>(value.value())?);
+            }
+            let (participants, message_count) = count_records(&decoded);
+            meta.participants = Some(participants);
+            meta.message_count = Some(message_count);
+            let encoded = serde_json::to_vec(&meta)?;
+            sessions
+                .insert(session_id, encoded.as_slice())
+                .map_err(|e| self.err("書き込み", e))?;
+        }
+        txn.commit().map_err(|e| self.err("確定", e))?;
+        Ok(())
     }
 
     /// メタデータを丸ごと差し替える（新規作成にも使う）。
@@ -1714,5 +1949,216 @@ mod tests {
         ));
         assert!(!out.exists(), "居ないセッションの書き出しはディスクに触らない");
         store.delete_session("居ない").expect("削除は冪等");
+    }
+
+    // ---- Spec 79 — 顔ぶれ・発話数・改名・プレビュー ------------------------------------------
+
+    fn message(from: Endpoint, to: Endpoint, text: &str) -> Record {
+        Record::message(AgentMessage::new(from, to, text, 0))
+    }
+
+    fn agent_ep(id: &str) -> Endpoint {
+        Endpoint::Agent { id: AgentId::new(id) }
+    }
+
+    /// 欄を外したメタを書く（旧版が `append` で書き直した会話・この版より前の会話の形）。
+    fn strip_counts(store: &SessionStore, id: &str) {
+        let mut meta = store.session_meta(id).unwrap().unwrap();
+        meta.participants = None;
+        meta.message_count = None;
+        store.put_meta(id, &meta).unwrap();
+    }
+
+    /// 改訂 2 — 数えるのは Message だけ。顔ぶれは from / to の Agent を初出順に、
+    /// 発話数は System 以外。exchange・System の行は数えない。
+    #[test]
+    fn participants_and_message_count_follow_the_messages() {
+        let dir = TempDir::new();
+        let store = SessionStore::open(dir.db()).unwrap();
+        let id = store.create_session(None).unwrap();
+        let fresh = store.session_meta(&id).unwrap().unwrap();
+        assert_eq!(fresh.participants, Some(Vec::new()), "新しい会話は最初から数える");
+        assert_eq!(fresh.message_count, Some(0));
+
+        store.append(&id, &message(Endpoint::User, agent_ep("agent_02"), "頼む")).unwrap();
+        store.append(&id, &message(agent_ep("agent_02"), agent_ep("agent_01"), "訊く")).unwrap();
+        store.append(&id, &message(Endpoint::System, Endpoint::User, "入室")).unwrap();
+        store.append(&id, &Record::exchange(&agent(), "送った", "返った")).unwrap();
+        store.append(&id, &message(agent_ep("agent_01"), Endpoint::User, "答え")).unwrap();
+
+        let meta = store.session_meta(&id).unwrap().unwrap();
+        assert_eq!(
+            meta.participants,
+            Some(vec![AgentId::new("agent_02"), AgentId::new("agent_01")]),
+            "初出順・重複なし・User と System は入らない"
+        );
+        assert_eq!(meta.message_count, Some(3), "System の行と exchange は数えない");
+        assert_eq!(meta.record_count, 5, "レコード数は全種別のまま");
+    }
+
+    /// 改訂 3 — まだ数えていない会話へ足しても None のまま（途中から数えた値を作らない）。
+    /// 改訂 4 — 開き直すとレコードから数え直して埋まる。
+    #[test]
+    fn an_uncounted_conversation_stays_uncounted_until_reopened() {
+        let dir = TempDir::new();
+        let id;
+        {
+            let store = SessionStore::open(dir.db()).unwrap();
+            id = store.create_session(None).unwrap();
+            store.append(&id, &message(Endpoint::User, agent_ep("agent_01"), "1")).unwrap();
+            strip_counts(&store, &id);
+            store.append(&id, &message(agent_ep("agent_01"), Endpoint::User, "2")).unwrap();
+            let meta = store.session_meta(&id).unwrap().unwrap();
+            assert_eq!(meta.participants, None);
+            assert_eq!(meta.message_count, None);
+        }
+        let store = SessionStore::open(dir.db()).unwrap();
+        let meta = store.session_meta(&id).unwrap().unwrap();
+        assert_eq!(meta.participants, Some(vec![AgentId::new("agent_01")]));
+        assert_eq!(meta.message_count, Some(2));
+    }
+
+    /// 改訂 1 — 欄の無いメタ（旧版の JSON）が None に読め、開き直すと埋まる。
+    /// 発話 0 件の新しい会話は欄を持って書かれる（「まだ数えていない」と区別できる）。
+    #[test]
+    fn a_meta_without_the_fields_is_filled_on_open() {
+        let dir = TempDir::new();
+        let (old_id, empty_id);
+        {
+            let store = SessionStore::open(dir.db()).unwrap();
+            old_id = store.create_session(None).unwrap();
+            store.append(&old_id, &message(Endpoint::User, agent_ep("agent_03"), "古い")).unwrap();
+            empty_id = store.create_session(None).unwrap();
+            // 旧版の形（欄そのものが無い JSON）を生で書く。
+            let raw = r#"{"title":"古い","createdAt":1,"updatedAt":2,"recordCount":1}"#;
+            let txn = store.db.begin_write().unwrap();
+            {
+                let mut sessions = txn.open_table(SESSIONS).unwrap();
+                sessions.insert(old_id.as_str(), raw.as_bytes()).unwrap();
+            }
+            txn.commit().unwrap();
+            let read = store.session_meta(&old_id).unwrap().unwrap();
+            assert_eq!(read.message_count, None, "欄が無ければ None に読む（0 ではない）");
+
+            let empty_raw =
+                serde_json::to_string(&store.session_meta(&empty_id).unwrap().unwrap()).unwrap();
+            assert!(
+                empty_raw.contains("\"messageCount\":0") && empty_raw.contains("\"participants\":[]"),
+                "発話 0 件の新しい会話は欄を持つ: {empty_raw}"
+            );
+        }
+        let store = SessionStore::open(dir.db()).unwrap();
+        let old = store.session_meta(&old_id).unwrap().unwrap();
+        assert_eq!(old.participants, Some(vec![AgentId::new("agent_03")]));
+        assert_eq!(old.message_count, Some(1));
+        assert_eq!(old.updated_at, 2, "埋め直しは updatedAt を動かさない");
+    }
+
+    /// 改訂 3 — 分岐は写した範囲で数え直し、表題（手で付けた名前も）を写す。
+    #[test]
+    fn a_fork_recounts_its_copied_range_and_keeps_the_title() {
+        let dir = TempDir::new();
+        let store = SessionStore::open(dir.db()).unwrap();
+        let id = store.create_session(None).unwrap();
+        store.append(&id, &message(Endpoint::User, agent_ep("agent_01"), "一つ目")).unwrap();
+        let cut = store
+            .append(&id, &message(agent_ep("agent_01"), Endpoint::User, "答え"))
+            .unwrap();
+        store.append(&id, &message(Endpoint::User, agent_ep("agent_02"), "二つ目")).unwrap();
+        store.rename_session(&id, "手で付けた名前").unwrap();
+
+        let forked = store.fork_session(&id, cut).unwrap();
+        let meta = store.session_meta(&forked).unwrap().unwrap();
+        assert_eq!(meta.title, "手で付けた名前");
+        assert_eq!(
+            meta.participants,
+            Some(vec![AgentId::new("agent_01")]),
+            "agent_02 は範囲の外"
+        );
+        assert_eq!(meta.message_count, Some(2));
+    }
+
+    /// 改訂 6 — 改名は次の発話で上書きされず、updatedAt を動かさない。空に戻すと
+    /// 最初のユーザー発話から組み直す。
+    #[test]
+    fn a_renamed_title_survives_and_an_empty_name_restores_the_auto_title() {
+        let dir = TempDir::new();
+        let store = SessionStore::open(dir.db()).unwrap();
+        let id = store.create_session(None).unwrap();
+        store
+            .append(&id, &message(agent_ep("agent_01"), Endpoint::User, "エージェントが先"))
+            .unwrap();
+        store
+            .append(&id, &message(Endpoint::User, agent_ep("agent_01"), "最初の\n依頼です"))
+            .unwrap();
+        let before = store.session_meta(&id).unwrap().unwrap();
+
+        assert_eq!(store.rename_session(&id, "  名前  ").unwrap(), "名前", "前後の空白を落とす");
+        let renamed = store.session_meta(&id).unwrap().unwrap();
+        assert_eq!(renamed.updated_at, before.updated_at, "改名では updatedAt が動かない");
+        store.append(&id, &message(Endpoint::User, agent_ep("agent_01"), "次")).unwrap();
+        assert_eq!(store.session_meta(&id).unwrap().unwrap().title, "名前", "発話で上書きされない");
+
+        assert_eq!(
+            store.rename_session(&id, "   ").unwrap(),
+            "最初の 依頼です",
+            "最初のユーザー発話から組み直す"
+        );
+        let blank = store.create_session(None).unwrap();
+        assert_eq!(store.rename_session(&blank, "").unwrap(), "", "発話が無ければ空");
+    }
+
+    /// 改訂 6 — 上限は文字数で 80（日本語 80 字は通る）。81 字と改行は断り、何も書かない。
+    #[test]
+    fn a_name_over_80_chars_or_with_a_newline_is_refused() {
+        let dir = TempDir::new();
+        let store = SessionStore::open(dir.db()).unwrap();
+        let id = store.create_session(Some("元の名前")).unwrap();
+
+        let eighty = "あ".repeat(SESSION_TITLE_MAX_CHARS);
+        assert_eq!(store.rename_session(&id, &eighty).unwrap(), eighty, "80 字（240 バイト）は通る");
+
+        for bad in [
+            "い".repeat(SESSION_TITLE_MAX_CHARS + 1),
+            "一行目\n二行目".to_owned(),
+            "a\rb".to_owned(),
+        ] {
+            let err = store.rename_session(&id, &bad).expect_err("断る");
+            assert_eq!(err.code(), "INVALID_SESSION_TITLE", "{bad:?}");
+        }
+        assert_eq!(store.session_meta(&id).unwrap().unwrap().title, eighty, "断ったら書かない");
+        assert_eq!(
+            store.rename_session("居ない", "名前").unwrap_err().code(),
+            "SESSION_NOT_FOUND"
+        );
+    }
+
+    /// D6 — System の行が続いた後でも、プレビューは発話を 8 件返す（古い順）。
+    #[test]
+    fn the_preview_skips_system_lines_and_keeps_eight_utterances() {
+        let dir = TempDir::new();
+        let store = SessionStore::open(dir.db()).unwrap();
+        let id = store.create_session(None).unwrap();
+        for i in 0..10 {
+            store
+                .append(&id, &message(Endpoint::User, agent_ep("agent_01"), &format!("発話{i}")))
+                .unwrap();
+        }
+        for i in 0..20 {
+            store
+                .append(&id, &message(Endpoint::System, Endpoint::User, &format!("告知{i}")))
+                .unwrap();
+        }
+        let preview = store.tail_utterances(&id, PREVIEW_MESSAGES).unwrap();
+        let texts: Vec<&str> = preview.iter().map(|m| m.content.as_str()).collect();
+        assert_eq!(
+            texts,
+            vec!["発話2", "発話3", "発話4", "発話5", "発話6", "発話7", "発話8", "発話9"]
+        );
+        assert_eq!(
+            store.tail_messages(&id, 3).unwrap().len(),
+            3,
+            "tail_messages は今どおり System も返す"
+        );
     }
 }

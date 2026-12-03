@@ -437,6 +437,37 @@ async fn a_busy_conversation_cannot_be_deleted() {
     let _ = orchestrator.stop_agent(&zari).await;
 }
 
+/// Spec 79 D5 — 会話一覧の「処理中」の写しは、削除が `SESSION_BUSY` で断る会話と一致する
+/// （飛行中のターン・受信箱で待っている発話）。処理が終われば外れる。
+#[tokio::test]
+async fn the_busy_list_matches_what_delete_refuses() {
+    let dir = TempDir::new("busylist");
+    let backend = Arc::new(ScriptBackend::default());
+    let orchestrator = boot(&dir, backend).await;
+    let zari = start(&orchestrator, "agent_01", "ザリ", &[]).await;
+
+    let first = orchestrator.current_session();
+    assert!(orchestrator.busy_sessions().is_empty(), "何も走っていなければ空");
+    let mut rx = orchestrator.subscribe();
+    orchestrator.send_user_message(&zari, "SLOW 1").await.unwrap();
+    orchestrator.send_user_message(&zari, "SLOW 2").await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(orchestrator.busy_sessions(), vec![first.clone()], "飛行中");
+
+    orchestrator.reset_conversation().await.unwrap();
+    let second = orchestrator.current_session();
+    tokio::time::sleep(Duration::from_millis(450)).await;
+    let busy = orchestrator.busy_sessions();
+    assert_eq!(busy, vec![first.clone()], "受信箱の発話も数える・開いた空の会話は数えない");
+    assert!(!busy.contains(&second));
+    assert!(orchestrator.delete_session(&first).await.is_err(), "写しとコアの判定が一致");
+
+    drain_until_quiet(&mut rx, Duration::from_millis(800)).await;
+    assert!(orchestrator.busy_sessions().is_empty(), "処理が終われば外れる");
+    orchestrator.delete_session(&first).await.expect("外れた会話は消せる");
+    let _ = orchestrator.stop_agent(&zari).await;
+}
+
 /// 凍結 2 — 失敗したターンの 1 往復は、そのターンの会話へ書かれる。
 #[tokio::test]
 async fn a_failed_turn_is_recorded_in_its_own_conversation() {

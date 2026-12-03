@@ -598,6 +598,8 @@ mod tests {
                 parent_id: parent.map(str::to_owned),
                 forked_at_seq: None,
                 record_count: 0,
+                participants: None,
+                message_count: None,
             },
         }
     }
