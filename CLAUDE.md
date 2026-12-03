@@ -985,8 +985,8 @@ repos/betyourluck/winget-pkgs/git/refs/heads/master -f sha=<本家の先頭> -F 
 0.7.2 = PR #486194（2026-11-22 02:40 UTC 提出 = publish の 47 秒後。wingetcreate で通った。2026-11-22 03:37 UTC マージ = publish の 58 分後。2026-11-27 に `winget search` が 0.7.2 を返すことを確認）/
 0.7.3 = PR #491181（2026-11-27 13:47 UTC 提出 = publish の 52 秒後。wingetcreate で通った。2026-11-27 14:39 UTC マージ = publish の 53 分後。2026-11-28 に `winget search` が 0.7.3 を返すことを確認）/
 0.7.4 = PR #491996（2026-11-28 20:47 UTC 提出 = publish の 58 秒後。wingetcreate で通った。2026-11-29 00:47 UTC マージ = publish の 4 時間 1 分後。マージから時間を置かずに引いた `winget search` はまだ 0.7.3 を返した = 配信待ち）/
-0.7.5 = PR #495792（2026-12-03 03:26 UTC 提出 = publish の 45 秒後。wingetcreate で通った。マージ待ち）。** 所要を測れた update PR
-（0.1.12 / 0.2.0〜0.2.5 / 0.3.2〜0.3.7 / 0.4.0 / 0.5.0 / 0.6.0〜0.6.9 / 0.7.0〜0.7.4）は、**0.3.4 を除く全部が 46 分〜4 時間 1 分・
+0.7.5 = PR #495792（2026-12-03 03:26 UTC 提出 = publish の 45 秒後。wingetcreate で通った。2026-12-03 04:17 UTC マージ = publish の 52 分後。2026-12-04 に `winget search` が 0.7.5 を返すことを確認）。** 所要を測れた update PR
+（0.1.12 / 0.2.0〜0.2.5 / 0.3.2〜0.3.7 / 0.4.0 / 0.5.0 / 0.6.0〜0.6.9 / 0.7.0〜0.7.5）は、**0.3.4 を除く全部が 46 分〜4 時間 1 分・
 中央値 1 時間前後、0.3.4 だけ 29 時間**。自動検証は毎回 1 時間以内に終わり、幅を作っているのは人の承認の待ち。
 **古い版は壊れずに止まる**（エラーが出ないので気づく契機が無い）ので、
 下の「版を出すたびに 2 経路の更新が要る」が唯一の追従経路。
@@ -3190,7 +3190,7 @@ D5 の検査でボタンが死ぬ」と指摘したが、**承認待ちが出る
 
 **[Spec 79](specs/79_session-dialog-two-pane.md)（会話一覧を 2 ペインに）を起票から Done まで同日で通し、`v0.7.5` = `ef61fa6` で 4 経路に配った**
 （タグ履歴が正。publish 03:25:31 UTC / winget PR #495792 / tap `9ad715a`）。
-**次の一手**: winget 0.7.5（PR #495792）のマージ確認 → タグ履歴と winget の節へ書き戻し / 下の段落の残り。
+**次の一手**: ~~winget 0.7.5（PR #495792）のマージ確認 → タグ履歴と winget の節へ書き戻し~~（**→ 2026-12-03 04:17 UTC マージ = publish の 52 分後**。2026-12-04 に `winget search` が 0.7.5 を返すことを確認し、書き戻し済み）/ 下の段落の残り。
 
 **切れた答えの注記を実機で確認した**（配布版 v0.7.4・`profile=release`）。未使用のテンプレート `gemini-free`
 （`gemini-3.5-flash-lite`）の最大出力を 300 にしてロボットくん１号に一時的に当て、都道府県を 3 行ずつ全部書かせた。
@@ -5353,7 +5353,7 @@ P4 は D12 どおり単独コミット = revert 単位が撤去に一致）。
   発話数が消える**（旧版の `SessionMeta` は知らない欄を保持しない — v0.7.4 のソースで確かめた。この版の次の起動で数え直す）/ Windows の
   開発ビルドで試した範囲）。**タグは利用者、publish・winget・tap は Neo**（利用者の指示「publish と winget と tap の更新をお願いします」）—
   winget 0.7.5 = PR #495792（`gh repo sync` → `wingetcreate update … --out` で生成して確かめてから `wingetcreate submit --token`。
-  `InstallerLocale` 無し・ProductCode は `{AD0FC648-…}`・`InstallerSha256` は Release の digest と一致。03:26:16 UTC 提出 = publish の 45 秒後）/
+  `InstallerLocale` 無し・ProductCode は `{AD0FC648-…}`・`InstallerSha256` は Release の digest と一致。03:26:16 UTC 提出 = publish の 45 秒後。04:17:08 UTC マージ = publish の 52 分後）/
   tap `9ad715a`（sha256 は Release API の `digest`）/ LP は `releases/latest` なので触らない
 - **`v0.7.4` = `7186177`（2026-11-29 JST タグ。7 コミット・うちコードは 3 本 — 接地の告知を書き換える（`fc2cea2`）/ 出力の上限で切れた答えに
   切れたと書く（`8b24c9b`・`failures.md` #163）/ 判断役をグループの非表示に連動させる（`7186177`））**。3 OS 緑（1 度目で通った・33 分）・
