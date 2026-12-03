@@ -22,7 +22,8 @@ export interface SearchableAgent {
   roleId: RoleId | null;
 }
 
-function fold(text: string): string {
+/** 照合用に畳む（NFKC + 小文字）。会話一覧の絞り込み（`sessionList.ts`）と共有する。 */
+export function fold(text: string): string {
   return text.normalize("NFKC").toLowerCase();
 }
 

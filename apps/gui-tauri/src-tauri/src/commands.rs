@@ -1312,6 +1312,35 @@ pub async fn fork_session(
     state.host.orchestrator.fork_session(&session_id, at_seq).await
 }
 
+/// 会話の名前を書き換え、書いた名前を返す（Spec 79 D3）。空なら自動の表題に戻す。
+///
+/// 80 字（文字数）を超える名前と改行を含む名前は `INVALID_SESSION_TITLE`。`updatedAt` は動かさない。
+#[tauri::command]
+pub async fn rename_session(
+    state: State<'_, AppState>,
+    session_id: String,
+    title: String,
+) -> CoreResult<String> {
+    state.host.orchestrator.rename_session(&session_id, &title).await
+}
+
+/// 処理の残っている会話の ID（Spec 79 D5）。削除を `SESSION_BUSY` で断る判定と同じ表から引く。
+///
+/// その時点の写しで、画面は会話一覧を開いている間だけ取り直す。
+#[tauri::command]
+pub async fn list_busy_sessions(state: State<'_, AppState>) -> CoreResult<Vec<String>> {
+    Ok(state.host.orchestrator.busy_sessions())
+}
+
+/// 会話の末尾の発話（System 以外を 8 件・古い順。Spec 79 D6）。会話を開かずに読む。
+#[tauri::command]
+pub async fn session_preview(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> CoreResult<Vec<AgentMessage>> {
+    state.host.orchestrator.session_preview(&session_id).await
+}
+
 /// 会話を消す。開いている会話を消した場合は次の会話へ切り替わる。
 #[tauri::command]
 pub async fn delete_session(state: State<'_, AppState>, session_id: String) -> CoreResult<()> {

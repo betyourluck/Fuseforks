@@ -665,6 +665,27 @@ export const forkSession = (sessionId: string, atSeq: number) =>
   call<string>("fork_session", { sessionId, atSeq });
 
 /**
+ * 会話の名前を書き換え、書いた名前を返す（Spec 79 D3）。空なら自動の表題に戻す。
+ *
+ * 80 字を超える名前と改行を含む名前は `INVALID_SESSION_TITLE`。`updatedAt` は動かない
+ * （整理のために改名しても一覧の位置は変わらない）。
+ */
+export const renameSession = (sessionId: string, title: string) =>
+  call<string>("rename_session", { sessionId, title });
+
+/**
+ * 処理の残っている会話の ID（Spec 79 D5）。削除を `SESSION_BUSY` で断るのと同じ表から引く。
+ *
+ * その時点の写し。参照を手放す経路の多くはイベントを出さないので、会話一覧は開いている間
+ * 取り直す（`lib/sessionBusy.ts`）。
+ */
+export const listBusySessions = () => call<string[]>("list_busy_sessions");
+
+/** 会話の末尾の発話（System 以外を 8 件・古い順。Spec 79 D6）。会話を開かずに読む。 */
+export const sessionPreview = (sessionId: string) =>
+  call<AgentMessage[]>("session_preview", { sessionId });
+
+/**
  * 会話を消す。開いている会話を消した場合は次の会話へ切り替わる。
  *
  * その会話にまだ処理が残っていると `SESSION_BUSY` で失敗する（Spec 75 D11。開いているかを問わない）。

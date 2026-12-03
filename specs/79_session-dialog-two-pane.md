@@ -1,7 +1,7 @@
 # Spec 79: 会話一覧を 2 ペインにする — 開かずに中身を確かめ、名前と顔ぶれで探す
 
 - 状態: **Draft rev2・未決 0**（2026-12-03 起票 → 同日、査読 2 系統を反映して rev2。採用 7 / 反証 0。表は Notes 4。
-  rev2 で `titleSource` を外し、2 欄を `Option` に、処理中の取り直しをイベントから 2 秒ごとの取り直しへ変えた → 同日、利用者が未決 1・3 を推しで確定 → 同日 **P0 完了**（`data_contract.yaml`。記録は「P0 契約記録」）→ 同日 **P1 完了**（コア。記録は「P1 実装記録」））
+  rev2 で `titleSource` を外し、2 欄を `Option` に、処理中の取り直しをイベントから 2 秒ごとの取り直しへ変えた → 同日、利用者が未決 1・3 を推しで確定 → 同日 **P0 完了**（`data_contract.yaml`。記録は「P0 契約記録」）→ 同日 **P1 完了**（コア。記録は「P1 実装記録」）→ 同日 **P2 完了**（画面。記録は「P2 実装記録」。実機は P4））
 - 起点: 利用者が持ち込んだ外部のデザインレビュー（2026-12-03。会話一覧ダイアログ `SessionDialog.vue` の見やすさと機能）。
   Neo が実装と突き合わせて見立てを返し、利用者「起票して」
 - 調査だけのターンを 1 回取った（`SessionDialog.vue` / `types.ts` の `SessionMeta`・`ForkPoint` / `session_store.rs` の
@@ -247,6 +247,32 @@
   GUI 以外の全体 94 バイナリ・1,684 本緑・clippy 0・`cargo check -p fuseforks` 緑
 - **踏んだもの**: Bash のヒアドキュメントがフックで壊れた（テストは Write で書いて挿した）/ バイト列リテラルに日本語を
   書いてコンパイルエラー / Edit で触った 2 ファイルの作業コピーが CRLF になり、変異の置換が当たらなかった（LF へ戻した）
+
+## P2 実装記録（2026-12-03）
+
+- **IPC 3 本**（`commands.rs` / `lib.rs` / `lib/ipc.ts`）: `rename_session` / `list_busy_sessions` / `session_preview`。
+  `types.ts` の `SessionMeta` に `participants?` / `messageCount?`（欠けている = まだ数えていない）
+- **`lib/sessionList.ts`**（純関数）: `buildSessionList`（系譜・日付の見出し・字下げ 2 段・絞り込み）/ `bucketOf`（ローカル日付。
+  時計は引数）/ `matchesSession`（`agentSearch.ts` の `fold` / `searchTokens` を共有 — `fold` を export した）/ `lineageOf` /
+  `avatarSlice`。`parentId` が輪になっていても全部の会話を 1 回ずつ出す（保存先が壊れていても一覧を描けなくしない）
+- **`lib/sessionBusy.ts`**: `startBusyPolling`（開いた時点で 1 回・以後 2 秒ごと・重ねない・失敗した回は前の写しを残す・
+  止めた後の結果は捨てる）。オーケストレーターの `busySessions` は `guard` を通さない（2 秒ごとの失敗で通知を積まない）
+- **`SessionDialog.vue`** を 880×600 の 2 ペインへ。左 = 絞り込み欄と見出しごとの行（表題・表示中 / 処理中の札・アバター 3 体 +
+  「+N」・更新時刻・発話数）。右 = 表題と改名（Enter で保存・Esc で取消・断られたら欄を残す）/ 顔ぶれ / 更新・作成・発話数 /
+  系譜（分岐元へ移る・削除済み・子の数）/ 末尾の発話（素の文字列を 3 行）/ 分岐点の一覧（右の下半分に替わる・宛先を出す・
+  原文は `title`）/ 操作の行（開く・分岐・書き出し・補足 1 行・削除）。削除が断られたら印をすぐ取り直す
+- **説明の帯の 2 文の行き先**: 「再起動をまたいで残り、開き直すと前の話を踏まえて答える」は「開く」の `title`、
+  「処理中でも開ける」は操作の行の補足、「消せるのは処理の残っていない会話だけ」は削除の `title`。外した鍵 =
+  `backToList` / `listNoticeIntro` / `listNoticeLimit` / `recordCount` / `forkedFrom`
+- **辞書 3 言語**: `session.*` に 27 鍵（見出し 4 つは `session.bucket.*`）・`errors.INVALID_SESSION_TITLE`・
+  `orchestrator.op.renameSession` / `sessionPreview`
+- **テスト**: 単体 `sessionList.test.ts` 16 本 / `sessionBusy.test.ts` 5 本 + 走査 `sessionDialogWiring.test.ts` 9 本
+  （処理中の材料に `typingSession` を使わない / 削除の `disabled` が `busyIds` から / `busyIds` を書くのは取り直しの結果だけ /
+  開いたら始め閉じたら止める / 行のクリックは選ぶだけ / `busySessions` が `guard` を通らない / 見出しの鍵が 3 言語にある）
+- **変異 7 回とも予測どおり**（系譜の時刻を根だけで取る → 2 / 字下げ 3 段 → 1 / 兄弟を古い順 → 1 / 祖先を残さない → 1 /
+  処理中を `typingSession` から → 2 / 閉じても止めない → 1 / 取り直しを重ねる → 1。復元はハッシュで確認）。
+  vitest 1,269（+30）・vue-tsc 0・build 緑・`cargo clippy -p fuseforks` 0
+- **実機は未確認**（P4）。画面の見え方（左 320px で表題がどこまで出るか・ライトテーマの札の色）は目で見ていない
 
 ## 未決
 

@@ -1293,7 +1293,10 @@ export interface PlanWaveRecord {
 
 /** 保存された会話 1 本の表題と系譜（Spec 12）。 */
 export interface SessionMeta {
-  /** 最初のユーザー発話の先頭 30 字から自動生成される。 */
+  /**
+   * 最初のユーザー発話の先頭 30 字から自動生成される。利用者が書き換えられる（Spec 79 D3・
+   * `renameSession`）。手で付けた名前か自動の表題かは区別しない。
+   */
   title: string;
   createdAt: number;
   /** 一覧の並びと「最新」の判定はこれで行う（ID の辞書順に依存させない）。 */
@@ -1302,7 +1305,18 @@ export interface SessionMeta {
   parentId?: string;
   /** 分岐した地点の seq（**この seq を含む**）。分岐で生まれたときだけ入る。 */
   forkedAtSeq?: number;
+  /**
+   * 全種別のレコード数（1 往復でおよそ 4 件増える）。画面には出さない — 発話の数は
+   * {@link SessionMeta.messageCount}（Spec 79 D4）。
+   */
   recordCount: number;
+  /**
+   * 参加したサーヴァント（初めて現れた順。Spec 79 D4）。**欠けている = まだ数えていない**
+   * （旧版の会話。起動の直後にコアが埋める）。空の配列 = 数えて 0 体。
+   */
+  participants?: AgentId[];
+  /** System 以外の発話の数（Spec 79 D4）。欠けている = まだ数えていない（画面は「—」）。 */
+  messageCount?: number;
 }
 
 /** 会話一覧の 1 行。 */

@@ -1735,6 +1735,36 @@ export function useOrchestrator() {
     /** 会話の表示名（一覧の表題。無ければ ID の末尾）。 */
     sessionTitle,
 
+    /**
+     * 会話の名前を書き換える（Spec 79 D3）。空なら自動の表題に戻る。成功したら一覧を取り直す
+     * （知らせの見出しも `state.sessions` から引くので、改名がそちらにも届く）。
+     */
+    async renameSession(sessionId: string, title: string): Promise<boolean> {
+      const done = await guard("orchestrator.op.renameSession", () =>
+        ipc.renameSession(sessionId, title),
+      );
+      if (!succeeded(done)) return false;
+      const listed = await guard("orchestrator.op.listSessions", () => ipc.listSessions());
+      if (succeeded(listed)) state.sessions = listed;
+      return true;
+    },
+
+    /** 会話の末尾の発話（Spec 79 D6）。読めなかったら `null`（空の会話の `[]` と分ける）。 */
+    async sessionPreview(sessionId: string): Promise<AgentMessage[] | null> {
+      const messages = await guard("orchestrator.op.sessionPreview", () =>
+        ipc.sessionPreview(sessionId),
+      );
+      return succeeded(messages) ? messages : null;
+    },
+
+    /**
+     * 処理の残っている会話の ID（Spec 79 D5）。会話一覧が 2 秒ごとに呼ぶので `guard` を通さない
+     * （失敗のたびに通知を積まない）。失敗は投げ、`startBusyPolling` が前の写しを残す。
+     */
+    busySessions(): Promise<string[]> {
+      return ipc.listBusySessions();
+    },
+
     /** 分岐できる地点（その会話のユーザー発話）。 */
     async forkPoints(sessionId: string): Promise<ForkPoint[]> {
       const points = await guard("orchestrator.op.forkPoints", () =>
