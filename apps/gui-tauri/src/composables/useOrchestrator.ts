@@ -21,6 +21,8 @@ import { mergeFetchedMessages } from "../lib/messageMerge";
 import { i18n, setLocale } from "../i18n";
 import type { ToolRun } from "../lib/chatRows";
 import type {
+  CausalRoot,
+  TimelineView,
   AgentGroup,
   AgentId,
   AgentMessage,
@@ -1755,6 +1757,22 @@ export function useOrchestrator() {
         ipc.sessionPreview(sessionId),
       );
       return succeeded(messages) ? messages : null;
+    },
+
+    /**
+     * 会話の中の図の根（Spec 80）。ターンが記録されるたびに会話ペインが取り直すので `guard` を通さない
+     * （失敗のたびに通知を積まない）。失敗は投げ、呼び手が前の写しを残す。
+     */
+    causalRoots(sessionId: string): Promise<CausalRoot[]> {
+      return ipc.causalRoots(sessionId);
+    },
+
+    /** 1 依頼の因果の図（Spec 80）。読めなかったら `null`。 */
+    async causalTimeline(sessionId: string, rootId: string): Promise<TimelineView | null> {
+      const view = await guard("orchestrator.op.causalTimeline", () =>
+        ipc.causalTimeline(sessionId, rootId),
+      );
+      return succeeded(view) ? view : null;
     },
 
     /**

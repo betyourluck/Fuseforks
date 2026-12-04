@@ -65,6 +65,8 @@ import type {
   PricingSourceView,
   StatsReport,
   StatsScope,
+  CausalRoot,
+  TimelineView,
   TemplateProbe,
   TopologyEdge,
   TopologyPosition,
@@ -712,6 +714,14 @@ export const summarizeSession = () => call<number>("summarize_session");
  */
 export const sessionStats = (scope: StatsScope) =>
   call<StatsReport>("session_stats", { scope });
+
+/** 会話の中の図の根（Spec 80）。会話ペインが根の発話にアイコンを出すかを決める材料。 */
+export const causalRoots = (sessionId: string) =>
+  call<CausalRoot[]>("causal_roots", { sessionId });
+
+/** 1 依頼の因果の図（Spec 80）。組むのはコア、画面は返った行を描くだけ。 */
+export const causalTimeline = (sessionId: string, rootId: string) =>
+  call<TimelineView>("causal_timeline", { sessionId, rootId });
 
 // ---- 単価表（Spec 41） --------------------------------------------------------
 

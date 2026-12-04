@@ -1,7 +1,8 @@
 # Spec 80: 1 依頼の因果のタイムライン — 誰が誰に頼み、どこで時間とトークンを使ったか
 
-- 状態: **rev2・未決 0 → P0〜P1 完了**（2026-12-04。利用者が未決 2 つを推しで確定 → 同日 P0 = `data_contract.yaml` に凍結。記録は「P0 契約記録」→
-  同日 P1 = コア。記録は「P1 実装記録」。呼び手が渡す形を `Cause` から `Origin` へ変えた）。
+- 状態: **rev2・未決 0 → P0〜P2 完了**（2026-12-04。利用者が未決 2 つを推しで確定 → 同日 P0 = `data_contract.yaml` に凍結。記録は「P0 契約記録」→
+  同日 P1 = コア。記録は「P1 実装記録」。呼び手が渡す形を `Cause` から `Origin` へ変えた → 同日 P2 = 画面。記録は「P2 実装記録」。
+  **実機は未確認**（P4））。
   経緯 — **Draft rev2**（2026-12-04 起票 → 同日、査読 2 系統 23 点を反映。採用 17 / 前提を訂正して採用 1 / 反証 5。表は Notes 4）。
   rev2 で変わった骨格 = **図の根は予算の根と別物**にし、承認の続行・計画の承認・束ね・検収の再依頼は**元の依頼の根を引き継ぐ**
   （rev1 の未決 1 の `continues` は要らなくなった）/ 渡り方を 9 値へ / ツールの区間が**生んだ子の id** を持つ /
@@ -231,7 +232,7 @@ struct ToolSpan {
     `fork_session` の後も新しい欄が残る
   - 走査: 封筒を組む 3 箇所がどれも `Cause` を引数で受ける
   - 変異: 子の `parent` に自分の id / `via` を常に Root / 区間の `children` を空 / 続行の `root` を新しい id — それぞれ予測どおり赤
-- [ ] **P2 画面** — IPC の TS 側 / 根の発話のアイコン / `CausalTimelineDialog.vue` / 辞書 3 言語 / 単体と走査
+- [x] **P2 画面** — IPC の TS 側 / 根の発話のアイコン / `CausalTimelineDialog.vue` / 辞書 3 言語 / 単体と走査
 - [ ] **P3 台帳** — DETAIL 3 言語 / README 3 言語は既存の行に 1 句 / CLAUDE.md
 - [ ] **P4 実機** — (1) 進行役へ依頼して 2 体へ撒かせ、図で波の 2 行と束ねが読める (2) `ask` の区間に触れると子の行が光る
       (3) 計画の確認 ON の進行役で、提示 → 承認 → 波 → 束ねが 1 枚の図に入る (4) コマンドの承認で止めて続けさせ、続きが同じ図に入る
@@ -300,6 +301,29 @@ struct ToolSpan {
 
 全体 = core + host の 95 バイナリ・1,703 本全緑（`-j 4`・`CARGO_INCREMENTAL=0`）/ clippy 0（GUI の crate を含む）/ `cargo check -p fuseforks` 緑。
 
+
+## P2 実装記録（2026-12-04）
+
+- **型と IPC**: `types.ts` に `TurnVia` / `ToolSpanState` / `ToolSpan` / `TurnRecord`（TS 側に初めて置いた。統計は行の写しを
+  持たなかった）/ `TimelineRowView` / `TimelineView` / `CausalRoot`。`ipc.ts` に `causalRoots` / `causalTimeline`。
+  `useOrchestrator` の `causalRoots` は `guard` を通さない（ターンが記録されるたびに呼ぶので、失敗のたびに通知を積まない —
+  `busySessions` と同じ扱い）、`causalTimeline` は `guard` を通す（人が開いたときの読み込み）
+- **並べ方は `lib/causalTimeline.ts` の純関数**: `layoutTimeline`（壁時計の横軸の %。区間はターンの開始に `startMs` を足した位置・
+  幅の床 0.6%）/ `spanTone`（子を持つ区間は終わり方より「待ち」を優先）/ `highlighted`（区間 → 子の行・行 → それを生んだ区間。
+  どちらも `children` で引く）/ `totals`（単価の無いターンがあれば `partial`）/ `costDigits`（1 セント未満は 4 桁）/ `VIA_LABEL_KEYS`
+- **`CausalTimelineDialog.vue`**: `Teleport` で body へ・960×600。1 ターン 1 行（左 = 名前・渡り方の札・字下げ / 中 = 棒と区間 /
+  右 = 周回・実効・`≈ $`・終わり方）、凡例、省いた区間と親なしの注記。棒の地の色が LLM（凡例に「再試行の待ちを含む」）。
+  配色はトークンだけ（区間 = `run` / `fail` / `ink-dim` / `warn` / `accent`）。終わり方の文言は統計画面の `STOP_LABEL_KEYS` を共有
+- **会話ペイン**: 時刻の行のコピーの隣に「この依頼の流れ」（SVG の 3 本線）。`causal_roots` に id が居る発話にだけ出す。
+  根の写しは会話の切り替えと `turnRecordedTick` で取り直し、取り直しの間に会話が変わっていたら捨てる。会話を切り替えたら
+  まず空にする（前の会話の根を出さない）。図は開いた時点の会話に固定
+- **辞書**: `causal.*`（3 言語）と `orchestrator.op.causalTimeline`。中文は既存の語に合わせた（ターン = 回合 / 周 = 轮）
+
+**テスト**: 単体 `causalTimeline.test.ts` 9 本 / 走査 `causalTimelineWiring.test.ts` 9 本（アイコンは根にだけ・取り直しの 2 つの契機・
+ダイアログは body へ・座標を測らない・IPC の名前が Rust のコマンドと登録に一致・渡り方の 9 値が Rust の `TurnVia::label` と一致・
+渡り方の鍵が 3 言語にある）。**変異 5 回とも予測どおり**（アイコンを全発話へ → 1 本 / 子を持つ区間の「待ち」を外す → 2 本 /
+区間に触れたとき子ではなく自分を光らせる → 1 本 / 取り直しから `turnRecorded` を外す → 1 本 / 中文の渡り方の鍵を 1 つ欠く → 2 本 =
+走査と既存の鍵集合の一致）。vitest 147 ファイル・1,293 本・vue-tsc 0・build 緑。**画面は実機で見ていない**（P4）。
 
 ## 未決
 

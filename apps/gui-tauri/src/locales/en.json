@@ -1506,7 +1506,8 @@
       "setRunApproval": "Changing the command approval mode",
       "createJudge": "create judge",
       "saveJudge": "save judge",
-      "deleteJudge": "delete judge"
+      "deleteJudge": "delete judge",
+      "causalTimeline": "Loading the request timeline"
     },
     "answerElsewhere": "{name} answered in another conversation ({title})",
     "answerElsewhereMany": "{count} answers arrived in another conversation ({title}), the last from {name}"
@@ -1800,5 +1801,39 @@
     "anyCode": "Allowing this pattern lets the agent run any code it passes (effectively anything).",
     "remote": "Allowing this pattern runs any command on the remote host.",
     "listTitle": "The allow list has patterns broad enough to let anything through (a warning only; it does not change what runs)"
+  },
+  "causal": {
+    "open": "How this request flowed",
+    "title": "How this request flowed",
+    "summary": "{turns} turns · {effective} effective · {duration}",
+    "costPartial": " (excluding models without rates)",
+    "loading": "Loading…",
+    "failed": "Could not load the timeline.",
+    "empty": "No turns of this request have been recorded yet.",
+    "orphan": "orphan",
+    "orphanHint": "Turns whose parent turn could not be found are placed directly under the root.",
+    "toolsDropped": "A turn records at most 256 tools, so {count} were left out.",
+    "rounds": "{count} rounds",
+    "turnHint": "{model} · {duration}",
+    "spanHint": "{name} · {duration}",
+    "legend": {
+      "llm": "LLM (including retry waits)",
+      "tool": "Tool",
+      "wait": "Asked and waiting",
+      "failed": "Failed",
+      "pending": "Awaiting approval",
+      "blocked": "Stopped as a repeat"
+    },
+    "via": {
+      "root": "Request",
+      "ask": "Ask",
+      "plan": "Wave {wave}",
+      "verify": "Verify {wave}",
+      "judge": "Judge",
+      "handoff": "Handoff",
+      "bundle": "Bundle",
+      "resume": "Resume",
+      "redeliver": "Redeliver"
+    }
   }
 }

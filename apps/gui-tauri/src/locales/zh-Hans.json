@@ -1506,7 +1506,8 @@
       "setRunApproval": "更改命令审批模式",
       "createJudge": "创建判断者",
       "saveJudge": "保存判断者",
-      "deleteJudge": "删除判断者"
+      "deleteJudge": "删除判断者",
+      "causalTimeline": "加载请求流程"
     },
     "answerElsewhere": "另一个对话（{title}）收到了 {name} 的回答",
     "answerElsewhereMany": "另一个对话（{title}）收到了 {count} 条回答（最后来自 {name}）"
@@ -1800,5 +1801,39 @@
     "anyCode": "允许此模式后，代理传入的任意代码都能直接执行（实际上什么都能执行）。",
     "remote": "允许此模式后，远程主机上可以运行任意命令。",
     "listTitle": "allow 列表中有宽到任何命令都能通过的模式（仅为提醒，不影响实际判定）"
+  },
+  "causal": {
+    "open": "此请求的流程",
+    "title": "此请求的流程",
+    "summary": "{turns} 个回合 · 有效 {effective} · {duration}",
+    "costPartial": "（不含没有单价的模型）",
+    "loading": "正在加载…",
+    "failed": "无法加载流程图。",
+    "empty": "此请求的回合尚未被记录。",
+    "orphan": "无父级",
+    "orphanHint": "找不到父回合记录的回合，放在根的正下方。",
+    "toolsDropped": "每个回合最多记录 256 个工具，已省略 {count} 个。",
+    "rounds": "{count} 轮",
+    "turnHint": "{model} · {duration}",
+    "spanHint": "{name} · {duration}",
+    "legend": {
+      "llm": "LLM（含重试等待）",
+      "tool": "工具",
+      "wait": "委托并等待",
+      "failed": "失败",
+      "pending": "等待批准",
+      "blocked": "因重复而停止"
+    },
+    "via": {
+      "root": "请求",
+      "ask": "委托",
+      "plan": "波 {wave}",
+      "verify": "验证 {wave}",
+      "judge": "判断者",
+      "handoff": "转交",
+      "bundle": "汇总",
+      "resume": "继续",
+      "redeliver": "重新请求"
+    }
   }
 }

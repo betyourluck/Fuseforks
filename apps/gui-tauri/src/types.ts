@@ -1362,6 +1362,90 @@ export type TurnStop =
   | { kind: "reserve_short" }
   | { kind: "approval_pending" };
 
+// ---- 因果のタイムライン（Spec 80）— causal_timeline_contract のミラー ---------------------
+
+/** ターンがどう渡ってきたか（閉じた列挙 9 値）。 */
+export type TurnVia =
+  | "root"
+  | "ask"
+  | "plan"
+  | "verify"
+  | "judge"
+  | "handoff"
+  | "bundle"
+  | "resume"
+  | "redeliver";
+
+/** ツール 1 本の終わり方（閉じた列挙 4 値）。 */
+export type ToolSpanState = "ok" | "failed" | "blocked" | "approval_pending";
+
+/** ターンの中のツール 1 本の区間。**引数・本文・理由は持たない。** */
+export interface ToolSpan {
+  name: string;
+  round: number;
+  /** ターン開始からの経過（ms）。 */
+  startMs: number;
+  elapsedMs: number;
+  state: ToolSpanState;
+  /** この呼び出しが生んだ子のターンの id（= 子の受信の `AgentMessage.id`）。 */
+  children: string[];
+}
+
+/**
+ * ターン 1 本の記録（`Record::Turn`）。Spec 80 の 7 欄は旧い記録では省略される
+ * （省略 = 記録していない）。
+ */
+export interface TurnRecord {
+  agentId: AgentId;
+  tsMs: number;
+  hop: number;
+  rounds: number;
+  waves: number;
+  stop: TurnStop;
+  prompt: number;
+  cached: number;
+  completion: number;
+  reasoning: number;
+  cacheWrite: number;
+  cacheWrite1h: number;
+  model: string;
+  backend: string;
+  elapsedMs: number;
+  messageId?: string;
+  rootId?: string;
+  parentId?: string;
+  via?: TurnVia;
+  planWave?: number;
+  tools: ToolSpan[];
+  toolsDropped: number;
+}
+
+/** 図の 1 行（IPC `causal_timeline`）。表示名と金額は今の村と単価表から添えたもの。 */
+export interface TimelineRowView {
+  turn: TurnRecord;
+  depth: number;
+  /** 親が見つからない・輪の中にしか居ないので根の直下に置いた。 */
+  orphan: boolean;
+  displayName: string;
+  effective: number;
+  /** およその金額（USD）。単価の無いモデルは `null`。 */
+  costUsd: number | null;
+}
+
+/** 1 依頼の因果の図。 */
+export interface TimelineView {
+  rootId: string;
+  rows: TimelineRowView[];
+}
+
+/** 会話の中の図の根 1 つ（IPC `causal_roots`）。`messageId` は会話ペインの根の発話の id。 */
+export interface CausalRoot {
+  messageId: string;
+  tsMs: number;
+  turns: number;
+  effective: number;
+}
+
 /** 集計の範囲。閉じた列挙 2 値。 */
 export type StatsScope =
   | { kind: "session"; sessionId: string }

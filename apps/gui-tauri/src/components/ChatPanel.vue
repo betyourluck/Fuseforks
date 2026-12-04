@@ -40,6 +40,7 @@ import { isNearBottom } from "../lib/chatScroll";
 import { usePathMenu } from "../composables/usePathMenu";
 import { approvalBanner } from "../lib/approvalBanner";
 import SessionDialog from "./SessionDialog.vue";
+import CausalTimelineDialog from "./CausalTimelineDialog.vue";
 import ImagePreview from "./ImagePreview.vue";
 import { avatarHue as hueOfName, avatarInitial } from "../lib/avatar";
 import {
@@ -966,6 +967,39 @@ watch(
 
 /** 会話一覧ダイアログを開いているか（Spec 12）。 */
 const sessionsOpen = ref(false);
+
+/**
+ * 開いている会話の図の根（Spec 80 D5・凍結 11）。根の発話（利用者 / 予定 / 外部依頼）のうち、
+ * ここに id が居るものだけに「この依頼の流れ」を出す — 旧い発話（記録に因果が無い）には出ない。
+ *
+ * 取り直すのは会話の切り替えと `turnRecorded` の通知（ターンが記録されるたび）。根の 1 ターン目が
+ * 終わるまで記録が無いので、走っている最中の依頼にはまだ出ない。失敗したら前の写しを残す
+ * （保存先の無い村では常に失敗する — 何も出さないのが正しい）。
+ */
+const causalRootIds = ref<Set<string>>(new Set());
+watch(
+  () => [state.currentSessionId, state.turnRecordedTick] as const,
+  async ([sessionId], previous) => {
+    if (previous && previous[0] !== sessionId) causalRootIds.value = new Set();
+    if (!sessionId) return;
+    try {
+      const roots = await orchestrator.causalRoots(sessionId);
+      // 取り直しの間に会話が切り替わっていたら捨てる（遅れて返った別の会話の根を混ぜない）。
+      if (sessionId === state.currentSessionId) {
+        causalRootIds.value = new Set(roots.map((root) => root.messageId));
+      }
+    } catch {
+      /* 前の写しを残す */
+    }
+  },
+  { immediate: true },
+);
+
+/** 開いている因果の図（Spec 80）。会話は開いた時点の会話に固定する。 */
+const causalOpen = ref<{ sessionId: string; rootId: string } | null>(null);
+function openCausal(rootId: string): void {
+  causalOpen.value = { sessionId: state.currentSessionId, rootId };
+}
 const input = ref<InstanceType<typeof ChatInput> | null>(null);
 
 /**
@@ -1751,6 +1785,28 @@ async function newChat(): Promise<void> {
             >
               {{ copiedId === entry.row.message.id ? "✓" : "⧉" }}
             </button>
+            <!-- この依頼の流れ（Spec 80 D5）。図の根の発話にだけ出す（`causalRootIds`）。 -->
+            <button
+              v-if="causalRootIds.has(entry.row.message.id)"
+              type="button"
+              class="rounded px-0.5 leading-none text-ink-dim transition-colors hover:text-accent"
+              :title="$t('causal.open')"
+              :aria-label="$t('causal.open')"
+              data-causal-open
+              @click.stop="openCausal(entry.row.message.id)"
+            >
+              <svg
+                viewBox="0 0 16 16"
+                class="size-3"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
+                <path d="M2 3.5h7M4.5 8h8M7 12.5h6.5" />
+              </svg>
+            </button>
           </p>
         </div>
       </div>
@@ -1906,6 +1962,13 @@ async function newChat(): Promise<void> {
       v-if="sessionsOpen"
       @close="sessionsOpen = false"
       @prefill="prefill"
+    />
+
+    <CausalTimelineDialog
+      v-if="causalOpen"
+      :session-id="causalOpen.sessionId"
+      :root-id="causalOpen.rootId"
+      @close="causalOpen = null"
     />
 
     <ImagePreview

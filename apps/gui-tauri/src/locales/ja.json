@@ -1506,7 +1506,8 @@
       "setRunApproval": "コマンドの承認モードの切り替え",
       "createJudge": "判断役の作成",
       "saveJudge": "判断役の保存",
-      "deleteJudge": "判断役の削除"
+      "deleteJudge": "判断役の削除",
+      "causalTimeline": "依頼の流れの読み込み"
     },
     "answerElsewhere": "別の会話（{title}）に {name} の答えが届きました",
     "answerElsewhereMany": "別の会話（{title}）に答えが {count} 件届きました（最後は {name}）"
@@ -1800,5 +1801,39 @@
     "anyCode": "このパターンで許すと、渡したコードをそのまま実行できます（実質的に何でも通ります）。",
     "remote": "このパターンで許すと、接続先で任意のコマンドが走ります。",
     "listTitle": "許可リストに、何でも通る広いパターンがあります（警告だけで、判定は変わりません）"
+  },
+  "causal": {
+    "open": "この依頼の流れ",
+    "title": "この依頼の流れ",
+    "summary": "{turns} ターン · 実効 {effective} · {duration}",
+    "costPartial": "（単価の無いモデルを除く）",
+    "loading": "読み込んでいます…",
+    "failed": "図を読み込めませんでした。",
+    "empty": "この依頼のターンはまだ記録されていません。",
+    "orphan": "親なし",
+    "orphanHint": "生んだターンの記録が見つからないターンは、根の直下に置いています。",
+    "toolsDropped": "1 ターンに記録できるツールは 256 本までのため、{count} 本を省いています。",
+    "rounds": "{count} 周",
+    "turnHint": "{model} · {duration}",
+    "spanHint": "{name} · {duration}",
+    "legend": {
+      "llm": "LLM（再試行の待ちを含む）",
+      "tool": "ツール",
+      "wait": "依頼して待つ",
+      "failed": "失敗",
+      "pending": "承認待ち",
+      "blocked": "繰り返しで止めた"
+    },
+    "via": {
+      "root": "依頼",
+      "ask": "委譲",
+      "plan": "波 {wave}",
+      "verify": "検証 {wave}",
+      "judge": "判断役",
+      "handoff": "転送",
+      "bundle": "束ね",
+      "resume": "続行",
+      "redeliver": "再依頼"
+    }
   }
 }
