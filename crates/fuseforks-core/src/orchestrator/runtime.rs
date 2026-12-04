@@ -481,7 +481,17 @@ impl Orchestrator {
         // 利用者の発話は参加者を数えない — 自動要約は予定の発火だけの機能で、
         // 人が話している間に履歴を畳むのは「押していない操作」になる。
         // 利用者の発話は新しい根 — 計画の確認を開けない印は立てない（Spec 53）。
-        permit.send(super::Envelope::plain(message, budget, None, Vec::new(), false, session));
+        // 図の根（Spec 80 凍結 2）。同報は宛先ごとに別の発話なので、別の根になる。
+        let cause = crate::causal::Cause::root(&message.id);
+        permit.send(super::Envelope::plain(
+            message,
+            budget,
+            None,
+            Vec::new(),
+            false,
+            session,
+            cause,
+        ));
         Ok(())
     }
 
@@ -741,7 +751,8 @@ impl Orchestrator {
             None,
             // 新しい因果の根 = 空の連鎖（Spec 44 凍結 2。閉路は D7 の busy が塞ぐ）。
             &[],
-            "ask",
+            // 図の根（Spec 80 凍結 2）。外部依頼は利用者の発話・予定の発火と並ぶ 3 つ目の根。
+            &crate::causal::Origin::Root,
             // 外部依頼は新しい根 — 計画の確認を開けない印は立てない（Spec 53）。
             false,
             &session,

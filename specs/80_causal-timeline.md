@@ -1,6 +1,7 @@
 # Spec 80: 1 依頼の因果のタイムライン — 誰が誰に頼み、どこで時間とトークンを使ったか
 
-- 状態: **rev2・未決 0 → P0 完了**（2026-12-04。利用者が未決 2 つを推しで確定 → 同日 P0 = `data_contract.yaml` に凍結。記録は「P0 契約記録」）。
+- 状態: **rev2・未決 0 → P0〜P1 完了**（2026-12-04。利用者が未決 2 つを推しで確定 → 同日 P0 = `data_contract.yaml` に凍結。記録は「P0 契約記録」→
+  同日 P1 = コア。記録は「P1 実装記録」。呼び手が渡す形を `Cause` から `Origin` へ変えた）。
   経緯 — **Draft rev2**（2026-12-04 起票 → 同日、査読 2 系統 23 点を反映。採用 17 / 前提を訂正して採用 1 / 反証 5。表は Notes 4）。
   rev2 で変わった骨格 = **図の根は予算の根と別物**にし、承認の続行・計画の承認・束ね・検収の再依頼は**元の依頼の根を引き継ぐ**
   （rev1 の未決 1 の `continues` は要らなくなった）/ 渡り方を 9 値へ / ツールの区間が**生んだ子の id** を持つ /
@@ -219,7 +220,7 @@ struct ToolSpan {
 - [x] **P0 契約** — `data_contract.yaml` の `session_store` の `TurnRecord` に 7 欄 / `entities` に `Cause`・`TurnVia`・`ToolSpan`・
       `ToolSpanState` / `observability_rule` の `turn:` 行に `root=` `parent=` `via=` / 新しい節 `causal_timeline_contract`
       （図の根と予算の根の分離・D1 の表・D3 の上限と残し方・D4 の輪と並び・旧版との互換の根拠）
-- [ ] **P1 コア** — `Cause` と `TurnVia` / 封筒を組む 3 箇所と呼び手 12 経路 / 続きの経路の 3 つの状態 / `deliver_and_wait` が子の id を返す /
+- [x] **P1 コア** — `Cause` と `TurnVia` / 封筒を組む 3 箇所と呼び手 12 経路 / 続きの経路の 3 つの状態 / `deliver_and_wait` が子の id を返す /
       `CallRunner` で区間を集める / `settle_turn` で書く / `causal.rs` の `build_timeline` / IPC 2 本の Rust 側
   - 単体: `build_timeline`（親の無いターン / 自分を親に持つ記録 / 互いを親に持つ 2 件 / 同じ時刻の兄弟は seq 順 / 波の番号）/
     区間の上限（子を持つ区間が 256 本目より後にあっても残る・`toolsDropped`）
@@ -251,6 +252,54 @@ struct ToolSpan {
 確かめ方: 新しい節と entities をそれぞれ単独で YAML として parse して通った。ファイル全体は**元から**通らない
 （HEAD でも 8,038 行目の `**TTL …**:` で `mapping values are not allowed here`。追記の後は同じ行が 92 行下へ動いただけで、
 新しい誤りは増えていない）。
+
+## P1 実装記録（2026-12-04）
+
+- **新しいファイル `causal.rs`**（型と純関数だけ）— `TurnVia`（9 値）/ `Cause` / `TurnLink` / `Origin` / `Lineage` / `ToolSpan` /
+  `ToolSpanState` / `cap_spans` / `build_timeline`（明示のスタックで深さ優先・訪問済みの集合で輪を止める）/ 表示を添える
+  `decorate` と `roots`。配線は `orchestrator`、保存は `session_store`
+- **契約から 1 つ形を変えた: 呼び手が渡すのは `Cause` ではなく `Origin`**（由来）。子の発話の id は配送の中
+  （`deliver` / `deliver_and_wait` の `AgentMessage::new`）で振られるので、呼び手は `Cause` を組めない。`Origin::Root` /
+  `Origin::Child { link, via, plan_wave, spawned }` を受け、発話を作ったところで `resolve` する。子なら同じ点で
+  `spawned`（送り手のツールの区間へ添える器）へ id を書く。**書くのは記録の後** — 輪の拒否・停止中の相手のように
+  配られない依頼は子にならない。利用者の発話だけは呼び手が発話を持っているので `Cause::root(&message.id)` を直接組む
+- 封筒の `cause` は `Option` ではなく、`deliver` と `deliver_and_wait` は `origin` を必須の引数で受ける — **由来の無い封筒は
+  コンパイルが通らない**。Tasks の「走査: 3 箇所がどれも `Cause` を引数で受ける」は型が留めるので足していない
+- `deliver_and_wait` / `fanout_and_wait` の `via: &'static str` を `&Origin` へ置き換えた。輪の拒否の行の `via=` は
+  `TurnVia::label()` から出すので綴りは同じ（`ask` / `plan` / `verify` / `judge`）。**外部依頼だけ `ask` → `root` に変わる**
+  （外部依頼は図の根なので）
+- **続きの経路の状態**: `plan_sessions` の値を `(SessionRef, Option<TurnLink>)` へ（取り出す 4 箇所を合わせた）/
+  `approval_stopped` を `HashSet` から `HashMap<(個体, 会話), Option<TurnLink>>` へ（立てる点 `finish_approval_pending` は
+  `mark_approval_stopped` で控えを添える。外す点は今までどおり）/ `AcceptancePending.link`（発火の根と直前の試行の発話。
+  再依頼のたびに `turn` を進める）
+- `TurnContext` に `cause` / `lineage`（`link.turn` = 受信の id）/ `spans`（`std::sync::Mutex`）。区間を積むのは `tool:` 行と
+  `tool blocked:` 行の 2 か所で、`elapsed_ms` は行と同じ値。子は呼び出しの後に `lineage.take_spawned()` で取り出す。
+  **提示していない名前の呼び出し（`tool unknown:`）は区間にしない**（`tool:` 行も出ないので）
+- `settle_turn` が 7 欄を書き（区間は `cap_spans` で 256 本へ）、`turn:` 行の末尾に `root=` `parent=` `via=`（全桁）
+- IPC の Rust 側: `Orchestrator::causal_roots`（同期）/ `causal_timeline`（非同期 — 表示名と単価を村から引く）と Tauri の
+  コマンド 2 本（`lib.rs` に登録）。TS 側は P2
+- 実効トークンと `≈ $` は `stats::slice_of`（新設・集計と同じ `SliceAcc`）から — 重みと金額の式を 2 つ目に書かない
+
+**テスト**: 単体 = `causal.rs` 11 本 + `session_store.rs` 1 本（旧い記録は欄なしで読める / 新しい記録を v0.7.5 の型の写しで読める /
+`fork_session` の後も 7 欄が残る）。結合 = `tests/causal_timeline.rs` 5 本（同じ周で `ask` を 2 回 → 区間ごとに別の子 /
+`plan` で 3 体 → 1 区間が 3 子・`planWave = 1` / 転送 → `via = handoff`・区間なし / 外部依頼 → 根 / 計画の確認 → 提示・承認・
+波・検証役・束ねが提示したターンの根に入り根は 1 つ）+ `approval_stops_turn.rs` に (9')（続行は止まったターンの子・根は 1 つ・
+止まった周の `run` の区間は `approval_pending`）。**結合テストにしていない経路が 3 つ** — 予定の発火（根）/ 検収の再依頼 / 判断役の中継。
+どれも `origin` が必須の引数なので由来の書き忘れはコンパイルが止めるが、**渡した値が表のとおりかは確かめていない**（P4 の実機で
+予定の発火を踏む）。
+
+**変異 4 回とも予測どおり**（復元はハッシュで確認）: 子の `parent` を自分の id → 6 本赤（単体 1・続行 1・結合 4）/ `via` を常に
+`root` → 6 本赤（同じ 6 本）/ 区間の子を空 → 2 本赤（`ask` 2 回・`plan`）/ 続行を新しい根 → 1 本赤（続行）。
+
+**踏んだ罠 2 つ**: (1) **作業コピーが CRLF のファイルが 6 つあった**（`settings.rs` / `context.rs` / `lifecycle.rs` / `assist.rs` /
+`event.rs` / `command.rs`。index は LF・`autocrlf` で戻る）。LF の文字列で当てる置換が `settings.rs` だけ 0 件で落ち、読んだ時点の
+確かめ方（`open()` のテキストモード）は CRLF を LF に読み替えるので 1 件に見えて、原因を 3 往復探した。置換の道具は
+ファイルが CRLF なら当てる文字列も CRLF へ直す形にした。**`cat -A` の出力も sqz のフックを通ると `^M` が見えない** —
+改行は `git ls-files --eol` で見る (2) ヒアドキュメントで書いた Python の `"\r\n"` が実改行に化けた（`failures.md` #130 の家族。
+スクリプトは Write で書く）
+
+全体 = core + host の 95 バイナリ・1,703 本全緑（`-j 4`・`CARGO_INCREMENTAL=0`）/ clippy 0（GUI の crate を含む）/ `cargo check -p fuseforks` 緑。
+
 
 ## 未決
 

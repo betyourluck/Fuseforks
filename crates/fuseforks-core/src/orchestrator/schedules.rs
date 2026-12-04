@@ -420,6 +420,11 @@ async fn deliver_scheduled(
                 summarize_after: task.summarize_after,
                 auto_approve_plans: task.auto_approve_plans,
                 session: session.clone(),
+                // 発火の発話が図の根で、最初の試行のターン（Spec 80）。
+                link: crate::causal::TurnLink {
+                    root: message.id.clone(),
+                    turn: message.id.clone(),
+                },
             },
         );
         Registered::Acceptance(previous.map(Box::new))
@@ -448,6 +453,8 @@ async fn deliver_scheduled(
         // 計画の確認を開けない印を立てる 1 箇所目（Spec 53 凍結 11 (a)）。
         task.auto_approve_plans,
         session.clone(),
+        // 図の根（Spec 80 凍結 2）。予定の発火は利用者の発話・外部依頼と並ぶ根。
+        crate::causal::Origin::Root,
     )
     .await
     {
@@ -780,6 +787,9 @@ pub(super) struct AcceptancePending {
     /// 発火の根の会話（Spec 75 凍結 1・8）。再依頼・確定後の要約はこの会話へ。後判定は
     /// 個体と**この会話**の両方が一致した `AgentTyping { active: false }` でだけ取り出す。
     session: super::SessionRef,
+    /// 発火の根と、直前の試行のターン（Spec 80 凍結 3・4）。再依頼は `via = redeliver` の子として
+    /// 発火の根へ入り、配送のたびに `turn` を新しい試行の発話の id へ進める。
+    link: crate::causal::TurnLink,
 }
 
 /// 完了した試行 1 回ぶんの後判定（Spec 46 D2 の「後判定 → 確定 → 要約」の直列）。
@@ -882,6 +892,9 @@ async fn redeliver_for_acceptance(
     let task_id = state.task_id.clone();
     let auto_approve_plans = state.auto_approve_plans;
     let budget = state.budget.clone();
+    // 再依頼は発火の根の子（Spec 80 凍結 3 — `via = redeliver`・親は直前の試行のターン）。
+    let origin = crate::causal::Origin::child(state.link.clone(), crate::causal::TurnVia::Redeliver);
+    state.link.turn = message.id.clone();
     // **配送の前に登録する**（Spec 77 #10 — この関数は切り離した `acceptance_step` の中で走るので、
     // 配送してから登録すると、再依頼のターンが先に終わったときに完了の合図を取り逃す）。
     let newly_in_flight = runtime.in_flight.lock().await.insert(to.clone());
@@ -899,6 +912,7 @@ async fn redeliver_for_acceptance(
         auto_approve_plans,
         // 元の発火の会話（Spec 75 凍結 1 — `fresh` で作った会話を含む）。
         session.clone(),
+        origin,
     )
     .await
     {

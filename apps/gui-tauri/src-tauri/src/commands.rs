@@ -1389,6 +1389,25 @@ pub async fn session_stats(
     state.host.orchestrator.session_stats(scope).await
 }
 
+/// 会話の中の図の根（Spec 80）。画面は根の発話に「この依頼の流れ」のアイコンを出すかを決める。
+#[tauri::command]
+pub async fn causal_roots(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> CoreResult<Vec<fuseforks_core::causal::CausalRoot>> {
+    state.host.orchestrator.causal_roots(&session_id)
+}
+
+/// 1 依頼の因果の図（Spec 80）。集めて組むのはコア、ここは渡すだけ。
+#[tauri::command]
+pub async fn causal_timeline(
+    state: State<'_, AppState>,
+    session_id: String,
+    root_id: String,
+) -> CoreResult<fuseforks_core::causal::TimelineView> {
+    state.host.orchestrator.causal_timeline(&session_id, &root_id).await
+}
+
 // ---- 予定（Spec 07） -----------------------------------------------------------
 
 /// UI の一覧 1 行ぶんの予定。

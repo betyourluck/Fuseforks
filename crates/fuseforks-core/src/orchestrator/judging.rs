@@ -186,6 +186,9 @@ pub(super) async fn run_judge(
     auto_approve_plans: bool,
     // この因果の会話（Spec 75 凍結 1）。受け取った値を写すだけで上書きしない。
     session: &super::SessionRef,
+    // 呼び出し元のターンの控え（Spec 80 凍結 3）。判断役はターンを持たないので、中継した子の親は
+    // 呼び出し元のターン（`via = judge`）。
+    lineage: &crate::causal::Lineage,
 ) -> CoreResult<String> {
     let language = shared.world.read().await.language().unwrap_or(Language::Ja);
     let message = call
@@ -305,7 +308,7 @@ pub(super) async fn run_judge(
                     budget,
                     participants,
                     waiting,
-                    "judge",
+                    &lineage.origin(crate::causal::TurnVia::Judge, None),
                     auto_approve_plans,
                     session,
                 )
@@ -324,7 +327,7 @@ pub(super) async fn run_judge(
                 budget,
                 participants,
                 waiting,
-                "judge",
+                &lineage.origin(crate::causal::TurnVia::Judge, None),
                 auto_approve_plans,
                 session,
                 |_, _, _| async {},

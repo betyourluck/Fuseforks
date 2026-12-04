@@ -367,6 +367,64 @@ impl Orchestrator {
         Ok(report)
     }
 
+    /// 1 会話の `Record::Turn` を `(seq, TurnRecord)` で集める（Spec 80 凍結 10 — 1 つの根の全ターンは
+    /// 同じ会話にある）。存在しない会話は `SessionNotFound`。
+    fn session_turns(&self, session_id: &str) -> CoreResult<Vec<(u64, crate::session_store::TurnRecord)>> {
+        let store = self.sessions()?;
+        if store.session_meta(session_id)?.is_none() {
+            return Err(CoreError::SessionNotFound(session_id.to_owned()));
+        }
+        Ok(store
+            .records(session_id)?
+            .into_iter()
+            .filter_map(|(seq, record)| match record {
+                crate::session_store::Record::Turn(turn) => Some((seq, *turn)),
+                _ => None,
+            })
+            .collect())
+    }
+
+    /// 会話の中の図の根（Spec 80 D4 — 画面が根の発話にアイコンを出すかを決める材料）。
+    ///
+    /// # Errors
+    /// 保存先が開けていない、会話が存在しない、または読み込みに失敗した場合。
+    pub fn causal_roots(&self, session_id: &str) -> CoreResult<Vec<crate::causal::CausalRoot>> {
+        Ok(crate::causal::roots(&self.session_turns(session_id)?))
+    }
+
+    /// 1 依頼の因果の図（Spec 80 D4）。**ターンの事実は記録から**組み、表示名と単価は今の村から添える。
+    /// 根に属するターンが無ければ空の行で返す。
+    ///
+    /// # Errors
+    /// 保存先が開けていない、会話が存在しない、または読み込みに失敗した場合。
+    pub async fn causal_timeline(
+        &self,
+        session_id: &str,
+        root_id: &str,
+    ) -> CoreResult<crate::causal::TimelineView> {
+        let turns = self.session_turns(session_id)?;
+        let timeline = crate::causal::build_timeline(&turns, root_id);
+        let world = self.shared.world.read().await;
+        let templates = world.templates();
+        Ok(crate::causal::decorate(
+            timeline,
+            |id| {
+                world
+                    .agent(&AgentId::from(id))
+                    .map_or_else(|_| id.to_owned(), |record| record.spec.name.clone())
+            },
+            |model| {
+                templates.iter().find(|t| t.model == model).map(|t| crate::pricing::Rates {
+                    input: t.input_per_mtok,
+                    output: t.output_per_mtok,
+                    cache_read: t.cache_read_per_mtok,
+                    cache_write: t.cache_write_per_mtok,
+                    cache_write_1h: t.cache_write_1h_per_mtok,
+                })
+            },
+        ))
+    }
+
     /// 保存先を借りる。開けていなければ、直し方を添えて失敗を返す。
     fn sessions(&self) -> CoreResult<&SessionStore> {
         self.shared

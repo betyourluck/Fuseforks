@@ -64,6 +64,7 @@ pub mod assist;
 pub mod attachment;
 pub mod blackboard;
 pub mod budget;
+pub mod causal;
 pub mod command;
 pub mod compute;
 pub mod config_store;

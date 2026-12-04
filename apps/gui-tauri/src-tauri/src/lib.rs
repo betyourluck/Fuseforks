@@ -270,6 +270,8 @@ pub fn run() {
             commands::session_preview,
             commands::export_session,
             commands::session_stats,
+            commands::causal_roots,
+            commands::causal_timeline,
             commands::summarize_session,
             // 予定（Spec 07）
             commands::list_schedules,

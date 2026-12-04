@@ -8770,7 +8770,9 @@ FSF の立場では派生物で逃げられず、MPL 2.0 にすれば**ファイ
 
 - [Spec 80](specs/80_causal-timeline.md)（1 依頼の因果のタイムライン — 誰が誰に頼み、どこで時間とトークンを使ったか）:
   **rev2・未決 0 → P0 完了**（2026-12-04 起票 → 同日、査読 2 系統 23 点 = 採用 17 / 前提を訂正して採用 1 / 反証 5 → 未決 2 つを利用者が推しで確定 →
-  P0 = `data_contract.yaml` の `causal_timeline_contract`（凍結 13）・`TurnRecord` の 7 欄・entities 4 つ・`turn:` 行の 3 欄。次は P1（コア））。起点は利用者が持ち込んだ Gemini の
+  P0 = `data_contract.yaml` の `causal_timeline_contract`（凍結 13）・`TurnRecord` の 7 欄・entities 4 つ・`turn:` 行の 3 欄 → P1 = コア（`causal.rs` /
+  封筒の `cause` / 呼び手は `Origin` を渡し発話を作った点で確定 / 続きの経路の状態 3 つに控え / 区間と子 / IPC 2 本の Rust 側。結合 6 本・
+  変異 4 回とも予測どおり・1,703 本全緑。予定の発火・検収の再依頼・判断役は結合テストにしていない）。次は P2（画面））。起点は利用者が持ち込んだ Gemini の
   提案 6 件の判定で推した 1 件（提案の「今ある `Turn` レコードと `hop` から描ける」は誤り — `TurnRecord` に親と根が無く、ツールの時間は
   `fuseforks.log` にしか無い）。骨格 = ターンの識別子は受信した `AgentMessage.id`（待つ配送は 1 通ごとに発話を作って記録するので、波で撒いても
   衝突しない）/ 封筒に `Cause { root, parent, via, plan_wave }`、組む 3 箇所は引数で受け、決めるのは呼び手（12 経路の表）/

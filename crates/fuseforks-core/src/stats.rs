@@ -303,6 +303,15 @@ fn effective_of(turn: &TurnRecord) -> u64 {
     effective_tokens(&usage_of(turn))
 }
 
+/// ターン 1 本の切片（Spec 80 の図の 1 行に実効トークンと `≈ $` を添えるため）。
+/// **集計と同じ `SliceAcc` を通す** — 実効の重みも金額の式も 2 つ目を書かない。
+#[must_use]
+pub fn slice_of(turn: &TurnRecord) -> StatsSlice {
+    let mut acc = SliceAcc::default();
+    acc.push(turn);
+    acc.finish()
+}
+
 /// 切片を積む。
 #[derive(Default)]
 struct SliceAcc {
@@ -585,6 +594,13 @@ mod tests {
             model: "m1".to_owned(),
             backend: "b".to_owned(),
             elapsed_ms: 100,
+            message_id: None,
+            root_id: None,
+            parent_id: None,
+            via: None,
+            plan_wave: None,
+            tools: Vec::new(),
+            tools_dropped: 0,
         }
     }
 

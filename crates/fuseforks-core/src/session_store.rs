@@ -287,6 +287,31 @@ pub struct TurnRecord {
     pub backend: String,
     /// 開始から出口までの経過。
     pub elapsed_ms: u64,
+    /// このターンを始めた受信の `AgentMessage.id`（= ターンの識別子。Spec 80 凍結 1）。
+    ///
+    /// **Spec 80 の 7 欄はどれも `#[serde(default)]` の加算**（凍結 5）。省略 = 記録していない
+    /// （この版より前のターン）。旧い版は知らない欄を読み飛ばす（`deny_unknown_fields` なし）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_id: Option<String>,
+    /// 図の根のターンの id。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub root_id: Option<String>,
+    /// このターンを生んだターンの id。根では `None`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<String>,
+    /// 渡り方。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub via: Option<crate::causal::TurnVia>,
+    /// `via` が Plan / Verify のとき、生んだターンの何番目の波か。既存の `waves`（自分が撒いた
+    /// 波の数）とは別の欄。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan_wave: Option<u32>,
+    /// ツールの区間（凍結 6・7。上限 [`crate::causal::MAX_TOOL_SPANS`]）。
+    #[serde(default)]
+    pub tools: Vec<crate::causal::ToolSpan>,
+    /// 上限で落とした区間の数。
+    #[serde(default)]
+    pub tools_dropped: u32,
 }
 
 /// AI 下書き補助の LLM 呼び出し 1 回ぶんの使用量（Spec 63 D10・`Record::Assist` の中身）。
@@ -1570,6 +1595,13 @@ mod tests {
             model: "mock-model".to_owned(),
             backend: "plain".to_owned(),
             elapsed_ms: 12,
+            message_id: None,
+            root_id: None,
+            parent_id: None,
+            via: None,
+            plan_wave: None,
+            tools: Vec::new(),
+            tools_dropped: 0,
         }
     }
 
@@ -1650,6 +1682,71 @@ mod tests {
         assert_eq!(json["elapsedMs"], 12);
         assert_eq!(json["stop"]["kind"], "repeat");
         assert_eq!(json["stop"]["tool"], "grep");
+    }
+
+    /// Spec 80 の 7 欄（凍結 5）— 旧い記録は欄なしで読め（省略 = 記録していない）、新しい記録は
+    /// 欄を知らない型（v0.7.5 の `TurnRecord` の写し）でも読め、`fork_session` の後も欄が残る。
+    #[test]
+    fn causal_fields_are_additive_and_survive_a_fork() {
+        use crate::causal::{ToolSpan, ToolSpanState, TurnVia};
+        // 旧い記録（欄なし）。
+        let old = r#"{
+            "agentId": "agent_1", "tsMs": 1, "hop": 0, "rounds": 1, "waves": 0,
+            "stop": { "kind": "completed" },
+            "prompt": 1, "cached": 0, "completion": 1, "reasoning": 0,
+            "model": "m", "backend": "b", "elapsedMs": 5
+        }"#;
+        let rec: TurnRecord = serde_json::from_str(old).unwrap();
+        assert_eq!((rec.message_id, rec.root_id, rec.via), (None, None, None));
+        assert!(rec.tools.is_empty());
+        assert_eq!(rec.tools_dropped, 0);
+
+        let mut turn = sample_turn(TurnStop::Completed);
+        turn.message_id = Some("m1".into());
+        turn.root_id = Some("m0".into());
+        turn.parent_id = Some("m0".into());
+        turn.via = Some(TurnVia::Plan);
+        turn.plan_wave = Some(2);
+        turn.tools = vec![ToolSpan {
+            name: "plan".into(),
+            round: 1,
+            start_ms: 3,
+            elapsed_ms: 40,
+            state: ToolSpanState::Ok,
+            children: vec!["c1".into(), "c2".into()],
+        }];
+        turn.tools_dropped = 1;
+
+        // 欄を知らない型（v0.7.5 の写し。`deny_unknown_fields` を持たない）で読める。
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        #[allow(dead_code)]
+        struct V075Turn {
+            agent_id: String,
+            ts_ms: u64,
+            elapsed_ms: u64,
+        }
+        let json = serde_json::to_string(&turn).unwrap();
+        let older: V075Turn = serde_json::from_str(&json).expect("旧い版の型で読めること");
+        assert_eq!(older.agent_id, "agent_01");
+        assert!(json.contains("\"via\":\"plan\"") && json.contains("\"planWave\":2"));
+
+        // 書いて、分岐して、欄が残る。
+        let dir = TempDir::new();
+        let store = SessionStore::open(dir.db()).unwrap();
+        let id = store.create_session(None).unwrap();
+        store.append(&id, &Record::turn(turn.clone())).unwrap();
+        let forked = store.fork_session(&id, 0).unwrap();
+        let back: Vec<TurnRecord> = store
+            .records(&forked)
+            .unwrap()
+            .into_iter()
+            .filter_map(|(_, r)| match r {
+                Record::Turn(t) => Some(*t),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(back, vec![turn]);
     }
 
     /// `TurnStop::log_label` は `turn:` 行の `stop=` と 1 対 1（行とレコードで同じ値）。

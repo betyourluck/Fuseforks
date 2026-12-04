@@ -692,6 +692,47 @@ async fn resuming_clears_the_mark_as_soon_as_the_message_is_queued() {
     assert_eq!(backend.chats(), 2, "続行のターンが 1 本走る");
 }
 
+/// (9') 続行のターンは止まったターンの根へ入る（Spec 80 凍結 3・4）。続行は新しい予算の根を作るが、
+/// 図の上では止まる前の依頼の続き — 根は 1 つのまま、続行は `via = resume` で止まったターンの子。
+/// 止まったターンの `run` の区間は `approval_pending`。
+#[tokio::test]
+async fn resuming_lands_under_the_turn_that_stopped() {
+    use fuseforks_core::causal::{ToolSpanState, TurnVia};
+    let dir = TempDir::new("resume-causal");
+    let backend = ScriptedBackend::running(&[("git", &["status"])]);
+    let orchestrator = setup(&dir, backend.clone()).await;
+    let agent = spawn_runner(&orchestrator, &dir, "agent_01").await;
+
+    let mut rx = orchestrator.subscribe();
+    orchestrator.send_user_message(&agent, "状態を見て").await.unwrap();
+    let _ = drain_until_quiet(&mut rx, Duration::from_millis(500)).await;
+    orchestrator.resume_after_approval(&agent).await.unwrap();
+    let _ = drain_until_quiet(&mut rx, Duration::from_millis(500)).await;
+
+    let session = orchestrator.current_session();
+    let roots = orchestrator.causal_roots(&session).unwrap();
+    assert_eq!(roots.len(), 1, "続行は新しい図の根を作らない: {roots:?}");
+    assert_eq!(roots[0].turns, 2);
+    let view = orchestrator
+        .causal_timeline(&session, &roots[0].message_id)
+        .await
+        .unwrap();
+    assert_eq!(view.rows.len(), 2);
+    let (stopped, resumed) = (&view.rows[0].turn, &view.rows[1].turn);
+    assert_eq!(stopped.via, Some(TurnVia::Root));
+    assert!(
+        stopped
+            .tools
+            .iter()
+            .any(|s| s.name == "run" && s.state == ToolSpanState::ApprovalPending),
+        "止まった周の run の区間: {:?}",
+        stopped.tools
+    );
+    assert_eq!(resumed.via, Some(TurnVia::Resume));
+    assert_eq!(resumed.parent_id, stopped.message_id);
+    assert_eq!(view.rows[1].depth, 1);
+}
+
 /// (10) 止まった後に人の依頼が届く → `handle_message` の先頭で印が外れる。
 /// 段 1 で落ちる依頼（テンプレートを消してから届ける）でも印は消え、`Failed` と同時に立たない。
 #[tokio::test]

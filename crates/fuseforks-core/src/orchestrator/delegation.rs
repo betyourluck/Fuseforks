@@ -63,6 +63,8 @@ pub(super) async fn ask_agent(
     auto_approve_plans: bool,
     // この因果の会話（Spec 75 凍結 1）。受け取った値を写すだけで上書きしない。
     session: &super::SessionRef,
+    // 送り手のターンの控え（Spec 80 凍結 3）。子の封筒は `via = ask`。
+    lineage: &crate::causal::Lineage,
 ) -> CoreResult<String> {
     // 依頼元のターンに添付が付いていたら、届かないことを本文で断る（D6）。
     // System 行と同じく**記録時の言語**で書く（Spec 35 D6）。
@@ -101,7 +103,7 @@ pub(super) async fn ask_agent(
         budget,
         participants,
         waiting,
-        "ask",
+        &lineage.origin(crate::causal::TurnVia::Ask, None),
         auto_approve_plans,
         session,
     )
@@ -136,7 +138,8 @@ pub(super) async fn deliver_and_wait(
     budget: Option<&Arc<BudgetPool>>,
     participants: Option<&Participants>,
     waiting: &[AgentId],
-    via: &'static str,
+    // 図の由来（Spec 80 凍結 3）。渡り方（ログの `via=`）もここから読む。外部依頼は根、ほかは子。
+    origin: &crate::causal::Origin,
     // 計画の確認を開けない印（Spec 53 凍結 11 (a)）。依頼元の封筒の値を**写すだけ**。
     auto_approve_plans: bool,
     // この因果の会話（Spec 75 凍結 1）。**自分では決めない** — 新しい根（外部依頼）も写す経路
@@ -170,11 +173,12 @@ pub(super) async fn deliver_and_wait(
     let chain = chain_with(waiting, from);
     if chain.contains(to) {
         note!(
-            "ask refused: agent={} to={to} via={via} reason=circular chain=[{}]",
+            "ask refused: agent={} to={to} via={} reason=circular chain=[{}]",
             match from {
                 Endpoint::Agent { id } => id.to_string(),
                 other => format!("{other:?}"),
             },
+            origin.via().label(),
             chain
                 .iter()
                 .map(AgentId::as_str)
@@ -208,6 +212,9 @@ pub(super) async fn deliver_and_wait(
         }
     };
     shared.record(outgoing.clone(), session).await;
+    // 図の因果（Spec 80 凍結 1・6）。発話の id が決まったここで確定し、子なら送り手のツールの
+    // 区間へ添える器へ id を書く。**記録の後** — 配られない依頼（輪の拒否・停止中の相手）は子にしない。
+    let cause = origin.resolve(&outgoing.id);
 
     let (tx, rx) = tokio::sync::oneshot::channel();
     let envelope = Envelope {
@@ -225,6 +232,7 @@ pub(super) async fn deliver_and_wait(
         waiting: chain,
         auto_approve_plans,
         session: session.clone(),
+        cause,
     };
 
     permit.send(envelope);
@@ -324,6 +332,9 @@ pub(super) async fn run_plan(
     auto_approve_plans: bool,
     // この因果の会話（Spec 75 凍結 1）。受け取った値を写すだけで上書きしない。
     session: &super::SessionRef,
+    // 送り手のターンの控え（Spec 80 凍結 3）。波は `via = plan`、検証役は `verify`。編集窓を開けるときは
+    // 控えを提案と一緒に持ち、承認で撒く波と束ねを提示したターンの根へ入れる（凍結 4）。
+    lineage: &crate::causal::Lineage,
 ) -> String {
     // 断り書きは記録時の言語で書く（Spec 35 D6）。波の全タスクで同じ値なので
     // ループの外で 1 回だけ引く。
@@ -401,7 +412,9 @@ pub(super) async fn run_plan(
             .set_session(plan_id, session.id().map(str::to_owned));
         // 提示した会話を控える（Spec 75 凍結 6）。承認で配る波・束ね・破棄の行はこの会話へ書く —
         // 承認を押した時点で開いている会話ではない。参照なので、控えている間その会話は消せない。
-        shared.plan_sessions_lock().insert(plan_id, session.clone());
+        shared
+            .plan_sessions_lock()
+            .insert(plan_id, (session.clone(), Some(lineage.link.clone())));
         // 上限で押し出された提案の控えを外す（Spec 77 #14）。
         shared.release_evicted_proposals(evicted).await;
         note!(
@@ -529,6 +542,7 @@ pub(super) async fn run_plan(
         auto_approve_plans,
         session,
         verifier,
+        Some(lineage),
     )
     .await
     {
@@ -561,7 +575,8 @@ pub(super) async fn fanout_and_wait<F, Fut>(
     budget: Option<&Arc<BudgetPool>>,
     participants: Option<&Participants>,
     waiting: &[AgentId],
-    via: &'static str,
+    // 図の由来（Spec 80）。宛先ごとの配送へ写す（子の id は宛先ごとに別）。
+    origin: &crate::causal::Origin,
     auto_approve_plans: bool,
     // この因果の会話（Spec 75 凍結 1）。受け取った値を写すだけで上書きしない。
     session: &super::SessionRef,
@@ -595,6 +610,7 @@ where
         let waiting = waiting.to_vec();
         // 会話も波の全タスクで同じ参照の複製（Spec 75 凍結 1）。
         let session = session.clone();
+        let origin = origin.clone();
         set.spawn(async move {
             let task_started = std::time::Instant::now();
             let (answer, state) = deliver_and_wait(
@@ -607,7 +623,7 @@ where
                 budget.as_ref(),
                 participants.as_ref(),
                 &waiting,
-                via,
+                &origin,
                 auto_approve_plans,
                 &session,
             )
@@ -708,7 +724,13 @@ async fn execute_wave(
     session: &super::SessionRef,
     // 束ねの検証役（Spec 53）。**解決は呼び手が行う**（凍結 2 — ここでは読まない）。
     verifier: Option<AgentId>,
+    // 図の由来の手元（Spec 80）。波は `plan`・検証役は `verify`（どちらも波の番号つき）。
+    // `None` は控えの無い承認（起こらない形）で、そのときワーカーは図の根になる。
+    lineage: Option<&crate::causal::Lineage>,
 ) -> Option<String> {
+    let origin_for = |via: crate::causal::TurnVia| {
+        lineage.map_or(crate::causal::Origin::Root, |l| l.origin(via, Some(wave)))
+    };
     // 並列配送と回収は `fanout_and_wait` の 1 実装（Spec 62 D6 — 判断役の撒きと共有する）。
     // **波の記録とイベントはこの側の仕事**なので、解決のたびに呼ばれる hook で刻む
     // （解決した順に記録と event を刻む。セルは波の完了を待たず個別に色が変わる —
@@ -723,7 +745,7 @@ async fn execute_wave(
         budget,
         participants,
         waiting,
-        "plan",
+        &origin_for(crate::causal::TurnVia::Plan),
         auto_approve_plans,
         session,
         |index, state, elapsed_ms| {
@@ -846,6 +868,7 @@ async fn execute_wave(
         waiting,
         auto_approve_plans,
         session,
+        &origin_for(crate::causal::TurnVia::Verify),
     )
     .await
 }
@@ -1032,6 +1055,8 @@ async fn verify_bundle(
     auto_approve_plans: bool,
     // この因果の会話（Spec 75 凍結 1）。受け取った値を写すだけで上書きしない。
     session: &super::SessionRef,
+    // 図の由来（Spec 80 — `via = verify`・波の番号つき）。
+    verify_origin: &crate::causal::Origin,
 ) -> Option<String> {
     let started = std::time::Instant::now();
     let (language, coordinator_name, verifier_name) = {
@@ -1086,7 +1111,7 @@ async fn verify_bundle(
                 budget,
                 participants,
                 waiting,
-                "verify",
+                verify_origin,
                 auto_approve_plans,
                 session,
             );
@@ -1153,8 +1178,12 @@ pub(super) async fn run_dispatched_wave(
     verifier: Option<AgentId>,
     // 計画を提示した会話（Spec 75 凍結 6）。波・束ね・破棄の行はこの会話へ。
     session: super::SessionRef,
+    // 計画を提示したターンの控え（Spec 80 凍結 4）。波・検証役・束ねは提示したターンの根へ入る —
+    // 予算の根はここで新しく作られているが、図の上では元の依頼の続き。
+    link: Option<crate::causal::TurnLink>,
 ) {
     let dispatched_at = std::time::Instant::now();
+    let lineage = link.map(crate::causal::Lineage::detached);
     let bundle = execute_wave(
         &shared,
         &coordinator,
@@ -1175,6 +1204,7 @@ pub(super) async fn run_dispatched_wave(
         false,
         &session,
         verifier,
+        lineage.as_ref(),
     )
     .await;
 
@@ -1217,6 +1247,10 @@ pub(super) async fn run_dispatched_wave(
         Vec::new(),
         false,
         session.clone(),
+        // 束ねは提示したターンの子（Spec 80 凍結 3 — `via = bundle`）。
+        lineage.as_ref().map_or(crate::causal::Origin::Root, |l| {
+            l.origin(crate::causal::TurnVia::Bundle, None)
+        }),
     )
     .await
     {

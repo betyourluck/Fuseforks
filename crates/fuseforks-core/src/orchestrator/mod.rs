@@ -279,6 +279,10 @@ struct Envelope {
     /// （発話・1 往復・ターンの記録）はこの会話へ行き、書き込んだ瞬間に開いている会話へは
     /// 行かない。複製を持っている間、その会話は消せない（凍結 11）。
     session: SessionRef,
+    /// 図の因果（Spec 80 凍結 3）。**予算の根とは別物** — 承認の続行・計画の承認は新しい予算の根を
+    /// 作るが、図の上では元の依頼の続き。封筒を組む 3 箇所（`deliver` / `deliver_and_wait` /
+    /// 利用者の発話）が必ず決める（`Option` にしない）。
+    cause: crate::causal::Cause,
 }
 
 /// 因果に参加して答えを返し終えた個体の集合（Spec 28）。
@@ -323,6 +327,7 @@ impl Envelope {
         waiting: Vec<AgentId>,
         auto_approve_plans: bool,
         session: SessionRef,
+        cause: crate::causal::Cause,
     ) -> Self {
         Self {
             incoming,
@@ -333,6 +338,7 @@ impl Envelope {
             waiting,
             auto_approve_plans,
             session,
+            cause,
         }
     }
 }
@@ -414,7 +420,7 @@ struct Shared {
     /// `PlanWaveStore` は純粋な記録なので会話への参照（`SessionRef`）を持たせず、ここで持つ。
     /// 入れるのは `run_plan` の提示、出すのは承認（`dispatch_plan_wave`）と破棄。
     /// 参照を持っている間、その会話は消せない（凍結 11）。
-    plan_sessions: std::sync::Mutex<HashMap<u64, SessionRef>>,
+    plan_sessions: std::sync::Mutex<HashMap<u64, (SessionRef, Option<crate::causal::TurnLink>)>>,
     /// ツール呼び出しの中身（Spec 57）。リングバッファでプロセス寿命。
     ///
     /// **ファイルへもログへも書かない** — 引数と出力には利用者の秘密が入りうる
@@ -506,7 +512,9 @@ struct Shared {
     /// **Spec 75 D5（凍結 5）で（個体, 会話 ID）の組にした。** 外すのは同じ会話の出来事だけで、
     /// 会話の切り替えでは外さない（止まった会話へ戻ったときに「続けさせる」を出すため）。
     /// 会話 ID は [`SessionRef::label`]（保存先の無い村では `-`）。
-    approval_stopped: std::sync::Mutex<std::collections::HashSet<(AgentId, String)>>,
+    ///
+    /// **値は止まったターンの控え**（Spec 80 凍結 4）— 続行は止まったターンの根へ入る。
+    approval_stopped: std::sync::Mutex<std::collections::HashMap<(AgentId, String), Option<crate::causal::TurnLink>>>,
     /// ツール結果の関連度を採点する器（Spec 59 D3 / `tool_prune_contract`）。
     ///
     /// **`None` が既定で、そのとき圧縮の機構は丸ごと存在しない** — ツール結果は
@@ -644,9 +652,9 @@ impl Shared {
         let changed = {
             let mut set = self.approval_stopped_lock();
             if stopped {
-                set.insert(key)
+                set.insert(key, None).is_none()
             } else {
-                set.remove(&key)
+                set.remove(&key).is_some()
             }
         };
         if changed {
@@ -658,17 +666,39 @@ impl Shared {
         }
     }
 
+    /// 印を立て、止まったターンの控えを添える（Spec 72 D5 の立てる点 + Spec 80 凍結 4）。
+    /// 続行（`resume_after_approval`）はこの控えから止まったターンの根を引き継ぐ。
+    fn mark_approval_stopped(&self, id: &AgentId, session: &SessionRef, link: crate::causal::TurnLink) {
+        let key = (id.clone(), session.label().to_owned());
+        let changed = self.approval_stopped_lock().insert(key, Some(link)).is_none();
+        if changed {
+            self.emit(CoreEvent::ApprovalStopped {
+                agent_id: id.clone(),
+                stopped: true,
+                session_id: session.label().to_owned(),
+            });
+        }
+    }
+
+    /// その個体の、その会話の止まったターンの控え（Spec 80 凍結 4）。印が無ければ `None`。
+    fn approval_stopped_link(&self, id: &AgentId, session: &str) -> Option<crate::causal::TurnLink> {
+        self.approval_stopped_lock()
+            .get(&(id.clone(), session.to_owned()))
+            .cloned()
+            .flatten()
+    }
+
     /// その個体の印を**会話を問わず**全部外す（`stop_agent` / `delete_agent`。Spec 72 D5 (c)）。
     /// 受信箱の無い個体に「続けさせる」は届かない。外れた会話ごとにイベントを出す。
     fn clear_approval_stopped_of(&self, id: &AgentId) {
         let cleared: Vec<String> = {
             let mut set = self.approval_stopped_lock();
             let sessions: Vec<String> = set
-                .iter()
+                .keys()
                 .filter(|(agent, _)| agent == id)
                 .map(|(_, session)| session.clone())
                 .collect();
-            set.retain(|(agent, _)| agent != id);
+            set.retain(|(agent, _), _| agent != id);
             sessions
         };
         for session_id in cleared {
@@ -686,11 +716,11 @@ impl Shared {
         let cleared: Vec<AgentId> = {
             let mut set = self.approval_stopped_lock();
             let agents: Vec<AgentId> = set
-                .iter()
+                .keys()
                 .filter(|(_, session)| session == session_id)
                 .map(|(agent, _)| agent.clone())
                 .collect();
-            set.retain(|(_, session)| session != session_id);
+            set.retain(|(_, session), _| session != session_id);
             agents
         };
         for agent_id in cleared {
@@ -706,7 +736,8 @@ impl Shared {
     /// 白紙にした会話へ「続けてください」を届けないため（Spec 72 D5 (d) は保存先のある村では
     /// Spec 75 凍結 5 で撤回した）。
     fn clear_all_approval_stopped(&self) {
-        let cleared: Vec<(AgentId, String)> = self.approval_stopped_lock().drain().collect();
+        let cleared: Vec<(AgentId, String)> =
+            self.approval_stopped_lock().drain().map(|(key, _)| key).collect();
         for (agent_id, session_id) in cleared {
             self.emit(CoreEvent::ApprovalStopped {
                 agent_id,
@@ -719,14 +750,14 @@ impl Shared {
     /// その個体に、その会話の承認待ちの印が立っているか。
     fn is_approval_stopped(&self, id: &AgentId, session: &str) -> bool {
         self.approval_stopped_lock()
-            .contains(&(id.clone(), session.to_owned()))
+            .contains_key(&(id.clone(), session.to_owned()))
     }
 
     /// その個体の印が立っている会話（並びは ID 順）。
     fn approval_stopped_sessions(&self, id: &AgentId) -> Vec<String> {
         let mut sessions: Vec<String> = self
             .approval_stopped_lock()
-            .iter()
+            .keys()
             .filter(|(agent, _)| agent == id)
             .map(|(_, session)| session.clone())
             .collect();
@@ -734,7 +765,10 @@ impl Shared {
         sessions
     }
 
-    fn plan_sessions_lock(&self) -> std::sync::MutexGuard<'_, HashMap<u64, SessionRef>> {
+    #[allow(clippy::type_complexity, reason = "提示した会話と提示したターンの控え（Spec 80 凍結 4）の組")]
+    fn plan_sessions_lock(
+        &self,
+    ) -> std::sync::MutexGuard<'_, HashMap<u64, (SessionRef, Option<crate::causal::TurnLink>)>> {
         self.plan_sessions
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -761,7 +795,7 @@ impl Shared {
             let session = self
                 .plan_sessions_lock()
                 .remove(&plan_id)
-                .unwrap_or_else(|| self.open_ref());
+                .map_or_else(|| self.open_ref(), |(session, _)| session);
             note!("plan evicted: agent={agent_id} plan_id={plan_id} wave={wave}");
             self.emit(CoreEvent::PlanWaveDiscarded { plan_id });
             let capacity = crate::plan::PLAN_WAVE_CAPACITY;
@@ -783,7 +817,7 @@ impl Shared {
 
     fn approval_stopped_lock(
         &self,
-    ) -> std::sync::MutexGuard<'_, std::collections::HashSet<(AgentId, String)>> {
+    ) -> std::sync::MutexGuard<'_, std::collections::HashMap<(AgentId, String), Option<crate::causal::TurnLink>>> {
         self.approval_stopped
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -1666,7 +1700,7 @@ impl Orchestrator {
                 .shared
                 .plan_sessions_lock()
                 .get(&plan_id)
-                .map_or_else(|| self.shared.open_ref().label().to_owned(), |s| s.label().to_owned()),
+                .map_or_else(|| self.shared.open_ref().label().to_owned(), |(s, _)| s.label().to_owned()),
         });
 
         // 新しい因果の根（凍結 5）。天井の式は増やさない — ユーザー発話・
@@ -1680,11 +1714,12 @@ impl Orchestrator {
             .insert(plan_id, (coordinator.clone(), cancel.clone()));
         // 配る先は計画を提示した会話（Spec 75 凍結 6）— 承認を押した時点で開いている会話ではない。
         // 控えが無い（起こらない形）ときだけ開いている会話へ落とす。
-        let session = self
+        // 提示したターンの控え（Spec 80 凍結 4）も一緒に取り出す — 波・束ねは提示した依頼の根へ入る。
+        let (session, link) = self
             .shared
             .plan_sessions_lock()
             .remove(&plan_id)
-            .unwrap_or_else(|| self.shared.open_ref());
+            .unwrap_or_else(|| (self.shared.open_ref(), None));
         tokio::spawn(delegation::run_dispatched_wave(
             Arc::clone(&self.shared),
             coordinator,
@@ -1696,6 +1731,7 @@ impl Orchestrator {
             cancel,
             verifier,
             session,
+            link,
         ));
         Ok(())
     }
@@ -1721,7 +1757,7 @@ impl Orchestrator {
             .shared
             .plan_sessions_lock()
             .remove(&plan_id)
-            .unwrap_or_else(|| self.shared.open_ref());
+            .map_or_else(|| self.shared.open_ref(), |(session, _)| session);
         crate::note!("plan discard: agent={coordinator} plan_id={plan_id} wave={wave}");
         self.shared.emit(CoreEvent::PlanWaveDiscarded { plan_id });
 
@@ -1824,11 +1860,14 @@ async fn deliver(
     auto_approve_plans: bool,
     // この因果の会話（Spec 75 凍結 1）。根は決めた値を、転送は受信封筒の値を渡す。
     session: SessionRef,
+    // 図の由来（Spec 80 凍結 3）。決めるのは呼び手 — 予定の発火は根、転送・束ね・続行・再依頼は子。
+    origin: crate::causal::Origin,
 ) -> CoreResult<()> {
+    let cause = origin.resolve(&message.id);
     deliver_envelope(
         shared,
         to,
-        Envelope::plain(message, budget, participants, waiting, auto_approve_plans, session),
+        Envelope::plain(message, budget, participants, waiting, auto_approve_plans, session, cause),
     )
     .await
 }

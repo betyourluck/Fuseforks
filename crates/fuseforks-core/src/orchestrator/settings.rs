@@ -642,6 +642,15 @@ impl Orchestrator {
         };
 
         let budget = new_root_budget(&self.shared).await;
+        // 図の由来（Spec 80 凍結 3・4）。止まったターンの控えがあれば、その根の子（`via = resume`）。
+        // 予算の根は上で新しく作ったが、図の上では止まる前の依頼の続き。控えが無い（画面を迂回した
+        // 呼び出し）ときは図の根。
+        let origin = self
+            .shared
+            .approval_stopped_link(id, session.label())
+            .map_or(crate::causal::Origin::Root, |link| {
+                crate::causal::Origin::child(link, crate::causal::TurnVia::Resume)
+            });
         let ceiling = budget.as_ref().map_or_else(
             || "-".to_owned(),
             |pool| pool.ceiling_effective().to_string(),
@@ -660,6 +669,7 @@ impl Orchestrator {
             // 立てるのは無人の発火だけ）。
             false,
             session.clone(),
+            origin,
         )
         .await?;
         // 受信箱に入った時点で承認待ちの印を外す（Spec 72 D5 (b)）。ターンの入口まで

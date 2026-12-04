@@ -250,6 +250,14 @@ struct TurnContext {
     backend: String,
     /// このターンの根の会話（Spec 75 凍結 1・2）。清算・出口の System 行・1 往復はここへ書く。
     session: super::SessionRef,
+    /// 図の因果（Spec 80 凍結 3）。清算で `TurnRecord` の 4 欄へ写す。
+    cause: crate::causal::Cause,
+    /// このターンの控えと、子を集める器（Spec 80 凍結 1・6）。`link.turn` は受信の
+    /// `AgentMessage.id` = このターンの識別子。ask / plan / 判断役 / 転送の子はここから由来を作る。
+    lineage: crate::causal::Lineage,
+    /// ツールの区間（Spec 80 凍結 7）。`CallRunner` が `tool:` 行と `tool blocked:` 行を出す箇所で積み、
+    /// 清算で上限へ収めて書く。`std::sync::Mutex` なのは、積むのが `await` を跨がない 1 行だから。
+    spans: std::sync::Mutex<Vec<crate::causal::ToolSpan>>,
 }
 
 impl TurnContext {
@@ -257,14 +265,51 @@ impl TurnContext {
         template: &ModelTemplate,
         backend: &dyn crate::llm::LlmBackend,
         session: super::SessionRef,
+        incoming: &AgentMessage,
+        cause: crate::causal::Cause,
     ) -> Self {
+        let lineage = crate::causal::Lineage {
+            link: crate::causal::TurnLink {
+                root: cause.root.clone(),
+                turn: incoming.id.clone(),
+            },
+            spawned: Some(std::sync::Arc::new(std::sync::Mutex::new(Vec::new()))),
+        };
         Self {
             started: std::time::Instant::now(),
             started_ts_ms: crate::model::now_ms(),
             model: template.model.clone(),
             backend: backend.name().to_owned(),
             session,
+            cause,
+            lineage,
+            spans: std::sync::Mutex::new(Vec::new()),
         }
+    }
+
+    /// ツールの区間を 1 本積む（Spec 80 凍結 6・7）。`started` はそのツールの開始。
+    fn push_span(
+        &self,
+        name: &str,
+        round: u8,
+        started: std::time::Instant,
+        elapsed_ms: u128,
+        state: crate::causal::ToolSpanState,
+        children: Vec<String>,
+    ) {
+        let start_ms = u64::try_from(started.saturating_duration_since(self.started).as_millis())
+            .unwrap_or(u64::MAX);
+        self.spans
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(crate::causal::ToolSpan {
+                name: name.to_owned(),
+                round: u32::from(round),
+                start_ms,
+                elapsed_ms: u64::try_from(elapsed_ms).unwrap_or(u64::MAX),
+                state,
+                children,
+            });
     }
 }
 
@@ -307,6 +352,11 @@ async fn settle_turn(
             }
         }
     }
+    // ツールの区間を上限へ収める（Spec 80 凍結 7 — 子を持つ区間は全部残す）。
+    let (tools, tools_dropped) = crate::causal::cap_spans(
+        std::mem::take(&mut *ctx.spans.lock().unwrap_or_else(std::sync::PoisonError::into_inner)),
+        crate::causal::MAX_TOOL_SPANS,
+    );
     let record = TurnRecord {
         agent_id: agent_id.as_str().to_owned(),
         ts_ms: ctx.started_ts_ms,
@@ -323,6 +373,14 @@ async fn settle_turn(
         model: ctx.model.clone(),
         backend: ctx.backend.clone(),
         elapsed_ms: u64::try_from(ctx.started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        // 図の因果（Spec 80 凍結 5）。どの出口でも同じ値。
+        message_id: Some(ctx.lineage.link.turn.clone()),
+        root_id: Some(ctx.cause.root.clone()),
+        parent_id: ctx.cause.parent.clone(),
+        via: Some(ctx.cause.via),
+        plan_wave: ctx.cause.plan_wave,
+        tools,
+        tools_dropped,
     };
     let own_line = matches!(
         record.stop,
@@ -343,7 +401,8 @@ async fn settle_turn(
         // **止まった理由が既に分かっている**ので、空転の観測の対象にならない。
         note!(
             "turn: agent={agent_id} hop={} rounds={}/{} waves={} stop={} \
-             prompt={} cached={} total={} reasoning={} backend={} model={} repeat_max={} session={}",
+             prompt={} cached={} total={} reasoning={} backend={} model={} repeat_max={} session={} \
+             root={} parent={} via={}",
             record.hop,
             record.rounds,
             rounds_cap.map_or_else(|| "-".to_owned(), |cap| cap.to_string()),
@@ -359,6 +418,10 @@ async fn settle_turn(
             // Spec 75 で末尾へ足した（既存の grep は壊れない）— このターンの記録が書かれた会話。
             // 処理中に会話を切り替えても、根の会話の ID が出る。
             ctx.session.label(),
+            // Spec 80 で末尾へ足した（全桁 — 先頭 8 字では別の因果が混ざりうる）。
+            ctx.cause.root,
+            ctx.cause.parent.as_deref().unwrap_or("-"),
+            ctx.cause.via.label(),
         );
     }
     // 書き先はターンの根の会話（Spec 75 凍結 2）。`TurnRecorded.sessionId` も同じ値。
@@ -770,7 +833,8 @@ async fn finish_approval_pending(
     // **System 行の後に立てる** — 画面は印のイベントで承認画面を取り直すので、先に立てると
     // 取り直した画面に会話の行がまだ無い瞬間ができる。
     // 印は（個体, 会話）で持つ（Spec 75 凍結 5）— 止まったターンの根の会話。
-    shared.set_approval_stopped(agent_id, &ctx.session, true);
+    // 値は止まったターンの控え（Spec 80 凍結 4）— 続行はこのターンの根へ入る。
+    shared.mark_approval_stopped(agent_id, &ctx.session, ctx.lineage.link.clone());
 
     // (4) 依頼主への返信。送信の失敗は無視する（相手が先に確定していることはある）。
     //     本文は既存 2 出口の形。束ねはこの text をそのまま載せる（状態別の文の表は無い）。
@@ -1134,6 +1198,8 @@ pub(super) async fn handle_message(
         // この因果の会話（Spec 75 凍結 1）。このターンの書き込みと、このターンが生む配送
         // （ask / plan / 転送 / 判断役）はこの会話へ。プロンプトもこの会話から組む（凍結 4）。
         session,
+        // 図の因果（Spec 80 凍結 3）。清算でターンの記録へ写し、このターンが生む子の由来の素になる。
+        cause,
     } = envelope;
     // ターンの開始を残す。**無音の起点が分からないと、飛行中と落ちた後を
     // 区別できない** — `tool:` 行はツールを呼んだ周にしか出ないので、
@@ -1328,6 +1394,7 @@ pub(super) async fn handle_message(
         tools,
         stable_len,
         &session,
+        cause.clone(),
     )
     .await?
     else {
@@ -1346,6 +1413,7 @@ pub(super) async fn handle_message(
         waiting,
         auto_approve_plans,
         session,
+        &cause,
     )
     .await
 }
@@ -1548,9 +1616,11 @@ async fn run_turn(
     stable_len: usize,
     // この因果の会話（Spec 75）。`TurnContext` が持ち、清算・出口・配送が読む。
     session: &super::SessionRef,
+    // 図の因果（Spec 80）。`TurnContext` が持ち、清算と子の由来が読む。
+    cause: crate::causal::Cause,
 ) -> CoreResult<Option<TurnProduct>> {
     let backend = shared.backend_for(template).await?;
-    let ctx = TurnContext::begin(template, backend.as_ref(), session.clone());
+    let ctx = TurnContext::begin(template, backend.as_ref(), session.clone(), incoming, cause);
     let mut spend = TurnSpend {
         hop: incoming.hop,
         ..TurnSpend::default()
@@ -2014,6 +2084,7 @@ async fn run_turn_inner(
                 participants,
                 waiting,
                 session: &ctx.session,
+                ctx,
                 executable: &executable,
                 use_handoff_tools,
                 awaiting_reply,
@@ -2490,6 +2561,8 @@ struct CallRunner<'a> {
     /// このターンの根の会話（Spec 75）。ask / plan / 判断役の配送へ写し、
     /// `room_log` の読みと `ToolInvoked` の会話にも使う。
     session: &'a super::SessionRef,
+    /// ターンの文脈（Spec 80）。ツールの区間を積む先と、子の由来の素（`lineage`）。
+    ctx: &'a TurnContext,
     /// registry と個別 MCP で実行できるもの（実行可否の判定に使う）。
     executable: &'a [ToolSpec],
     use_handoff_tools: bool,
@@ -2631,6 +2704,15 @@ impl CallRunner<'_> {
                 round,
                 call.name,
             );
+            // 止めた呼び出しも区間に残す（Spec 80 — 走っていないので所要 0・子なし）。
+            self.ctx.push_span(
+                &call.name,
+                round,
+                std::time::Instant::now(),
+                0,
+                crate::causal::ToolSpanState::Blocked,
+                Vec::new(),
+            );
             return CallOutcome::Blocked {
                 body,
                 tool: call.name.clone(),
@@ -2705,6 +2787,7 @@ impl CallRunner<'_> {
                 &super::attachment_kinds(&incoming.attachments),
                 self.auto_approve_plans,
                 self.session,
+                &self.ctx.lineage,
             )
             .await))
         } else if spec.hears_room_log
@@ -2735,6 +2818,7 @@ impl CallRunner<'_> {
                 &super::attachment_kinds(&incoming.attachments),
                 self.auto_approve_plans,
                 self.session,
+                &self.ctx.lineage,
             )
             .await
             .map(text)
@@ -2754,6 +2838,7 @@ impl CallRunner<'_> {
                         &super::attachment_kinds(&incoming.attachments),
                         self.auto_approve_plans,
                         self.session,
+                        &self.ctx.lineage,
                     )
                     .await
                     .map(text)
@@ -2783,6 +2868,21 @@ impl CallRunner<'_> {
         let images = output.images;
         let dropped = output.dropped;
         let approval_pending = output.approval_pending;
+        // ツールの区間（Spec 80 凍結 6・7）。所要は `tool:` 行と同じ値、子はこの呼び出しが配った発話の id。
+        self.ctx.push_span(
+            &call.name,
+            round,
+            started,
+            elapsed_ms,
+            if approval_pending {
+                crate::causal::ToolSpanState::ApprovalPending
+            } else if ok {
+                crate::causal::ToolSpanState::Ok
+            } else {
+                crate::causal::ToolSpanState::Failed
+            },
+            self.ctx.lineage.take_spawned(),
+        );
         // ツール結果の即時圧縮（Spec 59 / `tool_prune_contract`）。
         //
         // **掛けるのはここ 1 箇所で、結果が返った瞬間の 1 回だけ。** 以後の周では
@@ -3461,7 +3561,13 @@ async fn dispatch_outcome(
     auto_approve_plans: bool,
     // この因果の会話（Spec 75）。返信の記録と転送の配送はこの会話へ。
     session: super::SessionRef,
+    // 図の因果（Spec 80）。転送の子はこのターンの根へ入る。
+    cause: &crate::causal::Cause,
 ) -> CoreResult<()> {
+    let link = crate::causal::TurnLink {
+        root: cause.root.clone(),
+        turn: incoming.id.clone(),
+    };
     let TurnProduct {
         outcome,
         tokens,
@@ -3667,6 +3773,9 @@ async fn dispatch_outcome(
             auto_approve_plans,
             // 転送は同じ因果の続き — 会話も写す（Spec 75 凍結 1）。
             session.clone(),
+            // 図の上でも転送したターンの子（Spec 80 凍結 3・6 — 転送は区間を持たないので
+            // `via = handoff` と親の id だけで結ぶ）。
+            crate::causal::Origin::child(link.clone(), crate::causal::TurnVia::Handoff),
         )
         .await
         {
