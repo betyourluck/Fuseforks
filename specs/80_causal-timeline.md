@@ -1,6 +1,7 @@
 # Spec 80: 1 依頼の因果のタイムライン — 誰が誰に頼み、どこで時間とトークンを使ったか
 
-- 状態: **Draft rev2**（2026-12-04 起票 → 同日、査読 2 系統 23 点を反映。採用 17 / 前提を訂正して採用 1 / 反証 5。表は Notes 4）。
+- 状態: **rev2・未決 0 → P0 完了**（2026-12-04。利用者が未決 2 つを推しで確定 → 同日 P0 = `data_contract.yaml` に凍結。記録は「P0 契約記録」）。
+  経緯 — **Draft rev2**（2026-12-04 起票 → 同日、査読 2 系統 23 点を反映。採用 17 / 前提を訂正して採用 1 / 反証 5。表は Notes 4）。
   rev2 で変わった骨格 = **図の根は予算の根と別物**にし、承認の続行・計画の承認・束ね・検収の再依頼は**元の依頼の根を引き継ぐ**
   （rev1 の未決 1 の `continues` は要らなくなった）/ 渡り方を 9 値へ / ツールの区間が**生んだ子の id** を持つ /
   波の番号を封筒で運ぶ / 図の木は輪で止まる
@@ -186,7 +187,8 @@ struct ToolSpan {
 
 ### D6. 計器
 
-- `turn:` 行の末尾に `root=<rootId> parent=<parentId | -> via=<TurnVia>` を足す。**id は全桁**（先頭 8 字 = 32 ビットでは、ログ 1 本に
+- `turn:` 行の末尾（`session=` の後）に `root=<rootId> parent=<parentId | -> via=<TurnVia>` を足す。`turn interrupted` /
+  `turn budget exhausted` の行には足さない（`model=` と同じ規律 — 欄を揃えたければ `Record::Turn` を読む）。**id は全桁**（先頭 8 字 = 32 ビットでは、ログ 1 本に
   根が数千あると別の因果が混ざりうる）。この版から出る `turn:` 行は必ず 3 つとも持つ（旧い行は持たないだけで、書き換えない）
 - 新しい行は足さない
 
@@ -214,7 +216,7 @@ struct ToolSpan {
 
 **P0 は未決が閉じてから**（未決に関わる D の値を確定してから凍結する）。
 
-- [ ] **P0 契約** — `data_contract.yaml` の `session_store` の `TurnRecord` に 7 欄 / `entities` に `Cause`・`TurnVia`・`ToolSpan`・
+- [x] **P0 契約** — `data_contract.yaml` の `session_store` の `TurnRecord` に 7 欄 / `entities` に `Cause`・`TurnVia`・`ToolSpan`・
       `ToolSpanState` / `observability_rule` の `turn:` 行に `root=` `parent=` `via=` / 新しい節 `causal_timeline_contract`
       （図の根と予算の根の分離・D1 の表・D3 の上限と残し方・D4 の輪と並び・旧版との互換の根拠）
 - [ ] **P1 コア** — `Cause` と `TurnVia` / 封筒を組む 3 箇所と呼び手 12 経路 / 続きの経路の 3 つの状態 / `deliver_and_wait` が子の id を返す /
@@ -235,11 +237,28 @@ struct ToolSpan {
       (5) 予定の発火から始まった依頼の図 (6) 再起動の後も同じ図 (7) `turn:` 行の `root=` で同じ因果の行が grep できる
       (8) v0.7.5 で同じ村を開いて会話が読め、分岐してからこの版に戻っても図が描ける
 
+## P0 契約記録（2026-12-04）
+
+`data_contract.yaml` の 4 箇所:
+
+- `session_store` の `turn` の欄 — 7 欄（`messageId?` / `rootId?` / `parentId?` / `via?` / `planWave?` / `tools` / `toolsDropped`）と、
+  どれも `serde(default)` の加算・旧い版は読み飛ばす、の注記
+- `entities` に `Cause` / `TurnVia`（9 値）/ `ToolSpan` / `ToolSpanState`（4 値）。`ForkPoint` の前
+- `observability_rule` に Spec 80 の段落 — `turn:` 行の末尾に全桁の `root=` `parent=` `via=`。`turn interrupted` / `turn budget exhausted`
+  には足さない（D6 をこの規律へ合わせて 1 文足した）
+- 新しい節 `causal_timeline_contract`（`session_binding_contract` の後）— 凍結 13 本と IPC 2 本・退けた形 5 つ
+
+確かめ方: 新しい節と entities をそれぞれ単独で YAML として parse して通った。ファイル全体は**元から**通らない
+（HEAD でも 8,038 行目の `**TTL …**:` で `mapping values are not allowed here`。追記の後は同じ行が 92 行下へ動いただけで、
+新しい誤りは増えていない）。
+
 ## 未決
 
-1. **入口** — 会話ペインの根の発話だけか、統計画面のターンの一覧からも開けるか。推し: **会話ペインだけ**（統計は集計の画面で、
+なし（2026-12-04 利用者が推しで確定）
+
+1. ~~**入口**~~ → 会話ペインの根の発話だけ（契約の凍結 11）。旧文: — 会話ペインの根の発話だけか、統計画面のターンの一覧からも開けるか。推し: **会話ペインだけ**（統計は集計の画面で、
    1 依頼を見る画面ではない）
-2. **区間の上限** — 1 ターン 256 本で足りるか。1 周に呼べる本数に上限は無く、周の上限は個体ごと（既定 36・この村は最大 64）。
+2. ~~**区間の上限**~~ → 1 ターン 256 本（凍結 7）。旧文: 1 ターン 256 本で足りるか。1 周に呼べる本数に上限は無く、周の上限は個体ごと（既定 36・この村は最大 64）。
    推し: **256**（実測の 1 ターンのツールは中央 4・p90 12）
 
 ## Notes

@@ -365,7 +365,14 @@ enums:
                    duplicate field になる (P1 の結合テストで判明。draftKind にした)
         turn     : { agentId, tsMs, hop, rounds, waves, stop, prompt, cached,
                      completion, reasoning, cacheWrite, cacheWrite1h,
-                     model, backend, elapsedMs }
+                     model, backend, elapsedMs,
+                     messageId?, rootId?, parentId?, via?, planWave?,   # Spec 80 (2026-12-04 P0)
+                     tools, toolsDropped }
+                   — **Spec 80 の 7 欄はどれも `#[serde(default)]` の加算** (causal_timeline_contract)。
+                   新しい版が書く記録は messageId / rootId / via が必ず埋まり、parentId は根以外、
+                   planWave は via が plan / verify のときだけ。旧い記録は 5 欄が省略・tools が空・
+                   toolsDropped が 0 で読める (省略 = 記録していない)。**旧い版は知らない欄を読み飛ばす**
+                   (JSON・deny_unknown_fields なし) ので、この欄を持つ会話も今までどおり開ける
                    — cacheWrite / cacheWrite1h は Spec 40 P3 で追加。**どちらも
                    `#[serde(default)]`** なので v0.1.8〜v0.1.9 のレコードは 0 で
                    読める (互換の向き: 新しい版が古い記録を読めること)。
@@ -792,6 +799,61 @@ enums:
            並ぶ。保存先の無い村では今と同じく開いている会話 (メモリ) へ配送する
       変えないもの: 個体はプロセスのまま (受信箱は 1 本・ターンは個体ごとに直列)。前の会話の処理で
       忙しい個体は、新しい会話での返事が遅れる。外部依頼に会話を選ばせる口は作らない。
+
+    causal_timeline_contract: |
+      1 依頼の因果のタイムライン (Spec 80。2026-12-04 P0 で凍結)。ターンの記録に「誰が誰を生んだか」と
+      ツールの区間を持たせ、1 枚の横棒の図に組む。**ターンの事実は記録だけから組み、表示の名前・単価は
+      今の村と単価表から引く** (統計画面と同じ)。
+      不変条件:
+        1. **ターンの識別子は、そのターンを始めた受信の AgentMessage.id。** 封筒は id を持たない。待つ配送
+           (deliver_and_wait) は 1 通ごとに AgentMessage::new で発話を作り shared.record で記録するので、
+           波で N 体へ撒いても N 本のターンは別々の id を持ち、どれも発話のレコードとして残る。新しい採番は作らない
+        2. **図の根は予算の根と別物。** 予算の根 (new_root_budget = 天井と打ち切りの単位) の規則は 1 つも動かさない。
+           図の根を新しく作るのは**利用者の発話・予定の発火・外部依頼の 3 つだけ**。同報は宛先ごとに別の発話 = 別の根
+        3. 封筒を組む 3 箇所 (deliver / deliver_and_wait の literal / 利用者の発話) は Cause を**引数で受ける** (Option に
+           しない)。決めるのは呼び手で、12 経路の表 (Spec 80 D1) が正:
+             利用者の発話 / 予定の発火 / 外部依頼      → root = 自分の id・parent なし・via = root
+             ask                                       → 送り手の root・送り手のターン・ask
+             plan の波 / 検証役                        → 同・plan / verify (planWave つき)
+             判断役の中継 (1 体 / 撒く)                → 呼び出し元の root・呼び出し元のターン・judge
+             転送                                      → 送り手の root・送り手のターン・handoff
+             計画の承認で撒く波・検証役                → **提示したターンの** root・提示したターン・plan / verify (提示時の planWave)
+             計画の承認の後の束ねの配送                → 同・提示したターン・bundle
+             承認の続行 (Spec 72)                      → **止まったターンの** root・止まったターン・resume
+             検収の再依頼 (Spec 46)                    → **発火の** root・前の試行のターン・redeliver
+           判断役はターンを持たないが、呼び出し元のツール呼び出しの中で走るので呼び出し元の Cause が手元にある
+        4. **続きの経路はメモリの状態に Cause を足して持つ** — 計画の承認は plan_sessions の値 (提示したターンの Cause と
+           planWave) / 承認の続行は approval_stopped (止まったターンの Cause) / 検収は pending_acceptances (発火の root と
+           前の試行の発話の id)。再起動で状態が消えれば続きの経路そのものが無くなるので、引き継ぐ相手の居ない形は生まれない
+        5. **TurnRecord に 7 欄を `#[serde(default)]` で加算する。Record に種別を足さない** — 旧い版は知らない種別を読むと
+           会話ごと読めなくなる (Spec 76 の jpeg の実例)。知らない欄は読み飛ばし (JSON・deny_unknown_fields なし)、
+           どの版も既存の Record::Turn を書き直さず、fork_session はバイト列をそのまま写す (現行と v0.7.5 で確認) ので、
+           往復しても欄は落ちない。書くのは settle_turn の 1 実装 (5 出口すべて)
+        6. **ToolSpan.children は deliver_and_wait が作った発話の id を返し、呼び手のツールが区間へ添える。** 区間と子の
+           行は時刻の推測なしに結ぶ。転送は区間を持たない (ループの出口で tool: 行も出ない — failures.md #94)。子の
+           via = handoff と parentId で結ぶ
+        7. **区間の上限は 1 ターン 256 本。** 超えたら子を持つ区間を全部残し、残りの枠を開始の早い順で埋め、落とした数を
+           toolsDropped に書く (数えずに切らない — failures.md #44)。区間を集めるのは CallRunner が tool: 行と
+           tool blocked: 行を出す箇所で、elapsed_ms は同じ値を使う
+        8. **LLM の区間は持たない。** 周の中のツールは直列 (for call in &calls) なので、ターンの棒のうち区間に覆われて
+           いない時間は LLM の呼び出し (再試行の待ちを含む) と前後の組み立て。承認待ちはターンの中で待たず (Spec 72)、
+           受信箱での待ちは子の行の開始の前、判断役の待ちは判断役の区間なので、どれもここに混ざらない
+        9. **build_timeline は輪で止まる。** 訪問済みの集合を持ち、自分を親に持つ記録・互いを親に持つ記録でも有限で返す。
+           親が見つからない・輪の中にしか居ないターンは根の直下に orphan の印付きで置く。並びは深さ優先・兄弟は開始の
+           早い順・同じ時刻はレコードの seq の順
+       10. **1 つの根の全ターンは同じ会話にある** (session_binding_contract 凍結 1 — 因果の書き込みは根の会話へ。転送・委譲・
+           続きの経路はどれも会話の参照を写す)。読み口は 1 会話の Record::Turn だけを読む
+       11. 入口は**会話ペインの根の発話だけ** (利用者 / 予定 / 外部依頼。どれも会話ペインに行として記録されている)。
+           その発話の id が causal_roots に居るときだけ出す。続きの経路の発話と統計画面には入口を置かない
+       12. **ネットワークの外へ送るものは増えない。** Cause はプロンプトにも MCP の扉の応答にも入らない。利用者が押す会話の
+           書き出し (ローカルの JSONL) には新しい欄も出る (id・ツール名・時刻だけ)
+       13. hop は残す (max_hops の判定に使う配送の欄)。図の深さは parentId から数える
+      IPC:
+        causal_timeline(sessionId, rootId) → Timeline   # 表示名・実効トークン (budget.rs の重み)・≈ $ (Spec 41) を添える
+        causal_roots(sessionId) → CausalRoot[]          # via = root のターンの messageId・開始時刻・ターン数・合計の実効トークン
+      退けた形: ターン専用の新しい採番 (受信の id で足りる) / Record の新しい種別 (旧版が会話ごと読めなくなる) /
+        続きの経路を新しい根にして continues で繋ぐ (図の根と予算の根を分ければ要らない) / 時刻の包含で区間と子を結ぶ
+        (同じ相手への 2 回の ask・1 区間から N 子・受信箱の待ちで一意に決まらない) / ログに id の先頭 8 字 (衝突しうる)
 
     path_completion_contract: |
       入力欄の `@` パス補完 (Spec 24)。**候補を出すだけの機構**で、
@@ -4187,6 +4249,32 @@ entities:
       recordCount: u64             # 全種別のレコード数。画面には出さない (Spec 79)
       participants: AgentId[] | 省略 # Spec 79。Message の from / to に現れた Agent (初出順)。省略 = まだ数えていない
       messageCount: u64 | 省略      # Spec 79。from が User / Agent / External の Message の数。省略 = まだ数えていない
+  Cause:
+    description: |
+      封筒が運ぶ図の因果 (Spec 80 D1)。**プロセスの中の受信箱の 1 通の欄**で、プロンプトにも MCP の扉の応答にも
+      入らない。ターンが終わると TurnRecord の rootId / parentId / via / planWave へ写す
+    fields:
+      root: String                 # 図の根のターンの id (= 根の受信の AgentMessage.id)
+      parent: String | 省略         # この 1 通を生んだターンの id。根では省略
+      via: TurnVia
+      planWave: u32 | 省略          # via が plan / verify のとき、生んだターンの中で何番目の波か (1 始まり)
+  TurnVia:
+    description: ターンがどう渡ってきたか (Spec 80 D1。閉じた列挙 9 値。表示名は輪の拒否の行の via= と同じ綴り)
+    values: [root, ask, plan, verify, judge, handoff, bundle, resume, redeliver]
+  ToolSpan:
+    description: |
+      ターンの中のツール 1 本の区間 (Spec 80 D3)。TurnRecord.tools の要素。**引数・本文・理由は持たない**
+      (tool: 行が既に出しているものの部分集合)
+    fields:
+      name: String                 # 登録されたツール名 (MCP は {server}__{tool}。接続時に tools/list で決まり、呼び出しの引数を含まない)
+      round: u32                   # 何周目か
+      startMs: u64                 # ターン開始からの経過
+      elapsedMs: u64               # 実行時間。tool: 行の elapsed_ms= と同じ値 (2 箇所で測らない)
+      state: ToolSpanState
+      children: String[]           # この呼び出しが生んだ子のターンの id (ask は 1、plan と判断役が撒くと N、ほかは空)
+  ToolSpanState:
+    description: ツール 1 本の終わり方 (Spec 80 D3。閉じた列挙 4 値)
+    values: [ok, failed, blocked, approval_pending]   # blocked = RepeatGuard / approval_pending = run の承認待ち (Spec 72)
   ForkPoint:
     description: 分岐できる地点 (Spec 12 P3)。fork の UI が枝を切る位置を選ぶための投影
     fields:
@@ -4590,6 +4678,10 @@ entities:
     会話へ行く)。turn interrupted / turn budget exhausted の行には足さない (上の model= の規律と同じく
     Record::Turn を読む)。開いていない会話への発話の書き込みは `session write:`、消す操作の拒否は
     `session busy:` の行を出す (session_binding_contract 凍結 12)。
+    **Spec 80 (2026-12-04 P0)**: turn: 行の末尾 (session= の後) に `root=<rootId> parent=<parentId | -> via=<TurnVia>` を
+    足す。**id は全桁** (先頭 8 字 = 32 ビットでは、ログ 1 本に根が数千あると別の因果が混ざりうる)。この版から出る turn: 行は
+    3 つとも必ず持つ (旧い行は書き換えない)。turn interrupted / turn budget exhausted の行には足さない (model= と同じ規律 —
+    Record::Turn を読む)。ツールの区間は行に出さない (tool: 行が既に 1 本ずつ出している)。
     不変条件:
       - 載せるのは観測行だけ。**プロンプト本文・ツール結果の本文・資格情報は
         載せない** (ログは平文でワークスペースに置かれる。failures.md #1)
