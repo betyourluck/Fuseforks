@@ -810,7 +810,9 @@ enums:
            波で N 体へ撒いても N 本のターンは別々の id を持ち、どれも発話のレコードとして残る。新しい採番は作らない
         2. **図の根は予算の根と別物。** 予算の根 (new_root_budget = 天井と打ち切りの単位) の規則は 1 つも動かさない。
            図の根を新しく作るのは**利用者の発話・予定の発火・外部依頼の 3 つだけ**。同報は宛先ごとに別の発話 = 別の根
-        3. 封筒を組む 3 箇所 (deliver / deliver_and_wait の literal / 利用者の発話) は Cause を**引数で受ける** (Option に
+        3. 封筒を組む 3 箇所 (deliver / deliver_and_wait の literal / 利用者の発話) は Cause を**引数で受ける** (P1 で形を 1 つ変えた: 呼び手が
+           渡すのは由来 Origin { Root | Child { link, via, plan_wave, spawned } } で、発話を作った点で Cause に確定する — 子の
+           発話の id は配送の中で振られるので、呼び手は Cause を組めない。利用者の発話だけは Cause::root を直接組む) (Option に
            しない)。決めるのは呼び手で、12 経路の表 (Spec 80 D1) が正:
              利用者の発話 / 予定の発火 / 外部依頼      → root = 自分の id・parent なし・via = root
              ask                                       → 送り手の root・送り手のターン・ask
@@ -5473,7 +5475,8 @@ conversation_termination:
         6. **タイムアウトしても相手のターンは止めない** (既存挙動の凍結 —
            止めると「遅いが健全な調査」を殺す側に倒れる。届かない答えの
            払いは turn: 行と統計に今までどおり残る)
-      計器: ask refused: agent=… to=… via=ask|plan reason=circular chain=[…]
+      計器: ask refused: agent=… to=… via=ask|plan|verify|judge|root reason=circular chain=[…]
+      (via の綴りは Spec 80 の TurnVia::label。外部依頼は Spec 80 から root — それまでは ask)
       (拒否のたび 1 行。via に transfer は無い — 転送の拒否は存在しない)。
       **外の扉 (Spec 25) との相互作用**: ask_fuseforks の保持時間の上限も
       この時計なので、既定 600 への引き上げで「既定同士で S1 は切られない」

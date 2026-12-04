@@ -57,6 +57,7 @@ Fuseforks/
 │       │   ├── mcp_oauth.rs         远程 MCP 的 OAuth（每个连接目标一个授权管理者・与凭据存储的两层・状态。[Spec 67](specs/67_mcp-oauth.md)）
 │       │   ├── tool.rs              ★ AgentTool / ToolRegistry（MCP 的接入点）
 │       │   ├── tool_calls.rs        工具调用的参数与输出环（仅限内存。不写入日志也不写入保存目标。[Spec 57](specs/57_tool-call-detail.md)）
+│       │   ├── causal.rs            一个请求的因果时间线（回合记录上的因果与工具区段・组树・遇环即止。纯机制。[Spec 80](specs/80_causal-timeline.md)）
 │       │   ├── tool_image.rs        MCP 工具结果中的图像（格式判定・转为 JPEG・每次请求 20 张・核心层追加的句子。纯机构。[Spec 70](specs/70_mcp-image-results.md)）
 │       │   ├── tools/memory.rs      内置工具: remember（追加到 Memory.md）
 │       │   ├── tools/fs.rs          内置工具: grep / fd / diff（读取系。限定在工作目录内）
@@ -130,6 +131,7 @@ Fuseforks/
             ├── lib/agentSearch.ts   Servant 列表筛选的匹配（名称・id・职务・模型。纯函数）
             ├── lib/sessionScope.ts  按当前对话缩小画面的规则・其他对话通知的计数（纯函数。Spec 75）
             ├── lib/sessionList.ts   对话列表的排列 — 谱系・日期标题・缩进・筛选（纯函数。Spec 79）
+            ├── lib/causalTimeline.ts 一个请求的流程图的排列 — 实际时间位置・区段色调・高亮对象（纯函数。Spec 80）
             ├── lib/sessionBusy.ts   对话列表“处理中”标记的刷新（仅在列表打开期间每 2 秒一次。Spec 79）
             ├── lib/messageMerge.ts  合并重新读取的对话与读取期间到达的消息（纯函数。Spec 77）
             ├── lib/assist.ts        AI 起草辅助的模板选择・应用前的差异（纯函数。Spec 63）
@@ -160,6 +162,7 @@ Fuseforks/
                 ├── McpSecretsButton.vue / McpSecretsDialog.vue   模态框: MCP 的密钥值（从共享 MCP 与仆从的 mcp.json 标签打开）
                 ├── McpOAuthControls.vue      MCP 状态行中的 OAuth（授权 / 取消 / 撤销授权）
                 ├── SettingsDialog.vue / SessionDialog.vue    模态框: 系统设置 / 会话列表
+                ├── CausalTimelineDialog.vue           模态框: 一个请求的流程图（从会话面板的请求发言打开。Spec 80）
                 ├── ImageGenSettingsPage.vue / ImagePreview.vue   系统设置 > 外部集成 > 图像生成 / 点击会话中的图像放大查看（Spec 76）
                 ├── FirstRunTour.vue                   初次启动引导（9 步。仅在空村庄出现。设置 ＞ 用户界面 ＞ 引导中可重新调用）
                 ├── RoleDialog.vue                     模态框: 职务（Servant 的雏形）
@@ -459,6 +462,16 @@ SKILL / Construct 标签与判断者编辑对话框中的“用 AI 创建”。
 在会话面板中，工具调用的执行结果默认处于**折叠状态**。
 - 点击可展开并查看输入与输出。
 - 若在同一个回合中连续执行了多个相同的工具（例如连续 3 次 grep），则会自动折叠并合并为 1 行（例如显示为 `grep (3件)`），以防止长篇的工具日志将实质性的对话内容淹没。
+### 以图查看一个请求的流程（[Spec 80](specs/80_causal-timeline.md)）
+
+会话面板中**请求的发言**（用户、定时触发、来自 MCP 入口的请求）的时间行上会出现「此请求的流程」图标。点击后，用一张横条图
+显示该请求在村庄中**经由哪些个体、如何传递**，以及每个回合何时开始、耗时多少、多少轮、多少 token、大约多少费用。
+- 每个回合一行，子回合缩进。横轴是实际时间：横条是回合，叠加的区段是一次次工具调用，**未被区段覆盖的时间是 LLM 调用**（含重试等待）
+- 悬停在委托、波、判断者的区段上会高亮其产生的子行；结合依据是记录下的子 id，不按时间重叠推测
+- 经计划确认批准的波与汇总、从等待批准中继续的回合、验收的重新请求，都进入原请求的图中
+- 材料只有 `sessions.redb` 中的 `turn` 记录（重启后仍可绘制），**不保存参数与正文**。此版本之前的请求与仍在运行的回合不显示
+- 日志的 `turn:` 行末尾带有 `root=` `parent=` `via=`（完整 id）。旧版本打开同一个村庄也不会出错（只增加了字段）
+
 ### 工具结果的压缩（[Spec 59](specs/59_jev-tool-result-pruning.md)）
 
 将 MCP 工具和 `fetch` 返回的长正文中、与本回合委托无关的段落，在交给仆从之前删去。

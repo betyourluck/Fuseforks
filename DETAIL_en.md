@@ -65,6 +65,7 @@ Fuseforks/
 │       │   ├── mcp_oauth.rs         OAuth for remote MCP (one authorization manager per server, two-tier storage with the credential store, state; [Spec 67](specs/67_mcp-oauth.md))
 │       │   ├── tool.rs              ★ AgentTool / ToolRegistry (MCP reception point)
 │       │   ├── tool_calls.rs        Ring of tool-call arguments and output (memory only; never in the log or the saved conversation. [Spec 57](specs/57_tool-call-detail.md))
+│       │   ├── causal.rs            One request's causal timeline (links and tool segments on turn records, building the tree, stopping at cycles; pure. [Spec 80](specs/80_causal-timeline.md))
 │       │   ├── tool_image.rs        Images in MCP tool results (format check, JPEG re-encoding, 20 per request, the sentences the core adds; pure mechanics. [Spec 70](specs/70_mcp-image-results.md))
 │       │   ├── tools/memory.rs      Built-in tool: remember (appends to Memory.md)
 │       │   ├── tools/fs.rs          Built-in tool: grep / fd / diff (read-only. restricted to work folder)
@@ -154,6 +155,7 @@ Fuseforks/
             ├── lib/agentSearch.ts   Matching for the servant list filter (name, id, role, model; pure)
             ├── lib/sessionScope.ts  Rules for narrowing the screen to the open conversation, and counting notices about other conversations (pure; Spec 75)
             ├── lib/sessionList.ts   Ordering of the conversation list — lineages, date headings, indentation, filtering (pure; Spec 79)
+            ├── lib/causalTimeline.ts Layout of one request's flow chart — wall-clock positions, segment tones, what to highlight (pure; Spec 80)
             ├── lib/sessionBusy.ts   Refreshing the "Busy" marks in the conversation list (every 2 seconds, only while the list is open; Spec 79)
             ├── lib/messageMerge.ts  Merges a re-read of the conversation with messages that arrived during the read (pure; Spec 77)
             ├── workers/imageConvert.ts   Image → WebP conversion WebWorker (keeps the main thread free)
@@ -182,6 +184,7 @@ Fuseforks/
                 ├── BatchWorkDirDialog.vue             Modal: change work folders together (from the list footer)
                 ├── OrdinanceDialog.vue / McpDialog.vue / ScheduleDialog.vue   Modal: ordinance / MCP / schedule
                 ├── SettingsDialog.vue / SessionDialog.vue    Modal: system settings / conversation list
+                ├── CausalTimelineDialog.vue           Modal: one request's flow chart (opened from a request message in the conversation pane; Spec 80)
                 ├── ImageGenSettingsPage.vue               System settings > Integration > Image generation (Spec 76)
                 ├── ImagePreview.vue                       Click an image in the chat to view it window-sized (rendered into body)
                 ├── FirstRunTour.vue                   First-launch guide (nine steps; shown only in an empty village; replay from Settings > User Interface > Guide)
@@ -1187,6 +1190,37 @@ A tool row in the chat pane **opens when clicked** and shows **the arguments the
 
 **Tools are not treated differently by kind.** Opening an `ask` / `plan` row shows the other servant's answer, or the bundle, exactly as the requester received it.
 
+### Seeing how one request flowed ([Spec 80](specs/80_causal-timeline.md))
+
+**Request messages** in the conversation pane (from the user, a schedule firing, or the MCP door) get a "How this request
+flowed" icon on their timestamp row. Clicking it draws one horizontal-bar chart of **which servants the request passed
+through and how**, and when each turn started, how long it took, how many rounds and tokens it used, and roughly what it cost.
+
+- One row per turn; child turns are indented. The via badge reads Request / Ask / Wave N / Verify N / Judge / Handoff /
+  Bundle / Resume / Redeliver
+- The horizontal axis is wall-clock time. A bar is a turn; the segments drawn on it are individual tool calls. **Time a bar
+  spends outside any segment is the LLM call** (including retry waits)
+- Hovering an ask, wave, or judge segment lights the child rows it spawned; hovering a row lights the segment that spawned
+  it. The link is the recorded child id, never a guess from overlapping times (two asks to the same servant, or one wave
+  to three servants, never get mixed up)
+- **A wave and bundle approved through plan review, a turn resumed after command approval, and an acceptance redelivery all
+  land in the original request's chart.** Each starts a fresh token limit (a budget root), but the chart root stays the one
+  request the user made — the two are different things
+
+**The only source is the `turn` records in `sessions.redb`**, so the chart survives a restart. From this version a turn
+record also holds which message started it, which request it belongs to, which turn passed it on, how, and the wave number,
+plus its tool segments (name, round, start, duration, outcome, ids of spawned children). **Arguments and bodies are not
+stored** (opening a tool row still shows them from memory only). A turn keeps at most 256 segments, always including those
+that spawned children. Display names and rates come from the current village, so a deleted servant shows as its id and a
+model without rates shows no cost.
+
+**Not shown**: requests from before this version (their records carry no links, so there is no icon) and turns still
+running (the record is written when the turn ends; an open chart adds it then).
+
+The same links are in the log — the `turn:` line ends with `root=<root id> parent=<parent id | -> via=<via>` (full ids).
+**Opening the village with an older version does not break it** — only fields of the `turn` record were added, and older
+versions skip fields they do not know.
+
 ### Tool-result pruning ([Spec 59](specs/59_jev-tool-result-pruning.md))
 
 **Off by default.** Under System settings → Integration → Judge model (Jev) you enter your own
@@ -2163,7 +2197,7 @@ the number of `note!` calls, and writing a total here would rot every time one i
 
 The start and failure kinds were added later. The `turn` line existed **only on the success path**, so a turn that died left no line at all; and rounds that call no tool (waiting on the LLM) emit nothing. **"Still in flight" and "died three minutes ago" looked like the same silence.**
 
-**The `turn` line is now emitted for failed turns too** (2026-08-16). A turn whose output hit the token limit with an empty body had been paid for at the provider, yet had no `turn` line and showed up in neither the card totals nor the budget (`failures.md` #103). Now a failed turn still writes one `turn` line with `stop=failed:<CODE>` **in the same columns as a successful one**, and what it paid lands in the card and the budget. `turn failed` stays as the line that carries the reason text — **count `turn` lines only** (a failed turn now produces two lines). Each of the five turn exits writes exactly one usage line: `turn interrupted` for interrupts, `turn budget exhausted` for budget cut-offs, and for a turn stopped at command approval the `turn` line itself with `stop=approval_pending` (the round that stopped also writes `turn cut: … reason=approval_pending unknown=N`; [Spec 72](specs/72_approval-stops-the-turn.md)). **Every usage line ends with `model=`** (the template's model name; [Spec 39](specs/39_stats-view.md) — the prefix and the existing columns are unchanged, so earlier greps keep working).
+**The `turn` line is now emitted for failed turns too** (2026-08-16). A turn whose output hit the token limit with an empty body had been paid for at the provider, yet had no `turn` line and showed up in neither the card totals nor the budget (`failures.md` #103). Now a failed turn still writes one `turn` line with `stop=failed:<CODE>` **in the same columns as a successful one**, and what it paid lands in the card and the budget. `turn failed` stays as the line that carries the reason text — **count `turn` lines only** (a failed turn now produces two lines). Each of the five turn exits writes exactly one usage line: `turn interrupted` for interrupts, `turn budget exhausted` for budget cut-offs, and for a turn stopped at command approval the `turn` line itself with `stop=approval_pending` (the round that stopped also writes `turn cut: … reason=approval_pending unknown=N`; [Spec 72](specs/72_approval-stops-the-turn.md)). **Every usage line ends with `model=`** (the template's model name; [Spec 39](specs/39_stats-view.md) — the prefix and the existing columns are unchanged, so earlier greps keep working). The `turn` line also ends with `root=` `parent=` `via=` (one request's causal links, full ids; [Spec 80](specs/80_causal-timeline.md)).
 
 **The same numbers are also kept in `sessions.redb` as `turn` records** (Spec 39; one record per turn, at all five exits). That is what the stats view (the bar chart icon in the bottom bar) reads: `fuseforks.log` rotates at 8 MB with one generation, while the records stay with the conversation. **Conversations from before this version have none** — a conversation without records shows "no records" rather than zeros.
 
