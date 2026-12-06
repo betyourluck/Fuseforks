@@ -1152,6 +1152,15 @@ end; both read `isNearBottom` in `lib/chatScroll.ts`), so the view never moves o
 button is showing, and following resumes once you are back at the end. The button scales with the
 conversation zoom.
 
+**Sending outside the filter resets it to "All"** (2026-12-06). The filter at the right end of the header
+shows only the messages the chosen servant sent or received, plus that servant's typing bubble and tool rows.
+The recipient comes from the selection in the left-hand list, independently of the filter, so sending to one
+servant while filtered on another used to hide your own message, the recipient's typing bubble and its answer,
+with nothing on screen saying why. Once the send goes through, the filter goes back to "All" unless it is set to the servant
+you sent to (`filterAfterSend` in `lib/chatFilter.ts`). Switching the filter to the recipient was not chosen —
+it would hide the typing bubble and tool rows of whoever that servant hands work to (a delegation, or a
+judge's routing). A refused send leaves the filter as it was.
+
 **Opening file locations in messages** (2026-11-08). Paths written in backticks (`src/foo.ts`,
 `src/foo.ts:42`, `D:\x\y.md`) and Markdown links whose target looks like a path (`[here](specs/01.md)`)
 get a dotted underline; clicking one opens a menu with "Show in file manager" and "Open in editor". The same

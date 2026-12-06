@@ -37,6 +37,7 @@ import { hasOpenOverlay } from "../lib/chatFocus";
 import { roundBadge, type RoundBadge } from "../lib/typingRound";
 import { isOpenSession } from "../lib/sessionScope";
 import { isNearBottom } from "../lib/chatScroll";
+import { filterAfterSend, type ChatFilter } from "../lib/chatFilter";
 import { usePathMenu } from "../composables/usePathMenu";
 import { approvalBanner } from "../lib/approvalBanner";
 import SessionDialog from "./SessionDialog.vue";
@@ -93,7 +94,8 @@ const { settings } = useUiSettings();
 const chatClear = useChatClear();
 
 const scroller = ref<HTMLElement | null>(null);
-const filterAgentId = ref<AgentId | "">("");
+/** 会話の絞り込み（見出しの右端）。空文字は「すべて」。絞り込みの外へ送ると戻る（`send`）。 */
+const filterAgentId = ref<ChatFilter>("");
 
 /**
  * 末尾が見えているか（2026-11-08）。**最新へ飛ぶボタンはこれが偽のときだけ出る。**
@@ -661,6 +663,10 @@ watch(
 /**
  * 送信。**成否を返す** — 入力欄は送る前に下書きを消しているので、`false` なら
  * 文面・添付・参照を入力欄へ戻す（Spec 58 D3）。
+ *
+ * 通ったら絞り込みを決め直す（2026-12-06。規則は `lib/chatFilter.ts`）— 絞り込みの外の相手へ
+ * 送ると、送った発話も相手の入力中も答えも黙って隠れていた。宛先は送る前に控える
+ * （待っている間に一覧の選択が変わっても、送った相手で判定する）。
  */
 async function send(
   content: string,
@@ -668,9 +674,10 @@ async function send(
   quoteIds: string[],
   attachmentRefs: string[],
 ): Promise<boolean> {
-  if (!canSend.value || !state.selectedAgentId) return false;
-  return orchestrator.send(
-    state.selectedAgentId,
+  const to = state.selectedAgentId;
+  if (!canSend.value || !to) return false;
+  const ok = await orchestrator.send(
+    to,
     content,
     // IPC には変換済みの base64 だけを載せる（寸法などの表示情報はコアが
     // 保存時に自分で読み直す — 2 つの真実を作らない）。
@@ -680,6 +687,8 @@ async function send(
     // 渡し直す過去の添付（Spec 73 D5）。これも ID だけ。
     attachmentRefs,
   );
+  if (ok) filterAgentId.value = filterAfterSend(filterAgentId.value, to);
+  return ok;
 }
 
 /**
