@@ -986,7 +986,8 @@ repos/betyourluck/winget-pkgs/git/refs/heads/master -f sha=<本家の先頭> -F 
 0.7.3 = PR #491181（2026-11-27 13:47 UTC 提出 = publish の 52 秒後。wingetcreate で通った。2026-11-27 14:39 UTC マージ = publish の 53 分後。2026-11-28 に `winget search` が 0.7.3 を返すことを確認）/
 0.7.4 = PR #491996（2026-11-28 20:47 UTC 提出 = publish の 58 秒後。wingetcreate で通った。2026-11-29 00:47 UTC マージ = publish の 4 時間 1 分後。マージから時間を置かずに引いた `winget search` はまだ 0.7.3 を返した = 配信待ち）/
 0.7.5 = PR #495792（2026-12-03 03:26 UTC 提出 = publish の 45 秒後。wingetcreate で通った。2026-12-03 04:17 UTC マージ = publish の 52 分後。2026-12-04 に `winget search` が 0.7.5 を返すことを確認）/
-0.7.6 = PR #496975（2026-12-04 12:27 UTC 提出 = publish の 47 秒後。wingetcreate で通った。2026-12-04 13:29 UTC マージ = publish の 1 時間 3 分後。2026-12-06 に `winget search` が 0.7.6 を返すことを確認）。** 所要を測れた update PR
+0.7.6 = PR #496975（2026-12-04 12:27 UTC 提出 = publish の 47 秒後。wingetcreate で通った。2026-12-04 13:29 UTC マージ = publish の 1 時間 3 分後。2026-12-06 に `winget search` が 0.7.6 を返すことを確認）/
+0.7.7 = PR #498664（2026-12-06 17:37 UTC 提出 = publish の 57 秒後。wingetcreate で通った。マージは未確認）。** 所要を測れた update PR
 （0.1.12 / 0.2.0〜0.2.5 / 0.3.2〜0.3.7 / 0.4.0 / 0.5.0 / 0.6.0〜0.6.9 / 0.7.0〜0.7.6）は、**0.3.4 を除く全部が 46 分〜4 時間 1 分・
 中央値 1 時間前後、0.3.4 だけ 29 時間**。自動検証は毎回 1 時間以内に終わり、幅を作っているのは人の承認の待ち。
 **古い版は壊れずに止まる**（エラーが出ないので気づく契機が無い）ので、
@@ -3208,7 +3209,9 @@ Spec 不要と判断 — IPC 1 本と画面の変更）。「入力欄へ」の�
   走査 1 本 / 削除済みも黙る → 走査 1 本 / 元の拡張子を残す → Rust 単体 2 本。復元は SHA で確認）。core lib 1,093・vitest 1,302・
   vue-tsc 0・build 緑・clippy 0
 - **踏んだ形**: 走査テストで引数を `,` で割り、`State<'_, AppState>` の中のカンマで名前が崩れた（引数は 1 行 1 つなので行ごとに取る形へ）
-- **実機は未確認**（貼った画像・生成画像・PDF の保存 / 拡大表示から保存 / 取り消しで何も出ない / 既定の名前の拡張子）
+- **実機で確認済み**（2026-12-07 利用者 — 開発ビルドで 1 行の並びとアイコン、「保存も試して問題なかった」。種類ごとの内訳は聞いていない）。
+  12-06 の絞り込みを「すべて」に戻す修正は、実機では未確認のまま
+- **`v0.7.7` = `fec980b` で 4 経路に配った**（絞り込みの修正と保存のボタンが初めて配布物に入った。タグ履歴が正）
 
 ## 現在地（2026-12-06 更新）
 
@@ -5400,6 +5403,17 @@ P4 は D12 どおり単独コミット = revert 単位が撤去に一致）。
   **タグは利用者、publish・winget・tap は Neo** — winget 0.7.3 = PR #491181（`gh repo sync` → `wingetcreate update … --out` で生成して確かめてから
   `wingetcreate submit --token`。`InstallerLocale` 無し・ProductCode は `{6A5AC8BF-…}`・`InstallerSha256` は Release の digest と一致。13:47:51 UTC 提出 =
   publish の 52 秒後。14:39:51 UTC マージ = publish の 53 分後）/ tap `e0ea261`（sha256 は Release API の `digest`）/ LP は `releases/latest` なので触らない
+- **`v0.7.7` = `fec980b`（2026-12-07 JST タグ。5 コミット・うちコードは 3 本 — 会話ペインの絞り込みの外の相手へ送ったら「すべて」に戻す /
+  添付の保存のボタン（保存ダイアログは Rust 側で開き保存先のパスは画面を通らない）/ その 1 行の並びとアイコンだけの形）**。3 OS 緑（1 度目で
+  通った）・アセット 7 件・publish 2026-12-06 17:36:55 UTC。**パス（`save_file_name` の区切り）に触れたのに、タグの前に Docker の Linux で
+  回していない**（#144 の規律から外れた。CI の Ubuntu が通ったので実害は無い）。ノートは英・中・日の 3 部で、主題は添付の保存、直したことは
+  絞り込み、「利用者が負う条件」5 つ（保存されるのは写し = 貼った画像は WebP・PNG / 長辺 1568px 超 / 2 MB 超の生成画像は作り直した JPEG /
+  保持期間 30 日を過ぎた添付は保存できない / 保存先は OS のダイアログでしか選べない / 外部へ送るものもデータの形も変わっていない /
+  Windows の開発ビルドで手で確かめたのはアイコンの並びとダイアログからの保存で、絞り込みの戻りは未確認）。Release の題を 1 度「v0.7.7」で
+  publish してから「Outcasts Fuseforks v0.7.7」へ直した。**タグは利用者、ノート・publish・winget・tap は Neo**（利用者の指示「リリースノートの
+  草案を考えて、CI が通ったらいつも通りで」）— winget 0.7.7 = PR #498664（`gh repo sync` → `wingetcreate update … --out` で生成して確かめてから
+  `wingetcreate submit --token`。`InstallerLocale` 無し・ProductCode は `{111922A9-…}`・`InstallerSha256` は Release の digest と一致。
+  17:37:52 UTC 提出 = publish の 57 秒後。マージは未確認）/ tap `164da3f`（sha256 は Release API の `digest`）/ LP は `releases/latest` なので触らない
 - **`v0.7.6` = `080f55f`（2026-12-04 JST タグ。16 コミット・うちコードは 4 本 — [Spec 80](specs/80_causal-timeline.md)（1 依頼の因果のタイムライン）の
   P1〜P2 / 会話一覧で選んでいる会話を消した直後の `SESSION_NOT_FOUND` / 予定と MCP の扉から始まった会話の表題）**。3 OS 緑（1 度目で通った）・
   アセット 7 件・publish 2026-12-04 12:27:08 UTC。パスとプロセスに触れていないので Docker の Linux では回していない。ノートは英・中・日の 3 部で、
