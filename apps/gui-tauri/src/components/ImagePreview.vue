@@ -8,6 +8,8 @@
  *
  * 閉じるのは 背景のクリック / ✕ / Esc。Esc は**ここで止める** — 窓で聴いている他の Esc
  * （会話の検索・地図の接続モード）へ届かせない。開く前にフォーカスしていた要素へ戻す。
+ *
+ * 「保存…」（2026-12-07）は合図だけを出す — 保存元の id はここが知らない（親が持つ）。
  */
 import { onBeforeUnmount, onMounted, ref } from "vue";
 
@@ -19,7 +21,7 @@ defineProps<{
   width?: number;
   height?: number;
 }>();
-const emit = defineEmits<{ close: [] }>();
+const emit = defineEmits<{ close: []; save: [] }>();
 
 const root = ref<HTMLElement | null>(null);
 let previousFocus: HTMLElement | null = null;
@@ -71,9 +73,34 @@ onBeforeUnmount(() => {
         :alt="name"
         class="max-h-[calc(100vh-5rem)] max-w-full rounded-lg object-contain shadow-2xl ring-1 ring-line"
       />
-      <p class="max-w-full truncate text-xs text-ink-dim" :title="name">
-        {{ name }}<template v-if="width && height"> · {{ width }}×{{ height }}</template>
-      </p>
+      <div class="flex max-w-full items-center gap-2 text-xs text-ink-dim">
+        <p class="min-w-0 truncate" :title="name">
+          {{ name }}<template v-if="width && height"> · {{ width }}×{{ height }}</template>
+        </p>
+        <button
+          type="button"
+          class="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-1 px-2.5 py-1 text-ink-dim ring-1 ring-line hover:text-accent"
+          :title="$t('chat.saveAttachmentHint')"
+          data-image-preview-save
+          @click="emit('save')"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            class="size-3.5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="M12 4v11" />
+            <path d="m7 10 5 5 5-5" />
+            <path d="M5 20h14" />
+          </svg>
+          {{ $t("chat.saveAttachment") }}
+        </button>
+      </div>
     </div>
   </Teleport>
 </template>

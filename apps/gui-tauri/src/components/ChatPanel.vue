@@ -954,12 +954,19 @@ function isImageAttachment(att: Attachment): boolean {
  * 大きく見ている画像（Spec 76 P2 の実機の要望）。`null` = 閉じている。
  * URL は投影キャッシュの object URL をそのまま渡す — プレビューのために読み直さないし、捨てもしない。
  */
-const preview = ref<{ src: string; name: string; width?: number; height?: number } | null>(null);
+const preview = ref<{
+  /** 添付の id（拡大表示の「保存…」が保存元を引く）。 */
+  id: string;
+  src: string;
+  name: string;
+  width?: number;
+  height?: number;
+} | null>(null);
 
 function openPreview(att: Attachment): void {
   const src = attachmentUrl(att);
   if (!src) return;
-  preview.value = { src, name: att.fileName, width: att.width, height: att.height };
+  preview.value = { id: att.id, src, name: att.fileName, width: att.width, height: att.height };
 }
 
 // 会話を切り替えたら添付の object URL をまとめて解放する（#20a）。会話ペインはアプリの寿命まで
@@ -1657,6 +1664,33 @@ async function newChat(): Promise<void> {
               </svg>
               {{ $t("chat.reattach") }}
             </button>
+            <!-- 「保存…」（2026-12-07）。写しを人が選んだ場所へコピーする。保存ダイアログはコア側
+                 （Rust）で開き、保存先のパスは画面を通らない。画像は消えていれば出さない（「入力欄へ」と
+                 同じ条件）。画像以外は本体を読まないので、消えていたら押したときに通知で言う。 -->
+            <button
+              v-if="!isImageAttachment(att) || attachmentUrl(att)"
+              type="button"
+              class="mb-1 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-ink-dim transition hover:text-accent"
+              :title="$t('chat.saveAttachmentHint')"
+              data-attachment-save
+              @click="orchestrator.saveAttachment(att.id, att.fileName)"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                class="size-3 shrink-0"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 4v11" />
+                <path d="m7 10 5 5 5-5" />
+                <path d="M5 20h14" />
+              </svg>
+              {{ $t("chat.saveAttachment") }}
+            </button>
           </template>
 
           <!-- 会話の参照（Spec 58）。利用者が `@@` で添えた発話を、チップで示す。
@@ -1987,6 +2021,7 @@ async function newChat(): Promise<void> {
       :width="preview.width"
       :height="preview.height"
       @close="preview = null"
+      @save="orchestrator.saveAttachment(preview.id, preview.name)"
     />
   </div>
 </template>

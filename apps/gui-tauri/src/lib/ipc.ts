@@ -22,6 +22,7 @@ import type {
   AssistReply,
   AssistRequest,
   AttachmentPayload,
+  AttachmentSaveOutcome,
   BlackboardNote,
   CommandPolicyView,
   ConfigFileKind,
@@ -876,6 +877,13 @@ export const sendUserMessage = (
  */
 export const readAttachment = (id: string) =>
   call<number[] | null>("read_attachment", { id });
+
+/**
+ * 添付の写しを、人が保存ダイアログで選んだ場所へコピーする（2026-12-07）。
+ * **保存先は渡さない** — ダイアログはコア側（Rust）で開く。`fileName` は既定の名前の材料だけ。
+ */
+export const saveAttachmentAs = (id: string, fileName: string) =>
+  call<AttachmentSaveOutcome>("save_attachment_as", { id, fileName });
 
 /**
  * 入力欄のパス補完に渡すファイル一覧（Spec 24）。

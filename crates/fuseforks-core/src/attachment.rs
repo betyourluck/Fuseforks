@@ -219,6 +219,45 @@ impl AttachmentFormat {
     }
 }
 
+/// 会話ペインの「保存…」で保存ダイアログに出す既定の名前（2026-12-07）。
+///
+/// **元の名前の幹 + 実際の形式の拡張子。** 貼った画像は `screenshot.png` の名前のまま WebP で
+/// 保存しているので、元の拡張子を残すと中身と食い違う名前を勧めることになる。生成画像の写しは
+/// 作業フォルダのファイル名（`20261203-021144-agent_3-2.jpg`）を持つので、そのまま出る。
+///
+/// これは**ダイアログの初期値**で、最終的な場所と名前は人が選ぶ。それでも元の名前は利用者や
+/// モデルが付けた文字列なので、パスの部品（区切りの前）と OS が拒む文字（`<>:"/\|?*` と制御文字）
+/// は落とす — 落とさないとダイアログが初期値ごと捨てるか、別の場所を指す。幹が残らなければ
+/// `attachment`。
+pub fn save_file_name(display_name: &str, format: AttachmentFormat) -> String {
+    let base = display_name
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or_default();
+    let stem = match base.rsplit_once('.') {
+        // 先頭のドットだけ（`.png`）は拡張子ではなく名前の一部として残す。
+        Some((stem, _)) if !stem.is_empty() => stem,
+        _ => base,
+    };
+    let cleaned: String = stem
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let cleaned = cleaned.trim();
+    let stem = if cleaned.is_empty() || cleaned.chars().all(|c| c == '.') {
+        "attachment"
+    } else {
+        cleaned
+    };
+    format!("{stem}.{}", format.ext())
+}
+
 /// WebP コンテナのマジックバイト判定。
 ///
 /// **`validate_icon` と添付の検証が共有する唯一の述語**（Spec 23 rev3）。
@@ -880,6 +919,31 @@ impl AttachmentStore {
         Ok(None)
     }
 
+    /// id で実体の場所と形式を引く。**無ければ `None`**（2026-12-07 — 会話ペインの「保存…」）。
+    ///
+    /// 「保存…」は保存元を読み口と同じ id だけで引く（画面は形式を運ばない）。形式を返すのは、
+    /// 保存ダイアログの既定の名前の拡張子を**中身に合わせる**ため — 貼った画像は `screenshot.png` の
+    /// 名前のまま WebP で保存している（[`save_file_name`]）。
+    pub async fn locate(&self, id: &str) -> CoreResult<Option<(PathBuf, AttachmentFormat)>> {
+        for path in self.candidates(id)? {
+            match tokio::fs::metadata(&path).await {
+                Ok(meta) if meta.is_file() => {
+                    let format = path
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .and_then(AttachmentFormat::from_ext);
+                    if let Some(format) = format {
+                        return Ok(Some((path, format)));
+                    }
+                }
+                Ok(_) => continue,
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(err) => return Err(Self::io_err(&path, err)),
+            }
+        }
+        Ok(None)
+    }
+
     /// 保存済みの添付のバイト数を返す。**ファイルが無ければ `None`**（Spec 73 D2 / D5）。
     ///
     /// 再添付の合計バイトはここで数える。`Attachment` に大きさの欄を足さないのは、
@@ -1176,6 +1240,46 @@ mod tests {
             !dir.0.join(ATTACHMENT_DIR).exists(),
             "拒否したらフォルダも作らない"
         );
+    }
+
+    /// 「保存…」の保存元（2026-12-07）。在れば場所と形式、無ければ None。
+    #[tokio::test]
+    async fn locate_returns_the_stored_file_and_its_format() {
+        let dir = TempDir::new("locate");
+        let store = AttachmentStore::new(&dir.0);
+        let att = store.save("screenshot.png", &plain_webp(8, 8)).await.unwrap();
+        let (path, format) = store.locate(&att.id).await.unwrap().expect("保存したので在る");
+        assert_eq!(format, AttachmentFormat::Webp);
+        assert_eq!(path, dir.0.join(ATTACHMENT_DIR).join(format!("{}.webp", att.id)));
+        assert_eq!(store.locate("0000-none").await.unwrap(), None, "無い id は None");
+        assert!(
+            store.locate("../world").await.is_err(),
+            "区切りの混ざった id は I/O に届く前に断る"
+        );
+    }
+
+    /// 保存ダイアログに出す既定の名前は「元の名前の幹 + 実際の形式の拡張子」。
+    #[test]
+    fn save_file_name_uses_the_stored_format() {
+        // 貼った画像は WebP へ変換して保存している — 拡張子は中身に合わせる。
+        assert_eq!(save_file_name("screenshot.png", AttachmentFormat::Webp), "screenshot.webp");
+        assert_eq!(save_file_name("スクショ.PNG", AttachmentFormat::Webp), "スクショ.webp");
+        // 生成画像の写しは作業フォルダのファイル名のまま。
+        assert_eq!(
+            save_file_name("20261203-021144-agent_3-2.jpg", AttachmentFormat::Jpeg),
+            "20261203-021144-agent_3-2.jpg"
+        );
+        assert_eq!(save_file_name("report.v2.pdf", AttachmentFormat::Pdf), "report.v2.pdf");
+    }
+
+    /// 名前はダイアログの初期値にすぎないが、パスの部品と OS が拒む文字は落とす。
+    #[test]
+    fn save_file_name_keeps_only_a_plain_file_name() {
+        assert_eq!(save_file_name("a/b\\c.pdf", AttachmentFormat::Pdf), "c.pdf");
+        assert_eq!(save_file_name("re:port?.pdf", AttachmentFormat::Pdf), "re_port_.pdf");
+        assert_eq!(save_file_name("", AttachmentFormat::Webp), "attachment.webp");
+        assert_eq!(save_file_name(".png", AttachmentFormat::Webp), ".png.webp");
+        assert_eq!(save_file_name("..", AttachmentFormat::Jpeg), "attachment.jpg");
     }
 
     /// 無い id は None（GC 済みの表示に使う通常の答え）。

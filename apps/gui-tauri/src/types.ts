@@ -898,6 +898,15 @@ export interface Attachment {
 }
 
 /**
+ * 会話ペインの「保存…」の結果（2026-12-07。`commands.rs` の `AttachmentSaveOutcome`）。
+ * 保存先は人がネイティブの保存ダイアログで選んだ場所で、画面から渡したものではない。
+ */
+export type AttachmentSaveOutcome =
+  | { outcome: "saved"; path: string }
+  | { outcome: "cancelled" }
+  | { outcome: "missing" };
+
+/**
  * 入力欄のパス補完に渡す、作業フォルダのファイル一覧（Spec 24）。
  *
  * **種別は持たない。** 将来サーヴァントの `@` 言及を足すとき、その候補は

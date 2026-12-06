@@ -813,6 +813,9 @@
     "reattach": "放回输入框",
     "reattachHint": "将此附件放回输入框，重新发送给当前选中的仆从（不会复制文件）",
     "reattachBlocked": "所选仆从未运行，无法将附件放回输入框",
+    "saveAttachment": "保存…",
+    "saveAttachmentHint": "将此附件的副本保存到你选择的位置（会打开保存对话框）",
+    "attachmentSaved": "附件已保存",
     "externalBadge": "外部",
     "clearedNote": "此前的 {count} 条消息已隐藏（对话仍然保留）",
     "clearedRestore": "显示全部",
@@ -1455,6 +1458,7 @@
     "op": {
       "refresh": "重新加载",
       "loadSession": "加载对话",
+      "saveAttachment": "保存附件",
       "start": "启动",
       "stop": "停止",
       "interruptTurn": "中断回合",

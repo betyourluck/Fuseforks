@@ -813,6 +813,9 @@
     "reattach": "To input",
     "reattachHint": "Put this attachment back in the input to send it to the selected servant (the file is not copied)",
     "reattachBlocked": "The selected servant is not running, so the attachment cannot be put back in the input",
+    "saveAttachment": "Save…",
+    "saveAttachmentHint": "Save a copy of this attachment to a place you choose (a save dialog opens)",
+    "attachmentSaved": "Attachment saved",
     "externalBadge": "external",
     "clearedNote": "Earlier messages hidden: {count} (the conversation is still there)",
     "clearedRestore": "Show all",
@@ -1455,6 +1458,7 @@
     "op": {
       "refresh": "Reload",
       "loadSession": "Loading the conversation",
+      "saveAttachment": "Saving the attachment",
       "start": "Start",
       "stop": "Stop",
       "interruptTurn": "Interrupting the turn",

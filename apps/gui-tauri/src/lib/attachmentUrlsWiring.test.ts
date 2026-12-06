@@ -65,6 +65,8 @@ describe("画像以外は本体を読まない（N12）", () => {
       const guarded =
         condition.startsWith("isImageAttachment(att) && ") ||
         condition.includes("(!isImageAttachment(att) || attachmentUrl(att))") ||
+        // 「保存…」（2026-12-07）。条件がこの式だけなので括弧が無い — 短絡は同じ。
+        condition === "!isImageAttachment(att) || attachmentUrl(att)" ||
         condition === "attachmentUrl(att) === null";
       expect(guarded, condition).toBe(true);
     }

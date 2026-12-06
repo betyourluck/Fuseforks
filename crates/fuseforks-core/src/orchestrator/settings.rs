@@ -815,6 +815,20 @@ impl Orchestrator {
         self.shared.attachments.read(id).await
     }
 
+    /// 添付の実体の場所と形式（2026-12-07 — 会話ペインの「保存…」の保存元）。
+    ///
+    /// `None` は読み口と同じく「保持期間を過ぎて削除された」。保存先は返さない・受け取らない —
+    /// 保存ダイアログはホストが開き、選ばれたパスは画面を通らない。
+    ///
+    /// # Errors
+    /// id が UUID の字種でない場合 [`CoreError::UnsafeIdentifier`]。
+    pub async fn attachment_location(
+        &self,
+        id: &str,
+    ) -> CoreResult<Option<(std::path::PathBuf, crate::attachment::AttachmentFormat)>> {
+        self.shared.attachments.locate(id).await
+    }
+
     /// エージェントのアイコンを設定する。中身の検証（WebP・サイズ上限）は store が担う。
     pub async fn set_agent_icon(&self, id: &AgentId, bytes: &[u8]) -> CoreResult<()> {
         self.shared.world.read().await.agent(id)?;

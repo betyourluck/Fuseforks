@@ -256,6 +256,7 @@ pub fn run() {
             commands::set_agent_running,
             commands::send_user_message,
             commands::read_attachment,
+            commands::save_attachment_as,
             commands::list_work_dir_files,
             commands::reset_conversation,
             // 会話（セッション。Spec 12）

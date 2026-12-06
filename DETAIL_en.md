@@ -618,6 +618,21 @@ backdrop, ✕ or Esc to close).
   answer with this button. **How many times an attachment reaches a model is always decided by a
   person.**
 
+**"Save…" copies an attachment to a place you choose** (2026-12-07). The button sits next to "To input"
+and on the window-sized image view. It opens the OS save dialog (starting in your Downloads folder) and
+copies the stored copy there — no need to dig through the workspace's `attachments/` folder.
+
+- **The destination path never passes through the screen.** The dialog is opened on the app's Rust side;
+  the IPC `save_attachment_as` takes only the attachment's ID and display name. A command that let the
+  screen say "write this attachment to this path" would be a command that writes anywhere
+- **The suggested name is the original name's stem plus the extension of the stored format**
+  (`screenshot.png` → `screenshot.webp`, since pasted images are stored as WebP). A generated image's copy
+  keeps its work-folder file name
+- **What gets saved is the copy shown on screen.** For generated images from a provider that returns large
+  PNGs, the copy is shrunk (a 1568px JPEG); the original stays in the work folder's `generated_images/`
+- If the file was removed by the retention rule, it says "deleted" and no dialog opens (images get no button
+  at all). Cancelling shows nothing
+
 ### People who never use it never pay for it
 
 **No tool is added.** An attachment is a kind of input, not a capability, so neither the

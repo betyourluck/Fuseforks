@@ -813,6 +813,9 @@
     "reattach": "入力欄へ",
     "reattachHint": "この添付を入力欄に戻し、いま選んでいるサーヴァントへ渡し直します（ファイルは複製しません）",
     "reattachBlocked": "宛先のサーヴァントが稼働していないため、入力欄へ戻せません",
+    "saveAttachment": "保存…",
+    "saveAttachmentHint": "この添付の写しを、選んだ場所へ保存します（保存先を選ぶダイアログが開きます）",
+    "attachmentSaved": "添付を保存しました",
     "externalBadge": "外部",
     "clearedNote": "これより前の {count} 件は表示していません（会話は残っています）",
     "clearedRestore": "すべて表示",
@@ -1455,6 +1458,7 @@
     "op": {
       "refresh": "再読み込み",
       "loadSession": "会話の読み込み",
+      "saveAttachment": "添付の保存",
       "start": "起動",
       "stop": "停止",
       "interruptTurn": "ターンの打ち切り",

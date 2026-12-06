@@ -1062,6 +1062,25 @@ export function useOrchestrator() {
     notify(level: Toast["level"], title: string, detail?: string): void {
       pushToast(level, title, detail);
     },
+
+    /**
+     * 会話ペインの添付の写しを、人が選んだ場所へ保存する（2026-12-07 — 「保存…」）。
+     *
+     * 保存ダイアログはコア側で開くので、ここは結果を通知へ写すだけ。保存したら保存先を出し、
+     * 保持期間で消えていたらそう言う。**取り消しは黙る**（閉じた本人が知っている）。
+     */
+    async saveAttachment(id: string, fileName: string): Promise<void> {
+      const result = await guard("orchestrator.op.saveAttachment", () =>
+        ipc.saveAttachmentAs(id, fileName),
+      );
+      if (!succeeded(result)) return;
+      if (result.outcome === "saved") {
+        pushToast("info", i18n.global.t("chat.attachmentSaved"), result.path);
+      } else if (result.outcome === "missing") {
+        pushToast("error", i18n.global.t("chat.attachmentDeleted"));
+      }
+    },
+
     async refreshAll(): Promise<void> {
       await guard("orchestrator.op.refresh", refreshAll);
     },

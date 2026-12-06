@@ -1244,6 +1244,78 @@ pub async fn read_attachment(
     state.host.orchestrator.read_attachment(&id).await
 }
 
+/// 会話ペインの「保存…」の結果（2026-12-07）。取り消しも削除済みもエラーではなく通常の答え。
+#[derive(Debug, serde::Serialize)]
+#[serde(tag = "outcome", rename_all = "camelCase")]
+pub enum AttachmentSaveOutcome {
+    /// 保存した。`path` は人がダイアログで選んだ場所（通知に出す）。
+    Saved { path: String },
+    /// ダイアログを閉じた。
+    Cancelled,
+    /// 保持期間を過ぎて削除されていた（ダイアログは開かない）。
+    Missing,
+}
+
+/// 添付の写しを、人が保存ダイアログで選んだ場所へコピーする（2026-12-07）。
+///
+/// **保存先のパスは画面から受け取らない。** ダイアログはここ（Rust 側）で開き、選ばれたパスは
+/// 画面を通らずにコピーへ渡る — 画面から「この添付をこのパスへ書け」と頼める口を作ると、
+/// 任意の場所へ書ける IPC になる。`file_name` は既定の名前の材料（表示名）にだけ使い、拡張子は
+/// 保存されている形式から付け直す（`save_file_name`）。初期のフォルダはダウンロード。
+///
+/// 画面側の権限は増えない（ダイアログを Rust の API から開くので `dialog:allow-save` は要らない）。
+///
+/// # Errors
+/// id が UUID の字種でない場合 [`CoreError::UnsafeIdentifier`]。コピーに失敗した場合
+/// [`CoreError::ConfigIo`]（パスは保存先）。
+#[tauri::command]
+pub async fn save_attachment_as(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    file_name: String,
+) -> CoreResult<AttachmentSaveOutcome> {
+    use tauri::Manager;
+    use tauri_plugin_dialog::DialogExt;
+
+    let Some((source, format)) = state.host.orchestrator.attachment_location(&id).await? else {
+        return Ok(AttachmentSaveOutcome::Missing);
+    };
+    let suggested = fuseforks_core::attachment::save_file_name(&file_name, format);
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let mut dialog = app
+        .dialog()
+        .file()
+        .set_file_name(suggested)
+        .add_filter(format.ext().to_uppercase(), &[format.ext()]);
+    if let Ok(downloads) = app.path().download_dir() {
+        dialog = dialog.set_directory(downloads);
+    }
+    dialog.save_file(move |picked| {
+        let _ = tx.send(picked);
+    });
+    let Some(picked) = rx.await.ok().flatten() else {
+        return Ok(AttachmentSaveOutcome::Cancelled);
+    };
+    let dest = picked.into_path().map_err(|err| CoreError::ConfigIo {
+        path: String::new(),
+        source: std::io::Error::other(err.to_string()),
+    })?;
+    match tokio::fs::copy(&source, &dest).await {
+        Ok(_) => Ok(AttachmentSaveOutcome::Saved {
+            path: dest.display().to_string(),
+        }),
+        // ダイアログを開いている間に保存元が消えた（GC は起動時だけなので、まず起きない）。
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound && !source.exists() => {
+            Ok(AttachmentSaveOutcome::Missing)
+        }
+        Err(source) => Err(CoreError::ConfigIo {
+            path: dest.display().to_string(),
+            source,
+        }),
+    }
+}
+
 /// IPC で届く添付画像 1 枚（Spec 23）。
 ///
 /// UI 層が WebP へ変換・縮小した後のデータで、コア側の
