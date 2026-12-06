@@ -986,8 +986,8 @@ repos/betyourluck/winget-pkgs/git/refs/heads/master -f sha=<本家の先頭> -F 
 0.7.3 = PR #491181（2026-11-27 13:47 UTC 提出 = publish の 52 秒後。wingetcreate で通った。2026-11-27 14:39 UTC マージ = publish の 53 分後。2026-11-28 に `winget search` が 0.7.3 を返すことを確認）/
 0.7.4 = PR #491996（2026-11-28 20:47 UTC 提出 = publish の 58 秒後。wingetcreate で通った。2026-11-29 00:47 UTC マージ = publish の 4 時間 1 分後。マージから時間を置かずに引いた `winget search` はまだ 0.7.3 を返した = 配信待ち）/
 0.7.5 = PR #495792（2026-12-03 03:26 UTC 提出 = publish の 45 秒後。wingetcreate で通った。2026-12-03 04:17 UTC マージ = publish の 52 分後。2026-12-04 に `winget search` が 0.7.5 を返すことを確認）/
-0.7.6 = PR #496975（2026-12-04 12:27 UTC 提出 = publish の 47 秒後。wingetcreate で通った。マージは未確認）。** 所要を測れた update PR
-（0.1.12 / 0.2.0〜0.2.5 / 0.3.2〜0.3.7 / 0.4.0 / 0.5.0 / 0.6.0〜0.6.9 / 0.7.0〜0.7.5）は、**0.3.4 を除く全部が 46 分〜4 時間 1 分・
+0.7.6 = PR #496975（2026-12-04 12:27 UTC 提出 = publish の 47 秒後。wingetcreate で通った。2026-12-04 13:29 UTC マージ = publish の 1 時間 3 分後。2026-12-06 に `winget search` が 0.7.6 を返すことを確認）。** 所要を測れた update PR
+（0.1.12 / 0.2.0〜0.2.5 / 0.3.2〜0.3.7 / 0.4.0 / 0.5.0 / 0.6.0〜0.6.9 / 0.7.0〜0.7.6）は、**0.3.4 を除く全部が 46 分〜4 時間 1 分・
 中央値 1 時間前後、0.3.4 だけ 29 時間**。自動検証は毎回 1 時間以内に終わり、幅を作っているのは人の承認の待ち。
 **古い版は壊れずに止まる**（エラーが出ないので気づく契機が無い）ので、
 下の「版を出すたびに 2 経路の更新が要る」が唯一の追従経路。
@@ -5367,7 +5367,7 @@ P4 は D12 どおり単独コミット = revert 単位が撤去に一致）。
   以前の版で開いても問題ない（v0.7.5 で分岐まで確かめた）/ Windows の開発ビルドで試した範囲）。**タグは利用者、ノート・publish・winget・tap は Neo**
   （利用者の指示「リリースノートの草案を考えて、CI が通ったらいつも通りで」）— winget 0.7.6 = PR #496975（`gh repo sync` → `wingetcreate update … --out`
   で生成して確かめてから `wingetcreate submit --token`。`InstallerLocale` 無し・ProductCode は `{1CA43A03-…}`・`InstallerSha256` は Release の digest と一致。
-  12:27:55 UTC 提出 = publish の 47 秒後。マージは未確認）/ tap `c12b838`（sha256 は Release API の `digest`）/ LP は `releases/latest` なので触らない
+  12:27:55 UTC 提出 = publish の 47 秒後。2026-12-04 13:29:43 UTC マージ = publish の 1 時間 3 分後）/ tap `c12b838`（sha256 は Release API の `digest`）/ LP は `releases/latest` なので触らない
 - **`v0.7.5` = `ef61fa6`（2026-12-03 JST タグ。7 コミット・うちコードは 3 本 — [Spec 79](specs/79_session-dialog-two-pane.md)（会話一覧を 2 ペインに）の
   P1〜P3）**。3 OS 緑（1 度目で通った）・アセット 7 件・publish 2026-12-03 03:25:31 UTC。パスとプロセスに触れていないので Docker の Linux では
   回していない。ノートは英・中・日の 3 部で、主題は会話一覧の 2 ペイン、「利用者が負う条件」3 つ（一覧の数字が「N 件」= レコード数から
