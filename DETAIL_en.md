@@ -618,8 +618,9 @@ backdrop, ✕ or Esc to close).
   answer with this button. **How many times an attachment reaches a model is always decided by a
   person.**
 
-**"Save…" copies an attachment to a place you choose** (2026-12-07). The button sits next to "To input"
-and on the window-sized image view. It opens the OS save dialog (starting in your Downloads folder) and
+**The save button copies an attachment to a place you choose** (2026-12-07). It is a downward-arrow icon on
+the same row as "To input", and the same icon on the window-sized image view (no text; its name lives in the
+tooltip and the accessible label). It opens the OS save dialog (starting in your Downloads folder) and
 copies the stored copy there — no need to dig through the workspace's `attachments/` folder.
 
 - **The destination path never passes through the screen.** The dialog is opened on the app's Rust side;

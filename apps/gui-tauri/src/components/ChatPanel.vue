@@ -1639,11 +1639,18 @@ async function newChat(): Promise<void> {
                  渡し直す。出すのは**利用者とサーヴァントの発話**の添付（サーヴァントの返事には
                  生成画像の写しが付く — Spec 76 S76-3。コアの `find_reattachable` と同じ集合）で、
                  画像はファイルが消えていれば出さない（画像以外は本体を読まないので消えたかが分からず、
-                 押したときに入力欄が確かめる）。送信はしない。 -->
+                 押したときに入力欄が確かめる）。送信はしない。
+                 「入力欄へ」と「保存」は 1 行に並べる（2026-12-07 実機 — 2 段に積むと画像の下が間延びする）。
+                 行の条件は「保存」と同じ（画像は消えていれば出さない）。 -->
+            <div
+              v-if="!isImageAttachment(att) || attachmentUrl(att)"
+              class="mb-1 flex items-center gap-1"
+              data-attachment-actions
+            >
             <button
               v-if="canReattachFrom(entry.row.message) && (!isImageAttachment(att) || attachmentUrl(att))"
               type="button"
-              class="mb-1 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-ink-dim transition hover:text-accent disabled:cursor-not-allowed disabled:opacity-40"
+              class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-ink-dim transition hover:text-accent disabled:cursor-not-allowed disabled:opacity-40"
               :disabled="!canSend"
               :title="canSend ? $t('chat.reattachHint') : $t('chat.reattachBlocked')"
               data-reattach
@@ -1664,14 +1671,15 @@ async function newChat(): Promise<void> {
               </svg>
               {{ $t("chat.reattach") }}
             </button>
-            <!-- 「保存…」（2026-12-07）。写しを人が選んだ場所へコピーする。保存ダイアログはコア側
-                 （Rust）で開き、保存先のパスは画面を通らない。画像は消えていれば出さない（「入力欄へ」と
-                 同じ条件）。画像以外は本体を読まないので、消えていたら押したときに通知で言う。 -->
+            <!-- 「保存」（2026-12-07）。写しを人が選んだ場所へコピーする。保存ダイアログはコア側
+                 （Rust）で開き、保存先のパスは画面を通らない。画像以外は本体を読まないので、消えていたら
+                 押したときに通知で言う。**アイコンだけ**（実機 — 下向きの矢印で分かる）。名前は
+                 `aria-label` とホバーの説明が持つ。 -->
             <button
-              v-if="!isImageAttachment(att) || attachmentUrl(att)"
               type="button"
-              class="mb-1 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] text-ink-dim transition hover:text-accent"
+              class="inline-flex items-center rounded p-1 text-ink-dim transition hover:text-accent"
               :title="$t('chat.saveAttachmentHint')"
+              :aria-label="$t('chat.saveAttachment')"
               data-attachment-save
               @click="orchestrator.saveAttachment(att.id, att.fileName)"
             >
@@ -1689,8 +1697,8 @@ async function newChat(): Promise<void> {
                 <path d="m7 10 5 5 5-5" />
                 <path d="M5 20h14" />
               </svg>
-              {{ $t("chat.saveAttachment") }}
             </button>
+            </div>
           </template>
 
           <!-- 会話の参照（Spec 58）。利用者が `@@` で添えた発話を、チップで示す。

@@ -77,10 +77,12 @@ onBeforeUnmount(() => {
         <p class="min-w-0 truncate" :title="name">
           {{ name }}<template v-if="width && height"> · {{ width }}×{{ height }}</template>
         </p>
+        <!-- アイコンだけ（会話ペインの「保存」と同じ。名前は aria-label とホバーの説明が持つ）。 -->
         <button
           type="button"
-          class="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface-1 px-2.5 py-1 text-ink-dim ring-1 ring-line hover:text-accent"
+          class="inline-flex shrink-0 items-center rounded-full bg-surface-1 p-1.5 text-ink-dim ring-1 ring-line hover:text-accent"
           :title="$t('chat.saveAttachmentHint')"
+          :aria-label="$t('chat.saveAttachment')"
           data-image-preview-save
           @click="emit('save')"
         >
@@ -98,7 +100,6 @@ onBeforeUnmount(() => {
             <path d="m7 10 5 5 5-5" />
             <path d="M5 20h14" />
           </svg>
-          {{ $t("chat.saveAttachment") }}
         </button>
       </div>
     </div>

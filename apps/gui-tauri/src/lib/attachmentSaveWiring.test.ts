@@ -56,4 +56,31 @@ describe("添付の「保存…」の配線", () => {
     expect(preview).toMatch(/data-image-preview-save[\s\S]*?@click="emit\('save'\)"/);
     expect(panel).toMatch(/@save="orchestrator\.saveAttachment\(preview\.id, preview\.name\)"/);
   });
+
+  /** `marker` を持つ <button …> から </button> まで。 */
+  function buttonOf(source: string, marker: string): string {
+    const at = source.indexOf(marker);
+    expect(at, `${marker} が無い`).toBeGreaterThanOrEqual(0);
+    const start = source.lastIndexOf("<button", at);
+    return source.slice(start, source.indexOf("</button>", at));
+  }
+
+  it("「入力欄へ」と「保存」は 1 つの行に並ぶ（2026-12-07 実機）", () => {
+    const row = panel.indexOf("data-attachment-actions");
+    expect(row, "並びの行が無い").toBeGreaterThanOrEqual(0);
+    const rowEnd = panel.indexOf("</div>", panel.indexOf("data-attachment-save", row));
+    const inside = panel.slice(row, rowEnd);
+    expect(inside).toContain("data-reattach");
+    expect(inside).toContain("data-attachment-save");
+  });
+
+  it("「保存」はアイコンだけで、名前は aria-label が持つ（会話ペインと拡大表示の両方）", () => {
+    for (const button of [
+      buttonOf(panel, "data-attachment-save"),
+      buttonOf(preview, "data-image-preview-save"),
+    ]) {
+      expect(button).toContain(`:aria-label="$t('chat.saveAttachment')"`);
+      expect(button).not.toContain("{{");
+    }
+  });
 });
