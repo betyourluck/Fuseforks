@@ -89,10 +89,27 @@ describe("この画面の設定", () => {
       confirmClose: true,
       showPresenceNotices: true,
       autoFitOnResize: false,
+      osNotifications: true,
       theme: "dark",
       statsClosingDay: "eom",
       chatZoom: 1,
     });
+  });
+
+  it("OS の通知は既定 ON で、OFF を読み戻し、壊れた値は既定へ落とす（2026-12-07）", async () => {
+    // 既定 ON — 鳴るのは窓が前面に無いときだけなので、見え方は黙って変わらない。
+    const fresh = await freshModule(fakeStorage());
+    expect(fresh.useUiSettings().settings.osNotifications).toBe(true);
+
+    const off = await freshModule(
+      fakeStorage({ [STORAGE_KEY]: JSON.stringify({ osNotifications: false }) }),
+    );
+    expect(off.useUiSettings().settings.osNotifications).toBe(false);
+
+    const broken = await freshModule(
+      fakeStorage({ [STORAGE_KEY]: JSON.stringify({ osNotifications: "no" }) }),
+    );
+    expect(broken.useUiSettings().settings.osNotifications).toBe(true);
   });
 
   it("統計の締め日は既定が月末で、1..=28 か eom 以外は既定へ落とす（Spec 42）", async () => {

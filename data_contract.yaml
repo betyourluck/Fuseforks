@@ -1395,6 +1395,12 @@ enums:
           ノードの移動や辺の増減では発火させない — ドラッグ中に視点が動くと
           Spec 21 の drop が使う elementFromPoint の座標と画面がずれる。
           仕切りのドラッグ中は毎フレーム発火するので 120ms 落ち着かせてから 1 回) /
+          osNotifications (boolean。**既定 true**。2026-12-07 追加。サーヴァントから利用者宛ての
+          答えが届いたとき (messageSent / sessionUpdated の to が user) と、利用者の手番になったとき
+          (approvalStopped の stopped が真 / planWaveProposed) に、**窓が前面に無ければ** OS の通知を出す。
+          規則は lib/osNotice.ts の 1 実装。載せるのは個体の名前と種類だけで、答えの本文も会話の表題も
+          載せない (通知センターに残る)。既定 true なのは、前面にいる間は鳴らないので見え方が黙って
+          変わらないから (autoFitOnResize を false にした理由が当たらない)) /
           theme ("dark" | "light"。2026-08-05 追加)。表示の都合であって
           村の状態ではない (usePaneLayout の「表示の都合は localStorage」と同じ棚) /
           statsClosingDay (1..=28 | "eom"。**既定 "eom"** = 暦の月。Spec 42・2026-08-19)。
@@ -4620,8 +4626,10 @@ entities:
     # Spec 75 (P0 凍結・2026-11-12。加算)。**開いていない会話**へ発話が書かれたときだけ 1 通
     # (開いている会話への書き込みは messageSent が運ぶ)。受け手は会話一覧の引き直しと、サーヴァントの
     # 発話だったときのトースト + 「開く」(session_binding_contract 凍結 2・10)。発話の本文は運ばない
-    # (開くと sessionSwitched → list_messages で読む)。送り手の表示名だけをトーストのために運ぶ
-    sessionUpdated: { sessionId, from }
+    # (開くと sessionSwitched → list_messages で読む)。送り手の表示名だけをトーストのために運ぶ。
+    # to は 2026-12-07 の加算 — OS の通知 (画面側) が利用者宛ての答えだけで鳴るため。開いていない会話の
+    # 中のサーヴァント同士のやり取りでは鳴らさない (ワイヤ形は ipc_contract の凍結テストが留める)
+    sessionUpdated: { sessionId, from, to }
   observability_rule: |
     ツール実行は会話ログに現れない (結果はプロンプトの中で消える)。
     toolInvoked を出すのは、黙って副作用だけ起きる状態を作らないため。

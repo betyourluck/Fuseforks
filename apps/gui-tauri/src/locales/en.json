@@ -221,6 +221,11 @@
         "intro": "Whether servants starting and stopping show up in the chat pane. This is a display setting only; it does not change what servants receive.",
         "checkbox": "Show join and leave notices in the chat pane",
         "failureNote": "Stops caused by a failure are always shown, whatever this is set to. The servant list only shows the current state, so the chat pane is the only place a past failure leaves a trace."
+      },
+      "osNotice": {
+        "heading": "OS notifications",
+        "intro": "Shows an OS notification when a servant's answer arrives, and when a servant stops waiting for command approval or plan review. It only fires while the app window is not in front (hidden in the tray, minimized, or behind another app). The notification carries only the servant's name and what happened, never the answer itself.",
+        "checkbox": "Show OS notifications"
       }
     },
     "groupIntegration": "Integration",
@@ -1839,5 +1844,10 @@
       "resume": "Resume",
       "redeliver": "Redeliver"
     }
+  },
+  "osNotice": {
+    "answered": "{name} replied",
+    "approval": "{name} is waiting for command approval",
+    "planReview": "{name} is waiting for plan review"
   }
 }

@@ -37,6 +37,9 @@ tauri = { version = "2", features = ["tray-icon"] }
 # 絶対パスを手で打たせると、区切り文字と綴りの取り違えがそのまま
 # 「作業フォルダが存在しません」になり、直す手掛かりが画面に無い。
 tauri-plugin-dialog = "2"
+# OS の通知（2026-12-07）。答えが届いた・利用者の手番になったときに、窓が前面に無ければ鳴らす。
+# 判断と文は画面側（lib/osNotice.ts）。本文は載せない。
+tauri-plugin-notification = "2"
 tauri-plugin-opener = "2"
 tokio.workspace = true
 

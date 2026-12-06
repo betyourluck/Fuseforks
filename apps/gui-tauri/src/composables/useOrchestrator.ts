@@ -18,6 +18,9 @@ import { formatError } from "../lib/errorText";
 import { loadSwitchMemory, rememberSwitch } from "../lib/switchMemory";
 import { answerNotice, isOpenSession, sessionOfLabel } from "../lib/sessionScope";
 import { mergeFetchedMessages } from "../lib/messageMerge";
+import { isBackground, osNoticeFor, osNoticeKey } from "../lib/osNotice";
+import { sendOsNotice } from "../lib/osNotify";
+import { useUiSettings } from "./useUiSettings";
 import { i18n, setLocale } from "../i18n";
 import type { ToolRun } from "../lib/chatRows";
 import type {
@@ -620,7 +623,30 @@ function upsertPlanWave(incoming: PlanWaveRecord): void {
   };
 }
 
+const { settings: uiSettings } = useUiSettings();
+
+/**
+ * OS の通知（2026-12-07）。答えが届いた・利用者の手番になったときに、**窓が前面に無ければ**鳴らす。
+ * 判断は `lib/osNotice.ts`、出す口は `lib/osNotify.ts`。載せるのは個体の名前と種類だけ。
+ * 全部のイベントを先頭で通す — 種類ごとの `case` に散らすと、受け口を足したときに鳴らし忘れる。
+ *
+ * **ここで何が起きても、後ろのイベント処理を止めない。** 先頭で通すので、例外を素通しにすると
+ * 会話の発話も状態の投影も届かなくなる（通知のために画面が壊れる）。
+ */
+function notifyOs(event: CoreEvent): void {
+  try {
+    const notice = osNoticeFor(event);
+    if (!notice || !uiSettings.osNotifications) return;
+    if (!isBackground(typeof document === "undefined" ? undefined : document)) return;
+    const name = state.agents.find((a) => a.id === notice.agentId)?.name ?? notice.agentId;
+    void sendOsNotice(i18n.global.t(osNoticeKey(notice.kind), { name }));
+  } catch (error) {
+    console.warn("[useOrchestrator] OS の通知の判断に失敗しました:", error);
+  }
+}
+
 function applyEvent(event: CoreEvent): void {
+  notifyOs(event);
   switch (event.type) {
     case "agentStatusChanged":
       patchAgent(event.agentId, { status: event.status });

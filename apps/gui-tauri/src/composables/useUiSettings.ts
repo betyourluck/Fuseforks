@@ -79,6 +79,14 @@ export interface UiSettings {
    */
   autoFitOnResize: boolean;
   /**
+   * OS の通知を出すか（2026-12-07 利用者要望 —「依頼が完了したら他のアプリのように通知を」）。
+   *
+   * 鳴るのは答えが届いたときと、コマンドの承認待ち・計画の確認待ちで止まったときで、**窓が前面に
+   * 無いときだけ**（規則は `lib/osNotice.ts`）。**既定 ON** — 前面にいる間は鳴らないので、既定で
+   * 鳴っても見え方は黙って変わらない（`autoFitOnResize` を OFF にした理由が当たらない）。
+   */
+  osNotifications: boolean;
+  /**
    * 配色（2026-08-05 利用者要望）。
    *
    * **既定は OS の設定から毎回決める。選ぶまで保存しない。** 起点は
@@ -132,6 +140,7 @@ const DEFAULTS: UiSettings = {
   confirmClose: true,
   showPresenceNotices: true,
   autoFitOnResize: false,
+  osNotifications: true,
   // 参照時に評価するため、実体は load() で入れる（モジュール読み込み順に依存しない）。
   theme: "dark",
   statsClosingDay: DEFAULT_CLOSING_DAY,
@@ -164,6 +173,10 @@ function load(): UiSettings {
         typeof parsed.autoFitOnResize === "boolean"
           ? parsed.autoFitOnResize
           : DEFAULTS.autoFitOnResize,
+      osNotifications:
+        typeof parsed.osNotifications === "boolean"
+          ? parsed.osNotifications
+          : DEFAULTS.osNotifications,
       // **保存済みが 2 値のどちらかでなければ OS へ戻す。** 既定値の定数へ
       // 落とすと、手編集で壊れた村が「利用者はダークを選んだ」状態になる。
       theme: parsed.theme === "dark" || parsed.theme === "light" ? parsed.theme : osTheme(),

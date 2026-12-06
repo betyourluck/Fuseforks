@@ -243,7 +243,7 @@ async fn an_answer_stays_in_the_conversation_that_asked() {
     assert!(
         events.iter().any(|e| matches!(
             e,
-            CoreEvent::SessionUpdated { session_id, from: Endpoint::Agent { .. } } if *session_id == first
+            CoreEvent::SessionUpdated { session_id, from: Endpoint::Agent { .. }, .. } if *session_id == first
         )),
         "SessionUpdated が元の会話の ID で出る: {events:?}"
     );

@@ -116,7 +116,7 @@ describe("会話の単位で絞る投影（Spec 75 P2）", () => {
     const orchestrator = await fresh();
     h.listSessions.mockClear();
 
-    fire({ type: "sessionUpdated", sessionId: "session_9", from: { kind: "agent", id: "agent_zari" } });
+    fire({ type: "sessionUpdated", sessionId: "session_9", from: { kind: "agent", id: "agent_zari" }, to: { kind: "user" } });
     await settle();
     expect(h.listSessions, "会話一覧（並びと更新時刻）を引き直す").toHaveBeenCalled();
     const notices = orchestrator.state.toasts.filter((t) => t.openSessionId === "session_9");
@@ -124,7 +124,7 @@ describe("会話の単位で絞る投影（Spec 75 P2）", () => {
     expect(notices[0].title).toContain("予定の会話");
     expect(notices[0].title).toContain("agent_zari");
 
-    fire({ type: "sessionUpdated", sessionId: "session_9", from: { kind: "agent", id: "agent_jemmy" } });
+    fire({ type: "sessionUpdated", sessionId: "session_9", from: { kind: "agent", id: "agent_jemmy" }, to: { kind: "user" } });
     await settle();
     const merged = orchestrator.state.toasts.filter((t) => t.openSessionId === "session_9");
     expect(merged, "同じ会話への知らせは 1 枚にまとめる").toHaveLength(1);
@@ -136,8 +136,8 @@ describe("会話の単位で絞る投影（Spec 75 P2）", () => {
     const orchestrator = await fresh();
     h.listSessions.mockClear();
 
-    fire({ type: "sessionUpdated", sessionId: "session_9", from: { kind: "user" } });
-    fire({ type: "sessionUpdated", sessionId: "session_9", from: { kind: "system" } });
+    fire({ type: "sessionUpdated", sessionId: "session_9", from: { kind: "user" }, to: { kind: "agent", id: "agent_zari" } });
+    fire({ type: "sessionUpdated", sessionId: "session_9", from: { kind: "system" }, to: { kind: "user" } });
     await settle();
     expect(h.listSessions).toHaveBeenCalledTimes(2);
     expect(orchestrator.state.toasts.filter((t) => t.openSessionId)).toHaveLength(0);
@@ -146,14 +146,14 @@ describe("会話の単位で絞る投影（Spec 75 P2）", () => {
   it("届いた時点でその会話が開いていれば知らせない", async () => {
     const orchestrator = await fresh();
 
-    fire({ type: "sessionUpdated", sessionId: "session_1", from: { kind: "agent", id: "agent_zari" } });
+    fire({ type: "sessionUpdated", sessionId: "session_1", from: { kind: "agent", id: "agent_zari" }, to: { kind: "user" } });
     await settle();
     expect(orchestrator.state.toasts.filter((t) => t.openSessionId)).toHaveLength(0);
   });
 
   it("その会話が開かれたら知らせを閉じ、承認画面の投影を取り直す", async () => {
     const orchestrator = await fresh();
-    fire({ type: "sessionUpdated", sessionId: "session_9", from: { kind: "agent", id: "agent_zari" } });
+    fire({ type: "sessionUpdated", sessionId: "session_9", from: { kind: "agent", id: "agent_zari" }, to: { kind: "user" } });
     await settle();
     expect(orchestrator.state.toasts.filter((t) => t.openSessionId === "session_9")).toHaveLength(1);
     h.listCommandRequests.mockClear();
@@ -167,7 +167,7 @@ describe("会話の単位で絞る投影（Spec 75 P2）", () => {
 
   it("知らせの「開く」はその会話を開いて知らせを閉じる", async () => {
     const orchestrator = await fresh();
-    fire({ type: "sessionUpdated", sessionId: "session_9", from: { kind: "agent", id: "agent_zari" } });
+    fire({ type: "sessionUpdated", sessionId: "session_9", from: { kind: "agent", id: "agent_zari" }, to: { kind: "user" } });
     await settle();
     const [notice] = orchestrator.state.toasts.filter((t) => t.openSessionId === "session_9");
     h.resumeSession.mockClear();

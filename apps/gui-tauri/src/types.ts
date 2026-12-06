@@ -1715,7 +1715,8 @@ export type CoreEvent =
    * `sessionSwitched` → `listMessages` で読む。受け手は会話一覧の引き直しと、送り手が
    * サーヴァントのときの知らせ（トーストと「開く」）。
    */
-  | { type: "sessionUpdated"; sessionId: string; from: Endpoint }
+  /** `to`（2026-12-07 加算）は OS の通知が利用者宛ての答えだけで鳴るため。 */
+  | { type: "sessionUpdated"; sessionId: string; from: Endpoint; to: Endpoint }
   /**
    * 開いている会話が変わった（Spec 12）。**加算的変更** —
    * `conversationCleared` の意味は「会話ペインを空にせよ」のまま変えない。

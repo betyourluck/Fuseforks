@@ -1923,6 +1923,21 @@ function selectPage(next: Page): void {
                 {{ $t("settings.messages.presence.failureNote") }}
               </p>
             </section>
+
+            <!--
+              OS の通知（2026-12-07）。鳴る場面と載せるものを intro で言い切る — 既定 ON なので、
+              ここを読まずに鳴った人が理由を探しに来る場所になる。規則は lib/osNotice.ts。
+            -->
+            <section class="space-y-1.5">
+              <h4 class="font-semibold text-ink">
+                {{ $t("settings.messages.osNotice.heading") }}
+              </h4>
+              <p class="text-ink-dim">{{ $t("settings.messages.osNotice.intro") }}</p>
+              <label class="flex items-center gap-2">
+                <input v-model="settings.osNotifications" type="checkbox" />
+                <span>{{ $t("settings.messages.osNotice.checkbox") }}</span>
+              </label>
+            </section>
             <p class="mt-2 text-ink-dim">{{ $t("settings.messages.instantNote") }}</p>
           </template>
         </div>

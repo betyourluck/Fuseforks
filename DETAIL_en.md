@@ -1177,6 +1177,19 @@ you sent to (`filterAfterSend` in `lib/chatFilter.ts`). Switching the filter to 
 it would hide the typing bubble and tool rows of whoever that servant hands work to (a delegation, or a
 judge's routing). A refused send leaves the filter as it was.
 
+**OS notifications** (2026-12-07). When a servant's answer reaches you, and when a servant stops waiting for
+command approval or plan review, Fuseforks shows an OS notification — **only while the app window is not in
+front** (hidden in the tray, minimized, or behind another app). It stays quiet while you are looking at it. Only
+answers addressed to you count; servant-to-servant messages in the middle of a delegation do not — if a request goes
+from one servant to another and back, only the final answer back to you notifies. Answers that arrive in another
+conversation notify too. **A notification carries only a name and what happened** ("Luna replied"), never the answer or the
+conversation's title, because the OS keeps notifications in its notification centre and shows them on the lock screen
+and in screen shares. Turn it off under System settings > Message visibility (on by default). macOS asks for
+permission the first time. **On a Windows development build (run from `target\debug`) the sender shows as
+"Windows PowerShell"** — the plugin does not claim the app's identity when the app is not installed. A request
+answered within a few seconds usually arrives before you switch away, so it does not notify. The rules live in
+`lib/osNotice.ts` and the sending in `lib/osNotify.ts` (`tauri-plugin-notification`).
+
 **Opening file locations in messages** (2026-11-08). Paths written in backticks (`src/foo.ts`,
 `src/foo.ts:42`, `D:\x\y.md`) and Markdown links whose target looks like a path (`[here](specs/01.md)`)
 get a dotted underline; clicking one opens a menu with "Show in file manager" and "Open in editor". The same

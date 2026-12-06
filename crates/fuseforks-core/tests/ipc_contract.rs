@@ -846,6 +846,8 @@ fn tool_invoked_event_wire_is_frozen() {
 ///
 /// **落ちたら `types.ts` の `CoreEvent` の `sessionUpdated` を直すこと。** 本文は運ばない —
 /// 開くと `sessionSwitched` → `list_messages` で読む。`from` はトーストの名前のため。
+/// `to`（2026-12-07 加算）は OS の通知が「利用者宛ての答え」だけで鳴るため — 開いていない会話の
+/// 中のサーヴァント同士のやり取りでは鳴らさない。
 #[test]
 fn session_updated_event_wire_is_frozen() {
     let event = fuseforks_core::event::CoreEvent::SessionUpdated {
@@ -853,6 +855,7 @@ fn session_updated_event_wire_is_frozen() {
         from: fuseforks_core::model::Endpoint::Agent {
             id: AgentId::from("agent_1"),
         },
+        to: fuseforks_core::model::Endpoint::User,
     };
     assert_eq!(
         serde_json::to_value(&event).unwrap(),
@@ -860,6 +863,7 @@ fn session_updated_event_wire_is_frozen() {
             "type": "sessionUpdated",
             "sessionId": "s2",
             "from": { "kind": "agent", "id": "agent_1" },
+            "to": { "kind": "user" },
         }),
     );
 }

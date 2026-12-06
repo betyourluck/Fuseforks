@@ -290,6 +290,9 @@ pub enum CoreEvent {
         session_id: String,
         /// 発話の送り手。
         from: crate::model::Endpoint,
+        /// 発話の宛先（2026-12-07 加算）。OS の通知（画面側）が「利用者宛ての答え」だけで鳴るため —
+        /// 開いていない会話の中のサーヴァント同士のやり取りでは鳴らさない。
+        to: crate::model::Endpoint,
     },
 
     /// 転送上限に達して発話の連鎖を打ち切った。

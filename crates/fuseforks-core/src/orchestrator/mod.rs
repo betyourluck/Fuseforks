@@ -884,6 +884,7 @@ impl Shared {
         self.emit(CoreEvent::SessionUpdated {
             session_id: session.label().to_owned(),
             from: message.from,
+            to: message.to,
         });
     }
 

@@ -3213,6 +3213,38 @@ Spec 不要と判断 — IPC 1 本と画面の変更）。「入力欄へ」の�
   12-06 の絞り込みを「すべて」に戻す修正は、実機では未確認のまま
 - **`v0.7.7` = `fec980b` で 4 経路に配った**（絞り込みの修正と保存のボタンが初めて配布物に入った。タグ履歴が正）
 
+**OS の通知を足した**（同日・利用者要望 —「依頼が完了したら Claude Desktop や Gemini のように通知を。AionUi もやっている」。
+Spec 不要と判断 — 依存 1 本・設定 1 つ・イベントの受け口 1 か所。v0.7.7 には入っていない）。
+
+- **鳴る場面は 2 種類**（`lib/osNotice.ts` の `osNoticeFor`）: 答えが届いた = サーヴァント → 利用者の発話（`messageSent`、別の会話なら
+  `sessionUpdated`）/ 利用者の手番 = `approvalStopped` の立った側と `planWaveProposed`。**委譲の途中のサーヴァント同士では鳴らさない** —
+  そのためにコアの `SessionUpdated` へ `to` を加算した（それまで送り手しか運んでおらず、開いていない会話の中のやり取りと答えを見分けられ
+  なかった。`ipc_contract` の凍結テストを先に直して赤を確認）。**窓が前面に無いときだけ**（`isBackground` = `visibilityState` が visible でない
+  か `hasFocus()` が偽）。載せるのは「ルナが答えました」の 1 行だけで、本文も会話の表題も載せない（通知センターに残る）
+- **配線**: `applyEvent` の先頭で `notifyOs(event)` が全イベントを通す（種類ごとの case に散らすと鳴らし忘れる）。**try で包んだ** — 初版は
+  既存のテストが古い形の `sessionUpdated`（`to` なし）を流して例外になり、後ろのイベント処理ごと止まった。通知のために画面が壊れる形を塞いだ
+- **依存**: `tauri-plugin-notification` を Rust と JS の両方に。**Rust 側は 2.4.0** — 新しい 2.5 以降は Rust 1.90 を要求し、この村の MSRV は
+  1.89 なので Cargo が 2.4.0 を選んだ。Tauri の CLI は JS と Rust の minor の食い違いでビルドを止めるので、JS 側も `^2.4.0`（bun が最初に入れた
+  2.8.1 から下げた）。`Cargo.lock` は +7 項目（新しい名前 4 = `tauri-plugin-notification` / `notify-rust` / `tauri-winrt-notification` /
+  `mac-notification-sys`、既存の `rand` 系 3 つの 0.9 版）。画面の権限に `notification:default`
+- **設定**: `useUiSettings` の `osNotifications`（既定 ON）を システム設定 ＞ メッセージ表示/非表示 で切る。辞書 3 言語（`osNotice.*` と
+  `settings.messages.osNotice.*`）。`data_contract` の `settings_contract` の鍵と `events.sessionUpdated` を更新
+- **テスト**: 単体 `osNotice.test.ts` 9 本 / 走査 `osNoticeWiring.test.ts` 5 本（配線の前に 5 本とも赤を確認）/ 設定 1 本 + 保存形の凍結に 1 鍵。
+  **変異 4 回とも予測どおり**（宛先を見ない → 単体 1 本 / 前面かを見ない → 単体 1 本 / 受け口で呼ばない → 走査 1 本 / 既定 OFF → 3 本）。
+  vitest 1,319・vue-tsc 0・build 緑・clippy（ワークスペース全体・テスト対象込み）0・`ipc_contract` と `session_binding` 緑。
+  **コアのテスト全体は回していない**（D: の空きが 24 GB で、全体を回すと 15 GB ほど使う）
+- **実機で確認済み**（2026-12-07 利用者・Windows の開発ビルド）— ルナへ検索を伴う依頼を送って別のアプリへ切り替えると、「ルナが答えました」が
+  1 通だけ出た。その回はルナ → ジェミー → ルナと委譲しており（03:37:04 / 03:38:14 / 03:38:31 の `reply: to=user`）、**途中のジェミーからの答えでは
+  鳴らなかった**。**開発ビルドの差出人は「Windows PowerShell」** — プラグインは `target\debug` / `target\release` から動いているときは
+  AppUserModelID を名乗らず、`notify-rust` が PowerShell の名義を使う（`tauri-plugin-notification` 2.4.0 の `desktop.rs` を読んで確認。配布版は
+  `jp.outcasts.fuseforks` を名乗る — 配布版では未確認）。未確認のまま = 通知を押したときの動き / macOS の許可の尋ね方
+- **切り分けで踏んだ形**: 最初の 2 回の試行は「通知が出ない」と見えたが、答えが依頼から 1〜8 秒で届いており、切り替える前に窓が前面のまま答えを
+  受けていた（設計どおり鳴らない）。**不具合を疑う前に、ログの `reply: to=user` の時刻と「そのとき窓が後ろにあったか」を突き合わせる。** 確かめ方は
+  開発者ツールの `document.hasFocus()`（別のアプリをクリックすると偽になる = 判定は正しい）と `new window.Notification("…")`（プラグインから OS まで）。
+  **プラグインが差し込むスクリプトは、Windows では起動時に `Notification.permission` を `denied` にする**ので、`lib/osNotify.ts` は
+  `requestPermission()` を呼んで `granted` へ戻してから出す（desktop の `request_permission` は常に Granted を返す）。PowerShell 名義のテスト通知を
+  出すスクリプトは、Windows PowerShell 5.1 が BOM の無い UTF-8 を cp932 で読むので、文言を ASCII にしないと XML が壊れる
+
 ## 現在地（2026-12-06 更新）
 
 **会話ペインの絞り込みの外の相手へ送ったら、絞り込みを「すべて」に戻すようにした**（利用者の報告。Spec 不要と判断 — フロントだけで閉じる）。
