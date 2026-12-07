@@ -1284,7 +1284,7 @@ async function newChat(): Promise<void> {
     -->
     <div
       ref="scroller"
-      class="chat-zoom min-h-0 flex-1 space-y-1.5 overflow-x-hidden overflow-y-auto px-3 py-3"
+      class="chat-zoom chat-measure min-h-0 flex-1 space-y-1.5 overflow-x-hidden overflow-y-auto px-3 py-3"
       @scroll.passive="syncAtBottom"
     >
       <!--

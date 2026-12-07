@@ -815,7 +815,7 @@ defineExpose({ fill, addAttachmentRef });
 
 <template>
     <div
-      class="relative shrink-0 border-t border-line px-3 py-2.5"
+      class="chat-measure relative shrink-0 border-t border-line px-3 py-2.5"
       data-tour="chat"
       @dragenter="onDragEnter"
       @dragover="onDragOver"

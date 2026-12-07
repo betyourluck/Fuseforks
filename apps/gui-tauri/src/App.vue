@@ -5,6 +5,9 @@
  * 上: タイトルバー / 左: エージェント一覧 / 中央: サーヴァントの絆 / 右: 会話 /
  * 下: ステータスバー（時計）
  *
+ * 左と中央は見出しの左端の矢印で畳める（2026-12-07）。左は稼働中のアイコンだけの縦バーになり、
+ * 中央は列ごと消えて、会話ペインの左端に戻す付箋のタブが浮かぶ。規則は `lib/paneLayout.ts`。
+ *
  * エージェントの設定は常駐ペインではなくモーダル（カードの鉛筆から開く）。
  * 設定は「たまに開いて書き換えるもの」で、会話やマップのように
  * 常に見ているものではない。常駐させると、いつも見るものの面積を奪う。
@@ -23,6 +26,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import AgentList from "./components/AgentList.vue";
+import AgentRail from "./components/AgentRail.vue";
 import BlackboardPane from "./components/BlackboardPane.vue";
 import ChatPanel from "./components/ChatPanel.vue";
 import ErrorBoundary from "./components/ErrorBoundary.vue";
@@ -56,6 +60,7 @@ import {
   singleExitConfirm,
 } from "./lib/closeConfirm";
 import { formatError } from "./lib/errorText";
+import { centerTabLeft, paneColumns, visibleSplitters } from "./lib/paneLayout";
 import { TOUR_DONE_KEY, shouldShowTour } from "./lib/tour";
 import { askConfirm } from "./composables/useConfirm";
 import { useJudgeDialog } from "./composables/useJudgeDialog";
@@ -98,7 +103,7 @@ watch(
 );
 const { settings } = useUiSettings();
 
-const { layout, resize, reset } = usePaneLayout();
+const { layout, collapse, resize, reset, expandAll, toggleCollapse } = usePaneLayout();
 
 /**
  * 中央下段のタブ。既定は作業状況（タブ化以前からの表示を保つ）。
@@ -177,9 +182,23 @@ function replayTour(): void {
   showTour.value = true;
 }
 
-const columns = computed(
-  () => `${layout.leftWidth}px 2px minmax(0, 1fr) 2px ${layout.rightWidth}px`,
-);
+/**
+ * 案内を出すときは畳んだペインを開く（2026-12-07）。案内は一覧の見出しのボタンや絆の地図を
+ * 照らすので、畳んだままだと照らす要素が無い（印の無い歩は画面の中央に小さな丸が出るだけ）。
+ * 初回の案内と呼び直しの 2 つの入口が同じ `showTour` を立てるので、ここ 1 箇所で開く。
+ */
+watch(showTour, (shown) => {
+  if (shown) expandAll();
+});
+
+/**
+ * 列は `lib/paneLayout.ts` の `paneColumns` が組む（2026-12-07 — 左と中央を畳めるようにした）。
+ * 畳んだペインの隣の仕切りは `visibleSplitters` で消し、列もその分だけ減る（2 つは同じ規則の表裏）。
+ */
+const columns = computed(() => paneColumns(layout, collapse));
+const splitters = computed(() => visibleSplitters(collapse));
+/** 中央を戻す付箋のタブの左端 = 会話ペインの左端（列と同じ数から組む）。 */
+const centerTabX = computed(() => centerTabLeft(layout, collapse));
 
 /** 中央ペインの上下分割（Spec 08）。上段 = サーヴァントの絆 / 下段 = 黒板・作業状況のタブ。 */
 const centerRows = computed(
@@ -371,7 +390,7 @@ onBeforeUnmount(() => {
   <StatsView v-if="view === 'stats'" @close="view = 'village'" />
   <div
     v-show="view === 'village'"
-    class="grid min-h-0 flex-1 overflow-hidden"
+    class="grid relative min-h-0 flex-1 overflow-hidden"
     :style="{ gridTemplateColumns: columns }"
   >
     <!--
@@ -380,14 +399,21 @@ onBeforeUnmount(() => {
       実際に起きた）。落ちた区画だけを差し替え、残りは生かす。
     -->
 
-    <!-- 左ペイン: エージェント一覧 -->
+    <!--
+      左ペイン: エージェント一覧。畳むと稼働中のアイコンだけの縦バー（2026-12-07）。
+      **一覧は v-show で DOM に残す** — 外すと追加フォームの途中の名前や、ドラッグの部品が
+      作り直しになる。縦バーは軽いので v-if。
+    -->
     <aside class="min-w-0 overflow-hidden">
       <ErrorBoundary :label="$t('app.regions.agentList')">
-        <AgentList />
+        <AgentList v-show="!collapse.left" />
+        <AgentRail v-if="collapse.left" />
       </ErrorBoundary>
     </aside>
 
+    <!-- 畳んだペインの隣の仕切りは出さない（`visibleSplitters`。列も `paneColumns` が減らす）。 -->
     <PaneSplitter
+      v-show="splitters.left"
       direction="col"
       :label="$t('app.splitters.left')"
       @delta="(px) => resize('leftWidth', px)"
@@ -398,7 +424,13 @@ onBeforeUnmount(() => {
       中央ペイン: 上段 = サーヴァントの絆（空間の今）/ 下段 = タブ切り替え。
       下段は 黒板（共有作業メモ）と 作業状況（Spec 08 の波ペイン — 時間の痕）。
     -->
+    <!--
+      中央を畳むと列ごと消える（2026-12-07。利用者裁定 — 戻す口は会話ペインの左端の付箋のタブ）。
+      **絆の地図は v-show で残す**（視点と選択が作り直しにならない。統計画面と同じ扱い）。
+      **下段は v-if で外す** — 黒板は表示中 10 秒ごとに読み直すので、見えない間は止める。
+    -->
     <main
+      v-show="!collapse.center"
       class="grid min-w-0 overflow-hidden"
       :style="{ gridTemplateRows: centerRows }"
     >
@@ -417,7 +449,7 @@ onBeforeUnmount(() => {
       />
 
       <!-- data-tour: 初回の案内が黒板と作業状況をまとめて照らす。 -->
-      <section class="min-h-0 overflow-hidden" data-tour="board">
+      <section v-if="!collapse.center" class="min-h-0 overflow-hidden" data-tour="board">
         <ErrorBoundary
           :label="bottomTab === 'waves' ? $t('app.regions.waves') : $t('app.regions.blackboard')"
         >
@@ -435,8 +467,9 @@ onBeforeUnmount(() => {
       </section>
     </main>
 
-    <!-- 右ペインは左端につまみがあるので、右へ動かすと幅が縮む。 -->
+    <!-- 右ペインは左端につまみがあるので、右へ動かすと幅が縮む。中央を畳んでいる間は残りを全部使うので出さない。 -->
     <PaneSplitter
+      v-show="splitters.right"
       direction="col"
       :label="$t('app.splitters.right')"
       @delta="(px) => resize('rightWidth', px, -1)"
@@ -449,6 +482,40 @@ onBeforeUnmount(() => {
         <ChatPanel @open-command-approval="commandApprovalOpen = true" />
       </ErrorBoundary>
     </aside>
+
+    <!--
+      畳んだ中央を戻す付箋のタブ（2026-12-07）。会話ペインの左端（`centerTabLeft`）に、見出し行（38px）の
+      少し下へ浮かせる。**列を取らない**（`absolute`）ので、グリッドの列と子の対応には入らない。
+      会話の行は読む幅（`.chat-measure`）で中央に寄るので、ペインが広い間は行に重ならない。
+    -->
+    <button
+      v-if="collapse.center"
+      type="button"
+      class="center-tab absolute top-[50px] z-20 flex flex-col items-center gap-1.5 rounded-r-lg border border-l-0 border-line bg-surface-2 px-1 py-2 text-[11px] text-ink-dim shadow-md transition-colors hover:border-accent/60 hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+      :style="{ left: `${centerTabX}px` }"
+      :title="$t('paneToggle.expand.center')"
+      :aria-label="$t('paneToggle.expand.center')"
+      aria-expanded="false"
+      data-center-tab
+      @click="toggleCollapse('center')"
+    >
+      <svg
+        class="size-3.5 shrink-0 text-accent"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="m6 17 5-5-5-5" />
+        <path d="m13 17 5-5-5-5" />
+      </svg>
+      <span class="tracking-widest whitespace-nowrap [writing-mode:vertical-rl]" aria-hidden="true">{{
+        $t("paneToggle.tabLabel")
+      }}</span>
+    </button>
   </div>
 
   <!--

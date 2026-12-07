@@ -1,5 +1,6 @@
 /**
- * 3 ペインの寸法。ドラッグで変えられ、次回起動へ引き継がれる。
+ * 3 ペインの寸法と、左と中央を畳む状態。どちらも次回起動へ引き継がれる。
+ * 寸法はドラッグで、畳む状態は各ペインの見出しの左端の矢印（`PaneToggle.vue`）で変える。
  *
  * 保存先を localStorage にしているのは、これが**表示の都合**であって
  * オーケストレーターの状態ではないから。`world.json` に混ぜると、
@@ -7,6 +8,13 @@
  */
 
 import { reactive, watch } from "vue";
+
+import {
+  COLLAPSE_STORAGE_KEY,
+  parseCollapse,
+  type CollapsiblePane,
+  type PaneCollapse,
+} from "../lib/paneLayout";
 
 const STORAGE_KEY = "fuseforks.layout.v1";
 
@@ -20,8 +28,8 @@ const STORAGE_KEY = "fuseforks.layout.v1";
 const BOUNDS = {
   leftWidth: { min: 220, max: 620 },
   rightWidth: { min: 280, max: 1100 },
-  // 波ペイン（Spec 08）。min 80 で「ほぼ消す」が避難路 — 折りたたみ機構は
-  // 持たない（表示状態という別種の値が入り、寸法だけを持つ形が崩れる）。
+  // 波ペイン（Spec 08）。min 80 で「ほぼ消す」が避難路。下段だけを畳む機構は持たない —
+  // 左と中央を畳む状態（2026-12-07）は寸法とは別の値として `collapse` が持つ。
   bottomHeight: { min: 80, max: 480 },
 } as const;
 
@@ -76,9 +84,44 @@ watch(layout, (next) => {
   }
 });
 
+/** 読めない環境（storage が無効）では畳んでいない状態から始める。 */
+function loadCollapse(): PaneCollapse {
+  try {
+    return parseCollapse(localStorage.getItem(COLLAPSE_STORAGE_KEY));
+  } catch {
+    return parseCollapse(null);
+  }
+}
+
+/**
+ * 左と中央を畳んでいるか（2026-12-07）。**寸法と別の鍵に保存する** — 畳んでも幅は覚えたままで、
+ * 開いたときに前の幅へ戻す。次回の起動にも引き継ぐ（寸法と同じ端末の棚）。
+ */
+const collapse = reactive<PaneCollapse>(loadCollapse());
+
+watch(collapse, (next) => {
+  try {
+    localStorage.setItem(COLLAPSE_STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // 寸法の保存と同じ扱い。
+  }
+});
+
 export function usePaneLayout() {
   return {
     layout,
+    collapse,
+
+    /** 1 つのペインを畳む・開く。 */
+    toggleCollapse(pane: CollapsiblePane): void {
+      collapse[pane] = !collapse[pane];
+    },
+
+    /** 全部開く。初回の案内は畳んだペインの中の要素を照らすので、出す前に呼ぶ。 */
+    expandAll(): void {
+      collapse.left = false;
+      collapse.center = false;
+    },
 
     /**
      * つまみのドラッグ量を寸法へ反映する。

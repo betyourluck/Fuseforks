@@ -1849,5 +1849,19 @@
     "answered": "{name} が答えました",
     "approval": "{name} がコマンドの承認を待っています",
     "planReview": "{name} が計画の確認を待っています"
+  },
+  "paneToggle": {
+    "collapse": {
+      "left": "サーヴァント一覧を畳む",
+      "center": "サーヴァントの絆と黒板を畳む"
+    },
+    "expand": {
+      "left": "サーヴァント一覧を開く",
+      "center": "サーヴァントの絆と黒板を開く"
+    },
+    "tabLabel": "サーヴァントの絆・黒板"
+  },
+  "agentRail": {
+    "label": "稼働中のサーヴァント"
   }
 }

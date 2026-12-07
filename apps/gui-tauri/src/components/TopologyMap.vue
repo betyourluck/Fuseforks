@@ -61,6 +61,7 @@ import { avatarHue, avatarInitial } from "../lib/avatar";
 import { tieAddition } from "../lib/kizunaDrop";
 import { canStartLink, edgeCutPlan, type EdgeCut } from "../lib/kizunaLink";
 import { askChoice } from "../composables/useConfirm";
+import PaneToggle from "./PaneToggle.vue";
 import TieCutVisual from "./TieCutVisual.vue";
 import { useOrchestrator } from "../composables/useOrchestrator";
 import { useUiSettings } from "../composables/useUiSettings";
@@ -782,6 +783,8 @@ onBeforeUnmount(() => {
     <header
       class="flex h-[38px] shrink-0 items-center gap-2 border-b border-line px-3 text-xs text-ink-dim"
     >
+      <!-- 畳む矢印（2026-12-07）。絆と下段（黒板・作業状況）をまとめて畳む。戻す口は会話ペインの左端の付箋のタブ。 -->
+      <PaneToggle pane="center" class="-ml-1" />
       <span class="font-medium text-ink">{{ $t("map.heading") }}</span>
       <span>
         {{ $t("map.summary", { nodes: visible.length, edges: tieCount }) }}

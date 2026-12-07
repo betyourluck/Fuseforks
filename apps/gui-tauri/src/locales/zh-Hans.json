@@ -1849,5 +1849,19 @@
     "answered": "{name} 已回复",
     "approval": "{name} 正在等待命令批准",
     "planReview": "{name} 正在等待计划确认"
+  },
+  "paneToggle": {
+    "collapse": {
+      "left": "收起仆从列表",
+      "center": "收起仆从羁绊和黑板"
+    },
+    "expand": {
+      "left": "展开仆从列表",
+      "center": "展开仆从羁绊和黑板"
+    },
+    "tabLabel": "仆从羁绊・黑板"
+  },
+  "agentRail": {
+    "label": "运行中的仆从"
   }
 }

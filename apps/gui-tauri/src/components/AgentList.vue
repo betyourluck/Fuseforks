@@ -15,6 +15,7 @@ import BatchWorkDirDialog from "./BatchWorkDirDialog.vue";
 import GroupDialog from "./GroupDialog.vue";
 import JudgeList from "./JudgeList.vue";
 import ModelTemplateDialog from "./ModelTemplateDialog.vue";
+import PaneToggle from "./PaneToggle.vue";
 import { useAgentSearch } from "../composables/useAgentSearch";
 import { useHiddenGroups } from "../composables/useHiddenGroups";
 import { useOrchestrator } from "../composables/useOrchestrator";
@@ -429,6 +430,8 @@ async function onDragEnd(evt: DragEndEvent): Promise<void> {
     <header
       class="flex h-[38px] shrink-0 items-center gap-2 border-b border-line px-3 text-xs"
     >
+      <!-- 畳む矢印（2026-12-07）。畳むと稼働中のアイコンだけの縦バー（AgentRail）になる。 -->
+      <PaneToggle pane="left" class="-ml-1" />
       <h2 class="font-semibold tracking-wide">{{ $t("agentList.heading") }}</h2>
 
       <!--

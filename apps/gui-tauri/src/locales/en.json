@@ -1849,5 +1849,19 @@
     "answered": "{name} replied",
     "approval": "{name} is waiting for command approval",
     "planReview": "{name} is waiting for plan review"
+  },
+  "paneToggle": {
+    "collapse": {
+      "left": "Collapse the servant list",
+      "center": "Collapse Kizuna and the blackboard"
+    },
+    "expand": {
+      "left": "Expand the servant list",
+      "center": "Expand Kizuna and the blackboard"
+    },
+    "tabLabel": "Kizuna · Blackboard"
+  },
+  "agentRail": {
+    "label": "Running servants"
   }
 }
