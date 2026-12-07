@@ -224,7 +224,7 @@
       },
       "osNotice": {
         "heading": "OS notifications",
-        "intro": "Shows an OS notification when a servant's answer arrives, and when a servant stops waiting for command approval or plan review. It only fires while the app window is not in front (hidden in the tray, minimized, or behind another app). The notification carries only the servant's name and what happened, never the answer itself.",
+        "intro": "Shows an OS notification when a servant's answer arrives, and when a servant stops waiting for command approval or plan review. It only fires while the app window is not in front (hidden in the tray, minimized, or behind another app). The title is the servant's name and what happened; an answer's notification also shows the first 200 characters of the answer, without Markdown symbols. Notifications stay in your OS notification centre and can appear on the lock screen or in a screen share.",
         "checkbox": "Show OS notifications"
       }
     },

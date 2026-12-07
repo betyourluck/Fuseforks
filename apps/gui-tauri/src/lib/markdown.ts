@@ -18,6 +18,7 @@
  * 「改行したのに詰まった」という見た目の退行を起こさないため。
  */
 import MarkdownIt from "markdown-it";
+import type Token from "markdown-it/lib/token.mjs";
 
 import { isRenderableLink } from "./links";
 import { parsePathRef } from "./messagePath";
@@ -187,6 +188,48 @@ md.use(markdownMath);
  */
 export function renderMarkdown(source: string, options: RenderOptions = {}): string {
   return md.render(source, options);
+}
+
+/**
+ * Markdown の本文から記号を除いた平文を取り出す（2026-12-07 — OS の通知に答えの先頭を載せるため）。
+ *
+ * **描画と同じ解析器を通す**（正規表現で記号を消さない）。見出し・強調・リスト・引用・表・リンクの
+ * 記号は解析の結果として落ち、文字どおりに書かれた記号（`\*` のエスケープ・コードの中身・数式の TeX）は
+ * 本文として残る。リンクは表示の文字だけ、画像は代替テキストだけを残す。塊の境目と改行は空白にして、
+ * 連続する空白は 1 つに畳む。
+ */
+export function markdownToPlainText(source: string): string {
+  const out: string[] = [];
+  collectPlainText(md.parse(source, {}), out);
+  return out.join("").replace(/\s+/g, " ").trim();
+}
+
+function collectPlainText(tokens: Token[], out: string[]): void {
+  for (const token of tokens) {
+    switch (token.type) {
+      case "inline":
+      case "image":
+        if (token.children) collectPlainText(token.children, out);
+        break;
+      case "text":
+      case "code_inline":
+      case "math":
+        out.push(token.content);
+        break;
+      case "fence":
+      case "code_block":
+      case "math_block":
+        out.push(" ", token.content, " ");
+        break;
+      case "softbreak":
+      case "hardbreak":
+        out.push(" ");
+        break;
+      default:
+        // 段落・見出し・リストの項目・表のセルの閉じ。塊どうしが続けて読めないように空白を挟む。
+        if (token.block && token.nesting === -1) out.push(" ");
+    }
+  }
 }
 
 /** 描画結果のキャッシュ上限。会話ログの上限（コア側 5,000 件）と同程度に持つ。 */

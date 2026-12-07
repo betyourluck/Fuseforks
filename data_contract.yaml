@@ -1398,8 +1398,11 @@ enums:
           osNotifications (boolean。**既定 true**。2026-12-07 追加。サーヴァントから利用者宛ての
           答えが届いたとき (messageSent / sessionUpdated の to が user) と、利用者の手番になったとき
           (approvalStopped の stopped が真 / planWaveProposed) に、**窓が前面に無ければ** OS の通知を出す。
-          規則は lib/osNotice.ts の 1 実装。載せるのは個体の名前と種類だけで、答えの本文も会話の表題も
-          載せない (通知センターに残る)。既定 true なのは、前面にいる間は鳴らないので見え方が黙って
+          規則は lib/osNotice.ts の 1 実装。見出しは個体の名前と種類で、**答えの通知だけ本文に答えの先頭
+          200 字を載せる** (2026-12-07 追加。記号は描画と同じ解析器 markdownToPlainText で落とし、空白は
+          1 つに畳む。開いていない会話の答えは sessionUpdated が本文を運ばないので session_preview の末尾から
+          その個体の利用者宛ての最後の発話を引く — sessionUpdated に本文を足していない)。会話の表題は
+          載せない (通知センターに残り、ロック画面や画面共有に映る)。既定 true なのは、前面にいる間は鳴らないので見え方が黙って
           変わらないから (autoFitOnResize を false にした理由が当たらない)) /
           theme ("dark" | "light"。2026-08-05 追加)。表示の都合であって
           村の状態ではない (usePaneLayout の「表示の都合は localStorage」と同じ棚) /

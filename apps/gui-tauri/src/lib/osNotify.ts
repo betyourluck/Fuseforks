@@ -16,10 +16,10 @@ async function ensurePermission(): Promise<boolean> {
   return granted;
 }
 
-/** 1 行の通知を出す。載せるのは呼び手が組んだ文だけ（本文は載せない — `lib/osNotice.ts`）。 */
-export async function sendOsNotice(title: string): Promise<void> {
+/** 通知を出す。見出しと本文は呼び手が組んだものだけ（本文は答えの先頭の平文 — `lib/osNotice.ts`）。 */
+export async function sendOsNotice(title: string, body?: string): Promise<void> {
   try {
-    if (await ensurePermission()) sendNotification({ title });
+    if (await ensurePermission()) sendNotification(body === undefined ? { title } : { title, body });
   } catch (error) {
     console.warn("[osNotify] OS の通知を出せませんでした:", error);
   }

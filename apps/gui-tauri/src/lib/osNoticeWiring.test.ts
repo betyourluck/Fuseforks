@@ -50,8 +50,16 @@ describe("OS の通知の配線", () => {
     expect(fn![0]).toContain("uiSettings.osNotifications");
     expect(fn![0]).toMatch(/isBackground\(typeof document === "undefined" \? undefined : document\)/);
     expect(fn![0]).toContain("sendOsNotice(");
+    // 答えの本文は noticeBody が組み、開いていない会話の答えは session_preview から引く。
+    expect(fn![0]).toMatch(/noticeBody\(event, ipc\.sessionPreview\)\.then\(\(body\) => sendOsNotice\(title, body\)\)/);
     // 先頭で全イベントを通すので、ここの例外が後ろの処理（発話・投影）を止めない形にする。
     expect(fn![0]).toMatch(/\{\n {2}try \{[\s\S]*\} catch \(error\) \{/);
+  });
+
+  it("通知を出す口は本文をプラグインへ渡す", () => {
+    const notify = read("./osNotify.ts");
+    expect(notify).toContain("export async function sendOsNotice(title: string, body?: string)");
+    expect(notify).toContain("sendNotification(body === undefined ? { title } : { title, body })");
   });
 
   it("設定は既定 ON で、ユーザーインターフェースのページから切れる", () => {

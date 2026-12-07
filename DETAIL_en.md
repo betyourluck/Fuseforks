@@ -1182,9 +1182,11 @@ command approval or plan review, Fuseforks shows an OS notification — **only w
 front** (hidden in the tray, minimized, or behind another app). It stays quiet while you are looking at it. Only
 answers addressed to you count; servant-to-servant messages in the middle of a delegation do not — if a request goes
 from one servant to another and back, only the final answer back to you notifies. Answers that arrive in another
-conversation notify too. **A notification carries only a name and what happened** ("Luna replied"), never the answer or the
-conversation's title, because the OS keeps notifications in its notification centre and shows them on the lock screen
-and in screen shares. Turn it off under System settings > Message visibility (on by default). macOS asks for
+conversation notify too. **The title is a name and what happened** ("Luna replied"), and **an answer's notification also carries the first
+200 characters of the answer as its body** (added 2026-12-07; Markdown symbols are removed with the same parser the
+chat pane uses and line breaks become spaces; an answer in another conversation is read from the end of that
+conversation). The conversation's title is never included. The OS keeps notifications in its notification centre and
+shows them on the lock screen and in screen shares, so turn notifications off when answers must not be seen. Turn it off under System settings > Message visibility (on by default). macOS asks for
 permission the first time. **On a Windows development build (run from `target\debug`) the sender shows as
 "Windows PowerShell"** — the plugin does not claim the app's identity when the app is not installed. A request
 answered within a few seconds usually arrives before you switch away, so it does not notify. The rules live in

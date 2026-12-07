@@ -18,7 +18,7 @@ import { formatError } from "../lib/errorText";
 import { loadSwitchMemory, rememberSwitch } from "../lib/switchMemory";
 import { answerNotice, isOpenSession, sessionOfLabel } from "../lib/sessionScope";
 import { mergeFetchedMessages } from "../lib/messageMerge";
-import { isBackground, osNoticeFor, osNoticeKey } from "../lib/osNotice";
+import { isBackground, noticeBody, osNoticeFor, osNoticeKey } from "../lib/osNotice";
 import { sendOsNotice } from "../lib/osNotify";
 import { useUiSettings } from "./useUiSettings";
 import { i18n, setLocale } from "../i18n";
@@ -639,7 +639,9 @@ function notifyOs(event: CoreEvent): void {
     if (!notice || !uiSettings.osNotifications) return;
     if (!isBackground(typeof document === "undefined" ? undefined : document)) return;
     const name = state.agents.find((a) => a.id === notice.agentId)?.name ?? notice.agentId;
-    void sendOsNotice(i18n.global.t(osNoticeKey(notice.kind), { name }));
+    const title = i18n.global.t(osNoticeKey(notice.kind), { name });
+    // 答えの通知だけ本文に答えの先頭を載せる。開いていない会話の答えは、その会話の末尾から引く。
+    void noticeBody(event, ipc.sessionPreview).then((body) => sendOsNotice(title, body));
   } catch (error) {
     console.warn("[useOrchestrator] OS の通知の判断に失敗しました:", error);
   }

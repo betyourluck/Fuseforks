@@ -988,8 +988,8 @@ repos/betyourluck/winget-pkgs/git/refs/heads/master -f sha=<本家の先頭> -F 
 0.7.5 = PR #495792（2026-12-03 03:26 UTC 提出 = publish の 45 秒後。wingetcreate で通った。2026-12-03 04:17 UTC マージ = publish の 52 分後。2026-12-04 に `winget search` が 0.7.5 を返すことを確認）/
 0.7.6 = PR #496975（2026-12-04 12:27 UTC 提出 = publish の 47 秒後。wingetcreate で通った。2026-12-04 13:29 UTC マージ = publish の 1 時間 3 分後。2026-12-06 に `winget search` が 0.7.6 を返すことを確認）/
 0.7.7 = PR #498664（2026-12-06 17:37 UTC 提出 = publish の 57 秒後。wingetcreate で通った。2026-12-06 18:35 UTC マージ = publish の 59 分後）/
-0.7.8 = PR #498710（2026-12-06 20:03 UTC 提出 = publish の 45 秒後。wingetcreate で通った。マージは未確認）。** 所要を測れた update PR
-（0.1.12 / 0.2.0〜0.2.5 / 0.3.2〜0.3.7 / 0.4.0 / 0.5.0 / 0.6.0〜0.6.9 / 0.7.0〜0.7.7）は、**0.3.4 を除く全部が 46 分〜4 時間 1 分・
+0.7.8 = PR #498710（2026-12-06 20:03 UTC 提出 = publish の 45 秒後。wingetcreate で通った。2026-12-06 21:02 UTC マージ = publish の 1 時間後。2026-12-07 に利用者が winget から入れた）。** 所要を測れた update PR
+（0.1.12 / 0.2.0〜0.2.5 / 0.3.2〜0.3.7 / 0.4.0 / 0.5.0 / 0.6.0〜0.6.9 / 0.7.0〜0.7.8）は、**0.3.4 を除く全部が 46 分〜4 時間 1 分・
 中央値 1 時間前後、0.3.4 だけ 29 時間**。自動検証は毎回 1 時間以内に終わり、幅を作っているのは人の承認の待ち。
 **古い版は壊れずに止まる**（エラーが出ないので気づく契機が無い）ので、
 下の「版を出すたびに 2 経路の更新が要る」が唯一の追従経路。
@@ -3238,13 +3238,23 @@ Spec 不要と判断 — 依存 1 本・設定 1 つ・イベントの受け口 
   1 通だけ出た。その回はルナ → ジェミー → ルナと委譲しており（03:37:04 / 03:38:14 / 03:38:31 の `reply: to=user`）、**途中のジェミーからの答えでは
   鳴らなかった**。**開発ビルドの差出人は「Windows PowerShell」** — プラグインは `target\debug` / `target\release` から動いているときは
   AppUserModelID を名乗らず、`notify-rust` が PowerShell の名義を使う（`tauri-plugin-notification` 2.4.0 の `desktop.rs` を読んで確認。配布版は
-  `jp.outcasts.fuseforks` を名乗る — 配布版では未確認）。未確認のまま = 通知を押したときの動き / macOS の許可の尋ね方
+  `jp.outcasts.fuseforks` を名乗る — **v0.7.8 のインストール版で差出人が Fuseforks と出ることを 2026-12-07 に利用者が確認**）。未確認のまま = 通知を押したときの動き / macOS の許可の尋ね方
 - **切り分けで踏んだ形**: 最初の 2 回の試行は「通知が出ない」と見えたが、答えが依頼から 1〜8 秒で届いており、切り替える前に窓が前面のまま答えを
   受けていた（設計どおり鳴らない）。**不具合を疑う前に、ログの `reply: to=user` の時刻と「そのとき窓が後ろにあったか」を突き合わせる。** 確かめ方は
   開発者ツールの `document.hasFocus()`（別のアプリをクリックすると偽になる = 判定は正しい）と `new window.Notification("…")`（プラグインから OS まで）。
   **プラグインが差し込むスクリプトは、Windows では起動時に `Notification.permission` を `denied` にする**ので、`lib/osNotify.ts` は
   `requestPermission()` を呼んで `granted` へ戻してから出す（desktop の `request_permission` は常に Granted を返す）。PowerShell 名義のテスト通知を
   出すスクリプトは、Windows PowerShell 5.1 が BOM の無い UTF-8 を cp932 で読むので、文言を ASCII にしないと XML が壊れる
+- **答えの通知に答えの先頭 200 字を載せた**（同日・利用者要望 —「どんな答えが返ってきたかも通知に。先頭の 200 文字くらい。markdown の
+  記号は入らないように」。v0.7.8 のインストール版で差出人が Fuseforks と出ることを確かめた後の要望。**次の版から**）。平文化は `lib/markdown.ts` の
+  `markdownToPlainText` — 描画と同じ markdown-it で解析し、トークンの文字だけを拾う（正規表現で記号を消さない。エスケープした記号・コードの中身・
+  数式の TeX は残り、リンクは表示の文字・画像は代替テキスト。塊の境目と改行は空白 1 つ）。切るのは記号を落とした後の 200 字（code point）で、
+  切ったら「…」（`lib/osNotice.ts` の `answerPreview`）。**開いていない会話の答えは `sessionUpdated` が本文を運ばない**（Spec 75 の凍結）ので、
+  `session_preview` の末尾からその個体の利用者宛ての最後の発話を引く（`noticeBody`）— イベントに本文を足していない。引けなければ見出しだけ。
+  承認待ち・計画の確認待ちは見出しだけのまま。**v0.7.8 のノートの「答えの本文は載せない」を逆にした**ので、次のタグのノートでロック画面と画面共有に
+  映ることを書く。本文だけを切るチェックは足していない（切るなら通知ごと）。テスト = 単体 `answerPreview.test.ts` 16 本・走査
+  `osNoticeWiring.test.ts` に 1 本と既存の 1 本に 1 主張。**変異 5 回とも赤**（塊の境目の空白を外す変異は予測 4 本に対し 5 本 — 空白を畳む
+  テストにも段落の境目が入っていた）。設定ページの説明文 3 言語・DETAIL 3 言語・`settings_contract` を追従。**実機は未確認**
 
 ## 現在地（2026-12-06 更新）
 
@@ -5445,7 +5455,7 @@ P4 は D12 どおり単独コミット = revert 単位が撤去に一致）。
   配布版の差出人は未確認）。草案で「押しても何も起きない」と断定していたのを、つないでいないだけ・OS の動きは未確認、へ直してから出した。
   **タグは利用者、ノート・publish・winget・tap は Neo**（利用者の指示「いつも通りで」）— winget 0.7.8 = PR #498710（`gh repo sync` →
   `wingetcreate update … --out` で生成して確かめてから `wingetcreate submit --token`。`InstallerLocale` 無し・ProductCode は `{3E1A0978-…}`・
-  `InstallerSha256` は Release の digest と一致。20:03:00 UTC 提出 = publish の 45 秒後。マージは未確認）/ tap `d7b5d2b`（sha256 は Release API の
+  `InstallerSha256` は Release の digest と一致。20:03:00 UTC 提出 = publish の 45 秒後。21:02:17 UTC マージ = publish の 1 時間後）/ tap `d7b5d2b`（sha256 は Release API の
   `digest`）/ LP は `releases/latest` なので触らない
 - **`v0.7.7` = `fec980b`（2026-12-07 JST タグ。5 コミット・うちコードは 3 本 — 会話ペインの絞り込みの外の相手へ送ったら「すべて」に戻す /
   添付の保存のボタン（保存ダイアログは Rust 側で開き保存先のパスは画面を通らない）/ その 1 行の並びとアイコンだけの形）**。3 OS 緑（1 度目で

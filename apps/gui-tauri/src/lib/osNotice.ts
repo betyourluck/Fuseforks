@@ -9,10 +9,14 @@
  *   計画の確認待ちになった（`planWaveProposed`）。気づかないとサーヴァントが止まったままになる
  *
  * **窓が前面にある間は鳴らさない**（`isBackground`）。前面なら画面の中の表示で足りる。
- * 通知に載せるのは個体の名前と種類だけで、**答えの本文も会話の表題も載せない**（通知センターに残り、
- * ロック画面や画面共有に映る。表題は依頼文の先頭 30 字）。文の組み立ては辞書（`osNotice.*`）。
+ * 見出しは個体の名前と種類（辞書 `osNotice.*`）。**答えの通知だけは本文に答えの先頭を載せる**
+ * （`noticeBody`。2026-12-07 利用者要望 —「どんな答えが返ってきたかも。先頭の 200 文字くらい。
+ * markdown の記号は入らないように」）。それまでは本文を載せない形だった — 通知は通知センターに残り、
+ * ロック画面や画面共有に映る。気になるときは通知そのものを切る（システム設定）。
+ * **会話の表題は載せない**（表題は依頼文の先頭 30 字で、答えではない）。
  */
-import type { AgentId, CoreEvent } from "../types";
+import { markdownToPlainText } from "./markdown";
+import type { AgentId, AgentMessage, CoreEvent } from "../types";
 
 export type OsNoticeKind = "answered" | "approval" | "planReview";
 
@@ -53,4 +57,47 @@ export function isBackground(doc: Pick<Document, "visibilityState" | "hasFocus">
 /** 種類ごとの辞書の鍵。 */
 export function osNoticeKey(kind: OsNoticeKind): string {
   return `osNotice.${kind}`;
+}
+
+/** 答えの通知に載せる字数の上限（記号を落とした後の文字数。サロゲートペアは 1 字）。 */
+export const ANSWER_PREVIEW_CHARS = 200;
+
+/** 答えの本文を、記号を落とした平文の先頭 `limit` 字にする。切ったときは末尾に「…」。 */
+export function answerPreview(content: string, limit: number = ANSWER_PREVIEW_CHARS): string {
+  const chars = Array.from(markdownToPlainText(content));
+  if (chars.length <= limit) return chars.join("");
+  return `${chars.slice(0, limit).join("").trimEnd()}…`;
+}
+
+/**
+ * 答えの通知の本文。答えでないイベント・本文が引けないとき・記号を落とすと何も残らないときは `undefined`
+ * （見出しだけの通知になる）。
+ *
+ * 開いている会話の答えは `messageSent` が本文を運ぶ。**開いていない会話の答え（`sessionUpdated`）は
+ * イベントが本文を運ばない**（Spec 75 の凍結 — 開くと読む）ので、その会話の末尾（`readSession` =
+ * `session_preview`）から**その個体の利用者宛ての最後の発話**を引く。コアはイベントを出す前に保存するので、
+ * 届いた答えは末尾に居る。
+ */
+export async function noticeBody(
+  event: CoreEvent,
+  readSession: (sessionId: string) => Promise<AgentMessage[]>,
+): Promise<string | undefined> {
+  const notice = osNoticeFor(event);
+  if (notice?.kind !== "answered") return undefined;
+  let content: string | undefined;
+  if (event.type === "messageSent") {
+    content = event.message.content;
+  } else if (event.type === "sessionUpdated") {
+    try {
+      const messages = await readSession(event.sessionId);
+      content = [...messages]
+        .reverse()
+        .find((m) => m.from.kind === "agent" && m.from.id === notice.agentId && m.to.kind === "user")?.content;
+    } catch {
+      return undefined;
+    }
+  }
+  if (content === undefined) return undefined;
+  const preview = answerPreview(content);
+  return preview === "" ? undefined : preview;
 }
