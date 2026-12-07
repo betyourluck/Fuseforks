@@ -30,7 +30,8 @@ import { inListOrder } from "../lib/agentNav";
 import { filterAgents } from "../lib/agentSearch";
 import { batchAction, batchLabel } from "../lib/batchStart";
 import { deriveId } from "../lib/judges";
-import { dropPoint, tieAddition } from "../lib/kizunaDrop";
+import { dropPoint } from "../lib/kizunaDrop";
+import { useKizunaDrop } from "../composables/useKizunaDrop";
 import { useMoveSelection } from "../composables/useMoveSelection";
 import type { AgentGroup, AgentId, AgentSnapshot, AgentSpec, RoleId } from "../types";
 
@@ -104,7 +105,7 @@ function cardsOf(section: Section<AgentSnapshot>, shown: AgentSnapshot[]): Agent
  * （畳んだ区分けと同じ問題）。絞った状態で並べ替えると、隠れた個体の位置が決まらない。
  * `sort: false` で箱の中の並べ替えを、`put: false` で別の箱への受け入れを止める —
  * 掴んで動かすこと自体は止めないので、地図のノードの上で離せば絆は張れる
- * （判定は `onDragEnd` の `elementFromPoint` で、Sortable の外にある）。
+ * （判定は `onDragEnd` から呼ぶ `useKizunaDrop` の `nodeAt` で、Sortable の外にある）。
  */
 const SEARCH_DRAG_GROUP = { name: "agents", pull: true, put: false } as const;
 
@@ -344,47 +345,26 @@ function draggedAgent(evt: DragEndEvent): AgentSnapshot | undefined {
   return entry ? cardsOf(entry.section, entry.shown)[evt.oldIndex] : undefined;
 }
 
-/** ドラッグ開始時に測った地図の矩形。copy カーソルの判定に使う。 */
-let mapRect: DOMRect | null = null;
-
-function trackPointer(event: PointerEvent): void {
-  if (!mapRect) return;
-  const inside =
-    event.clientX >= mapRect.left &&
-    event.clientX <= mapRect.right &&
-    event.clientY >= mapRect.top &&
-    event.clientY <= mapRect.bottom;
-  document.body.classList.toggle("kizuna-drop-target", inside);
-}
+/**
+ * 地図への drop の共有部分（地図の上の copy カーソル・落ちたノード・張る規則と応答）。
+ * 左を畳んだときの縦バー（`AgentRail.vue`）も同じものを使う。
+ */
+const kizunaDrop = useKizunaDrop();
 
 function onDragStart(): void {
-  // 矩形判定だけの安い検査（D2 の連続ヒットテストとは別物。Phase 1 の範囲）。
-  mapRect = document.querySelector(".v-ng-container")?.getBoundingClientRect() ?? null;
-  document.addEventListener("pointermove", trackPointer);
+  kizunaDrop.begin();
 }
 
 async function onDragEnd(evt: DragEndEvent): Promise<void> {
-  document.removeEventListener("pointermove", trackPointer);
-  document.body.classList.remove("kizuna-drop-target");
-  mapRect = null;
+  kizunaDrop.end();
 
   const pending = pendingBySection;
   pendingBySection = {};
   const toSection = sectionOf(evt.to);
   const source = draggedAgent(evt);
 
-  // 分身はイベント配送前に除去済みなので素の elementFromPoint でよい
-  // （Spec 21 P0 実測 2）。closest は輪・名前等の子要素から辿るため。
-  //
-  // **選択子は自前の属性にする**（2026-08-13）。以前はここに描画ライブラリの
-  // クラス名（`.vue-flow__node`）を書いており、**地図の描画を差し替えた瞬間に
-  // 黙って壊れた** — 型検査にも lint にも掛からない種類の結合。
-  // `data-kizuna-node` は `TopologyMap` が自分で付けているので、ライブラリを
-  // 変えても意味が変わらない。**id もここから読む**（属性 1 つで両方足りる）。
-  const point = dropPoint(evt.originalEvent);
-  const node = point
-    ? (document.elementFromPoint(point.x, point.y)?.closest("[data-kizuna-node]") ?? null)
-    : null;
+  // 落とした点の地図のノード（選択子と分身の扱いは `useKizunaDrop` の `nodeAt`）。
+  const node = kizunaDrop.nodeAt(dropPoint(evt.originalEvent));
 
   if (!node) {
     // リスト内（または地図でもノードでもない場所）で終わった drop。
@@ -404,19 +384,9 @@ async function onDragEnd(evt: DragEndEvent): Promise<void> {
     evt.from.insertBefore(evt.item, evt.from.children[evt.oldIndex] ?? null);
   }
 
-  const targetId = node.getAttribute("data-kizuna-node") as AgentId | null;
-  if (!source || !targetId) return;
-
-  // 判断役のノードにも落とせる（Spec 62 D9 — サーヴァント → 判断役の線は今の線と同じ引き方）。
-  const next = tieAddition(state.agents, source.id, targetId, state.judges.map((j) => j.id));
-  if (!next) {
-    // 接続済み（方向付き）か自分自身。無音にしない（D3）—
-    // 「届いたが張られなかった」ことをノードのパルスで返す。
-    node.classList.add("kizuna-pulse");
-    window.setTimeout(() => node.classList.remove("kizuna-pulse"), 400);
-    return;
-  }
-  await orchestrator.setConnections(source.id, next);
+  if (!source) return;
+  // 張る規則（判断役も受け側にできる）と、張れないときのパルスは `useKizunaDrop` の `tie`。
+  await kizunaDrop.tie(source.id, node);
 }
 </script>
 
@@ -888,13 +858,9 @@ async function onDragEnd(evt: DragEndEvent): Promise<void> {
 /*
  * カード drop の視覚応答（Spec 21）。対象は地図側の要素だが、効果の持ち主は
  * この画面の drop 経路なので、ここに置く（TopologyMap の style は scoped）。
+ * 地図の矩形に入ったときの copy カーソルは、縦バーのアイコンの drop と共有するので
+ * `style.css` の `body.kizuna-drop-target`（2026-12-07 に移した）。
  */
-
-/* ドラッグ中、地図の矩形に入ったら「落とせる」を示す（D2 の代替。矩形判定のみ）。 */
-body.kizuna-drop-target,
-body.kizuna-drop-target * {
-  cursor: copy !important;
-}
 
 /* 張られなかった drop（接続済み・自分自身）への応答。無音にしない（D3）。 */
 .kizuna-node.kizuna-pulse {

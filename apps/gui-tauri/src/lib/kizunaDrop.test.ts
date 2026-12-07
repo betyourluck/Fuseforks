@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { dropPoint, tieAddition } from "./kizunaDrop";
+import { RAIL_DRAG_THRESHOLD, dropPoint, passedDragThreshold, tieAddition } from "./kizunaDrop";
 
 const agents = [
   { id: "a", connectedAgents: ["b"] },
@@ -57,5 +57,20 @@ describe("dropPoint", () => {
     expect(dropPoint(undefined)).toBeNull();
     expect(dropPoint({})).toBeNull();
     expect(dropPoint({ changedTouches: [] })).toBeNull();
+  });
+});
+
+describe("passedDragThreshold", () => {
+  const from = { x: 100, y: 100 };
+
+  it("閾値に届かない揺れはクリックのまま", () => {
+    expect(passedDragThreshold(from, { x: 102, y: 102 })).toBe(false);
+    expect(passedDragThreshold(from, from)).toBe(false);
+  });
+
+  it("閾値ちょうどからドラッグ（向きを問わない）", () => {
+    expect(passedDragThreshold(from, { x: 100 + RAIL_DRAG_THRESHOLD, y: 100 })).toBe(true);
+    expect(passedDragThreshold(from, { x: 100, y: 100 - RAIL_DRAG_THRESHOLD })).toBe(true);
+    expect(passedDragThreshold(from, { x: 97, y: 96 })).toBe(true);
   });
 });

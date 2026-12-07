@@ -126,9 +126,11 @@ describe("paneCollapse: App.vue のグリッド", () => {
 });
 
 describe("paneCollapse: 縦バー", () => {
-  it("並べるのは railAgents、押すと一覧のカードと同じ select", () => {
+  it("並べるのは railAgents、押すと一覧のカードと同じ select（地図へのドラッグは kizunaDropWiring）", () => {
     expect(rail).toContain("railAgents(state.agents, state.groups, hiddenGroups.hidden)");
-    expect(template(rail)).toContain('@click="orchestrator.select(agent.id)"');
+    expect(template(rail)).toContain('@click="onClick(agent)"');
+    const click = rail.slice(rail.indexOf("function onClick"), rail.indexOf("\n}", rail.indexOf("function onClick")));
+    expect(click).toContain("orchestrator.select(agent.id)");
   });
 });
 

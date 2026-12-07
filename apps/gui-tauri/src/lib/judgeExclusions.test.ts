@@ -95,9 +95,12 @@ describe("判断役の線（Spec 62 D9）", () => {
     expect(dialog).toContain("judgeSpecOf(current, state.groups, { name })");
   });
 
-  it("カードの drop は判断役を受け側にできる", () => {
-    const list = src("../components/AgentList.vue");
-    expect(list).toContain("tieAddition(state.agents, source.id, targetId, state.judges.map((j) => j.id))");
+  it("カードと縦バーのアイコンの drop は判断役を受け側にできる", () => {
+    // 張る規則は 2 つの入口が共有する `useKizunaDrop` の `tie` に 1 つ（2026-12-07 に一覧から移した）。
+    const shared = src("../composables/useKizunaDrop.ts");
+    expect(shared).toContain("tieAddition(state.agents, sourceId, targetId, state.judges.map((j) => j.id))");
+    expect(src("../components/AgentList.vue")).toContain("kizunaDrop.tie(source.id, node)");
+    expect(src("../components/AgentRail.vue")).toContain("kizunaDrop.tie(agentId, node)");
   });
 
   it("id の導出は 2 つの一覧をまたぐ（名前空間は 1 つ）", () => {

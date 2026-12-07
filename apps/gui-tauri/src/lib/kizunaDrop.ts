@@ -1,9 +1,11 @@
 /**
  * カードから絆を引く（Spec 21）— 絆の追加規則と drop 座標の取り出し。
  *
- * 追加の規則は 2 経路が共有する: サーヴァントリストからのカード drop と、
+ * 追加の規則は 2 経路が共有する: サーヴァントを地図のノードへ落とす drop と、
  * 地図の接続モード（ノードの右クリック →「ここから絆を伸ばす」→ 行き先をクリック。
  * 2026-10-24）。規則を 2 箇所に書かないための置き場がこのファイル。
+ * drop の入口は一覧のカードと、一覧を畳んだ縦バーのアイコン（2026-12-07）の 2 つで、
+ * どちらも `composables/useKizunaDrop.ts` の `tie` を通ってここへ来る。
  * （起票時は「地図のハンドルドラッグ」を 2 経路目に数えていたが、その経路は存在しなかった。下の doc）
  */
 import type { AgentId } from "../types";
@@ -75,4 +77,19 @@ export function dropPoint(
   }
 
   return null;
+}
+
+/**
+ * 縦バーのアイコンを押してから、ドラッグとみなすまでの移動量（px。2026-12-07）。
+ * これ未満で離せばクリック（選択）。押した手が少し揺れただけで選択が絆の drop に化けないための遊び。
+ */
+export const RAIL_DRAG_THRESHOLD = 4;
+
+/** 押した点から今の点までが閾値に届いたか（クリックとドラッグの分かれ目）。 */
+export function passedDragThreshold(
+  from: DropPoint,
+  to: DropPoint,
+  threshold: number = RAIL_DRAG_THRESHOLD,
+): boolean {
+  return Math.hypot(to.x - from.x, to.y - from.y) >= threshold;
 }
