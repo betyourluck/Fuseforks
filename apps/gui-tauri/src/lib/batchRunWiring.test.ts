@@ -38,7 +38,7 @@ function tagWith(src: string, marker: string): string {
 describe("batchRun: 規則は 1 実装", () => {
   it("対象は個体のトグルとグループのスイッチの 2 段、役は batchAction", () => {
     expect(batchRun).toContain("batchEligible(state.agents, state.groups)");
-    expect(batchRun).toContain("batchAction(eligible.value)");
+    expect(batchRun).toContain("gateBatch(batchAction(eligible.value), busy.value)");
     expect(batchRun).toContain("batchLabel(batch.value, eligible.value.length)");
   });
 
@@ -46,14 +46,46 @@ describe("batchRun: 規則は 1 実装", () => {
     const body = batchRun.slice(batchRun.indexOf("async function runBatch"));
     const guard = body.indexOf('if (batch.value.mode === "none") return;');
     expect(guard).toBeGreaterThan(-1);
-    expect(guard).toBeLessThan(body.indexOf("orchestrator.runBatch("));
+    expect(guard).toBeLessThan(body.indexOf("runTargets("));
+  });
+
+  // 2026-12-09 利用者要望 —「一度押して、起動中は二度押し防止に非活性。停止の時も同じく」。
+  // 個体の状態だけに頼ると、1 体ずつ順に叩く途中の取り直しで、まだ叩いていない個体が元の状態へ
+  // 戻ってボタンが押せるようになる。
+  describe("二度押しの防止", () => {
+    it("走っている印は部品の外に 1 つ（一覧と縦バーが同じ印を読む）", () => {
+      const flag = batchRun.indexOf("const busy = ref(false);");
+      expect(flag).toBeGreaterThan(-1);
+      expect(flag).toBeLessThan(batchRun.indexOf("export function useBatchRun"));
+    });
+
+    it("コアを叩くのは runTargets の 1 箇所で、印を立ててから叩き、終わり方に依らず下ろす", () => {
+      expect(batchRun.split("orchestrator.runBatch(").length - 1).toBe(1);
+      const body = batchRun.slice(batchRun.indexOf("async function runTargets"));
+      const guard = body.indexOf("if (busy.value) return;");
+      const raise = body.indexOf("busy.value = true;");
+      const call = body.indexOf("orchestrator.runBatch(");
+      const lower = body.indexOf("busy.value = false;");
+      expect(guard).toBeGreaterThan(-1);
+      expect(guard).toBeLessThan(raise);
+      expect(raise).toBeLessThan(call);
+      expect(lower).toBeGreaterThan(call);
+      expect(body.slice(call, lower)).toContain("finally");
+    });
+
+    it("グループの見出しの ▶/■ も同じ印で封じ、同じ口から叩く", () => {
+      const src = code(list);
+      expect(src).toContain("gate(batchAction(section.agents))");
+      expect(src).toContain("await runTargets(action.targets, action.mode === \"start\");");
+      expect(src).not.toContain("orchestrator.runBatch(");
+    });
   });
 
   it.each([
     ["一覧", list],
     ["縦バー", rail],
   ])("%s は useBatchRun を読み、対象を自分で組まない", (_name, src) => {
-    expect(src).toContain("const { batch, batchView, runBatch } = useBatchRun();");
+    expect(src).toMatch(/const \{ batch, batchView, runBatch(, gate, runTargets)? \} = useBatchRun\(\);/);
     expect(code(src)).not.toContain("batchEligible(");
     expect(code(src)).not.toContain("orchestrator.runBatch(batch");
   });

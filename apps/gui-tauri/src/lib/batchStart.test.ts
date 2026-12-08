@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { batchAction, batchLabel } from "./batchStart";
+import { batchAction, batchLabel, gateBatch } from "./batchStart";
 import type { AgentSnapshot, AgentStatus } from "../types";
 
 function agent(
@@ -107,5 +107,22 @@ describe("batchLabel", () => {
     expect(batchLabel({ mode: "none", targets: [] }, 2).titleKey).toBe(
       "agentList.batchTransitioning",
     );
+  });
+});
+
+describe("gateBatch", () => {
+  it("一括の操作が走っている間は、役が何であっても押せない", () => {
+    expect(gateBatch({ mode: "start", targets: ["a"] }, true)).toEqual({ mode: "none", targets: [] });
+    expect(gateBatch({ mode: "stop", targets: ["a"] }, true)).toEqual({ mode: "none", targets: [] });
+  });
+
+  it("走っていなければ役をそのまま返す", () => {
+    const action = { mode: "start" as const, targets: ["a"] };
+    expect(gateBatch(action, false)).toBe(action);
+  });
+
+  it("封じている間の説明は「変更中」（対象が居るとき）", () => {
+    const gated = gateBatch({ mode: "stop", targets: ["a"] }, true);
+    expect(batchLabel(gated, 1).titleKey).toBe("agentList.batchTransitioning");
   });
 });

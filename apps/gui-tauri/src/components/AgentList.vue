@@ -119,7 +119,7 @@ function onSearchEscape(event: KeyboardEvent): void {
 
 /** 見出しの ▶/■。**全体と同じ純関数に部分集合を渡すだけ**（凍結 7）。 */
 function sectionBatch(section: Section<AgentSnapshot>) {
-  const action = batchAction(section.agents);
+  const action = gate(batchAction(section.agents));
   const eligible = section.agents.filter((a) => a.batchStart).length;
   return { action, view: batchLabel(action, eligible) };
 }
@@ -145,7 +145,7 @@ function sectionTitle(section: Section<AgentSnapshot>): string {
 async function runSectionBatch(section: Section<AgentSnapshot>): Promise<void> {
   const { action } = sectionBatch(section);
   if (action.mode === "none") return;
-  await orchestrator.runBatch(action.targets, action.mode === "start");
+  await runTargets(action.targets, action.mode === "start");
 }
 
 /** 全体 ▶ の門（スイッチ）。見出しだけに置く（`GroupDialog` には置かない — 二重管理にしない）。 */
@@ -225,7 +225,7 @@ const runningCount = computed(
 /**
  * 見出しの一括ボタン。対象と役の規則は `useBatchRun`（縦バー `AgentRail.vue` と共有）。
  */
-const { batch, batchView, runBatch } = useBatchRun();
+const { batch, batchView, runBatch, gate, runTargets } = useBatchRun();
 
 /**
  * ID を名前から機械的に導く。**判断役の id とも衝突させない**（Spec 62 — 名前空間は 1 つ。

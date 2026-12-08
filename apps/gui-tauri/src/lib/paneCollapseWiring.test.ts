@@ -64,6 +64,23 @@ describe("paneCollapse: 見出しの左端の矢印", () => {
     expect(toggleAt).toBeLessThan(body.indexOf("<ul"));
   });
 
+  // 2026-12-09 利用者要望 —「左を畳んだときの » は、中央の付箋の » と同じ青にし、触れると青い矩形が出る」。
+  it("畳んでいる側の矢印は accent で、触れると accent の枠が出る（開いている側は今までどおり）", () => {
+    const binding = toggle.match(/:class="\s*collapsed\s*\?\s*'([^']*)'\s*:\s*'([^']*)'/);
+    expect(binding, "collapsed で切り替える :class").not.toBeNull();
+    const [, whenCollapsed, whenOpen] = binding!;
+    expect(whenCollapsed).toContain("text-accent");
+    expect(whenCollapsed).toContain("border-transparent");
+    // 枠の濃さは付箋のタブの触れたときと同じ。光は付けない（初版は実機で「光りすぎ」）。
+    expect(whenCollapsed).toContain("hover:border-accent/60");
+    expect(whenCollapsed).not.toContain("shadow");
+    expect(app).toContain("hover:border-accent/60");
+    expect(whenOpen).toContain("text-ink-dim");
+    expect(whenOpen).not.toContain("border");
+    // 付箋のタブの矢印も同じ色のトークン。
+    expect(app).toContain('class="size-3.5 shrink-0 text-accent"');
+  });
+
   it("矢印は畳む状態の composable を読み書きする（置き場の間で食い違わない）", () => {
     expect(toggle).toContain("usePaneLayout()");
     expect(toggle).toMatch(/@click="toggleCollapse\(pane\)"/);

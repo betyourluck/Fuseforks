@@ -89,6 +89,18 @@ export function batchAction(agents: readonly AgentSnapshot[]): BatchAction {
 }
 
 /**
+ * 一括の操作が走っている間は、役が何であっても「押せない」へ倒す（2026-12-09 利用者要望 —
+ * 「一度押して、起動中は二度押し防止に非活性。停止の時も同じく」）。
+ *
+ * 個体の状態（`starting` / `stopping`）だけでは塞げない。一括は 1 体ずつ順に叩き、1 体ごとに
+ * 状態を取り直すので、まだ叩いていない個体は途中で元の状態（`idle` / `running`）へ戻って見え、
+ * その間ボタンが押せてしまう。走っている事実は呼ぶ側（`useBatchRun`）が持つ。
+ */
+export function gateBatch(action: BatchAction, busy: boolean): BatchAction {
+  return busy ? { mode: "none", targets: [] } : action;
+}
+
+/**
  * ボタンの見た目（記号と説明の辞書キー）。`none` は無効表示の理由も返す。
  *
  * 文字列そのものではなく辞書キー + 引数を返す（Spec 13 P3）。純関数の層は

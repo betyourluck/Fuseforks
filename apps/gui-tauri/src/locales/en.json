@@ -1862,7 +1862,7 @@
       "left": "Expand the servant list",
       "center": "Expand Kizuna and the blackboard"
     },
-    "tabLabel": "Kizuna · Blackboard"
+    "tabLabel": "Center pane"
   },
   "agentRail": {
     "label": "Running servants"
