@@ -555,9 +555,28 @@ pub struct AgentSpec {
     ///
     /// **既定は真。** 既存の村の挙動を変えないため、そして転送自体は正当だから
     /// （利用者の質問を適任へ回す経路がこれ）。偽にしても
-    /// **委譲と並列委譲（`plan`）は残る** — 消えるのは転送だけ。
+    /// **委譲（`ask_*`）は残る** — 消えるのは転送だけ。並列委譲（`plan`）を切るのは
+    /// 別の欄 [`Self::allow_plan`]（Spec 81）で、この欄は `plan` に触らない。
     #[serde(default = "default_true")]
     pub allow_handoff: bool,
+    /// 手分け（`plan` ツール）を提示するか（Spec 81）。
+    ///
+    /// 偽にすると、この個体のモデルには `plan` が提示されず、呼んでも実行されない。
+    /// **委譲（`ask_*`）は残る**（同じ応答で複数呼んでも直列に実行される）。転送は
+    /// [`Self::allow_handoff`] が別に決める。
+    ///
+    /// **`plan_review` とは別の問い。** あちらは「撒く前に人が見るか」で、`plan` を止める
+    /// 働きは無い（外すと確認なしで撒かれる）。起点は実機の報告 —「計画のチェックを
+    /// 外しても束ねができ、確認だけが無くなる」（2026-12-09）。この欄が偽の間、
+    /// `plan_review` は読まれない（値は消さない）。
+    ///
+    /// **既定は真**で、欄の無い `world.json` も真で読む。`skip_serializing_if` は付けない
+    /// （`allow_handoff` と同じ。投影は画面が毎回読むので欄を省けない）。
+    ///
+    /// 偽でも束ねが起きる経路が 2 つある（`data_contract.yaml` の `allow_plan_invariant`）—
+    /// 判断役が規則で撒く束ねと、設定を変える前に提案済みで承認待ちの波。
+    #[serde(default = "default_true")]
+    pub allow_plan: bool,
     /// 黒板ツール（`blackboard`）を提示するか（Spec 55）。
     ///
     /// **既定は真。** 黒板の規約（置き場・綴り・状態）を運ぶのは条例ではなくツールの
@@ -635,6 +654,7 @@ impl AgentSpec {
             enabled_tools: None,
             hears_room_log: true,
             allow_handoff: true,
+            allow_plan: true,
             uses_blackboard: true,
             plan_review: false,
             batch_start: true,
@@ -1355,11 +1375,13 @@ pub struct AgentSnapshot {
     pub enabled_tools: Option<Vec<String>>,
     /// 広場ログを受け取るか。
     pub hears_room_log: bool,
-    /// 転送（`transfer_to_*`）を提示するか。**偽でも委譲と `plan` は残る。**
+    /// 転送（`transfer_to_*`）を提示するか。**偽でも委譲は残る。**（`plan` は `allow_plan`）
     ///
     /// **投影にも要る** — 設定ダイアログは投影から `AgentSpec` を組み直して
     /// 保存するので、ここに無い欄は**保存のたびに既定へ戻る**（Spec 14 P1）。
     pub allow_handoff: bool,
+    /// 手分け（`plan`）を提示するか（Spec 81）。**投影にも要る**（同上）。
+    pub allow_plan: bool,
     /// 黒板ツールを提示するか（Spec 55）。**投影にも要る**（同上）。
     pub uses_blackboard: bool,
     /// plan の編集窓（計画の確認・Spec 43）。**投影にも要る**（同上）。
@@ -1707,7 +1729,7 @@ mod tests {
     /// 足された `allow_handoff` / `plan_review` / `role_id` / `group_id` を数えていなかった
     /// （検算が定数どうしの自己照合で、実際の欄数を見ていなかった）。どれも雛形が
     /// 触らない欄なのでこちら側へ載せ、検算は下でワイヤの鍵の数から取る。
-    const NEVER_APPLIED: [&str; 11] = [
+    const NEVER_APPLIED: [&str; 12] = [
         "connected_agents",
         "work_dir",
         "rag_sources",
@@ -1715,6 +1737,7 @@ mod tests {
         "batch_start",
         "hears_room_log",
         "allow_handoff",
+        "allow_plan",
         "plan_review",
         "role_id",
         "group_id",

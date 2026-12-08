@@ -252,11 +252,18 @@ export interface AgentSpec {
   /**
    * 転送（`transfer_to_*`）をこの個体へ提示するか。**既定は真。**
    *
-   * 偽にすると**転送だけ**が消え、委譲（`ask_*`）と並列委譲（`plan`）は残る。
+   * 偽にすると**転送だけ**が消え、委譲（`ask_*`）は残る。並列委譲（`plan`）を切るのは `allowPlan`。
    * 転送の答えは利用者へ流れ、委譲の答えは依頼主へ戻る — 進行役が前者を
    * 選ぶとオーケストレーションが成立しないので、道具の側で選べなくする。
    */
   allowHandoff: boolean;
+  /**
+   * 手分け（`plan` ツール）を提示するか（Spec 81）。既定 true。
+   *
+   * 偽にすると、この個体には `plan` が出ない。委譲（`ask_*`）は残る。`planReview` は
+   * 「撒く前に人が見るか」で、`plan` を止める働きは無い — 偽の間は読まれない（値は消さない）。
+   */
+  allowPlan: boolean;
   /** 黒板ツール（`blackboard`）を提示するか（Spec 55）。既定 true。 */
   usesBlackboard: boolean;
   /**
@@ -538,11 +545,18 @@ export interface AgentSnapshot {
   /**
    * 転送（`transfer_to_*`）をこの個体へ提示するか。**既定は真。**
    *
-   * 偽にすると**転送だけ**が消え、委譲（`ask_*`）と並列委譲（`plan`）は残る。
+   * 偽にすると**転送だけ**が消え、委譲（`ask_*`）は残る。並列委譲（`plan`）を切るのは `allowPlan`。
    * 転送の答えは利用者へ流れ、委譲の答えは依頼主へ戻る — 進行役が前者を
    * 選ぶとオーケストレーションが成立しないので、道具の側で選べなくする。
    */
   allowHandoff: boolean;
+  /**
+   * 手分け（`plan` ツール）を提示するか（Spec 81）。既定 true。
+   *
+   * 偽にすると、この個体には `plan` が出ない。委譲（`ask_*`）は残る。`planReview` は
+   * 「撒く前に人が見るか」で、`plan` を止める働きは無い — 偽の間は読まれない（値は消さない）。
+   */
+  allowPlan: boolean;
   /** 黒板ツール（`blackboard`）を提示するか（Spec 55）。既定 true。 */
   usesBlackboard: boolean;
   /** plan の編集窓（計画の確認・Spec 43）。**投影にも要る**（保存で消えない）。 */

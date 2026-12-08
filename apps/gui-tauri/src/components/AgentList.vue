@@ -17,11 +17,11 @@ import JudgeList from "./JudgeList.vue";
 import ModelTemplateDialog from "./ModelTemplateDialog.vue";
 import PaneToggle from "./PaneToggle.vue";
 import { useAgentSearch } from "../composables/useAgentSearch";
+import { useBatchRun } from "../composables/useBatchRun";
 import { useHiddenGroups } from "../composables/useHiddenGroups";
 import { useOrchestrator } from "../composables/useOrchestrator";
 import {
   UNASSIGNED,
-  batchEligible,
   commitDrop,
   sectionize,
   type Section,
@@ -223,20 +223,9 @@ const runningCount = computed(
 );
 
 /**
- * 一括ボタンが次に行う操作。規則は lib/batchStart.ts。対象は**個体のトグルと
- * グループのスイッチの 2 段**（`batchEligible`。Spec 51 凍結 7）— 非表示は見ない。
+ * 見出しの一括ボタン。対象と役の規則は `useBatchRun`（縦バー `AgentRail.vue` と共有）。
  */
-const eligibleForBatch = computed(() => batchEligible(state.agents, state.groups));
-const batch = computed(() => batchAction(eligibleForBatch.value));
-
-/** 一括ボタンの記号と説明（押せないときは理由）。 */
-const batchView = computed(() => batchLabel(batch.value, eligibleForBatch.value.length));
-
-/** 一括起動 / 一括停止を実行する。 */
-async function runBatch(): Promise<void> {
-  if (batch.value.mode === "none") return;
-  await orchestrator.runBatch(batch.value.targets, batch.value.mode === "start");
-}
+const { batch, batchView, runBatch } = useBatchRun();
 
 /**
  * ID を名前から機械的に導く。**判断役の id とも衝突させない**（Spec 62 — 名前空間は 1 つ。
@@ -273,6 +262,8 @@ async function submitNew(): Promise<void> {
     enabledTools: null,
     hearsRoomLog: true,
     allowHandoff: true,
+    // 手分け（plan）は既定で許す（Spec 81）— 既存の村と同じ。
+    allowPlan: true,
     usesBlackboard: true,
     // 計画の確認（Spec 43）は既定 OFF — 既存の村の plan の挙動を変えない。
     planReview: false,

@@ -1370,6 +1370,9 @@ pub(super) struct HandoffTools {
     /// 判断役のツール（Spec 62）。**`is_empty` / `offers_plan` / 名簿は数えない** — 判断役は
     /// 会話の相手ではない。ここに載るのは有効な判断役だけ（`judging::judge_entries`）。
     judges: Vec<super::judging::JudgeEntry>,
+    /// **そのターンを走らせている個体**の `AgentSpec::allow_plan`（Spec 81）。接続先の設定ではない。
+    /// 読むのは [`Self::offers_plan`] の 1 式だけ。
+    allow_plan: bool,
 }
 
 impl HandoffTools {
@@ -1385,7 +1388,10 @@ impl HandoffTools {
     /// 会話は表示名で流れるので、説明に名前が無いとモデルは
     /// 「ザリ・ロブステル」と `agent_2` を結び付けられない。実際にそうなっており、
     /// 宛先の取り違えと「自分で全員のセリフを書く」の原因になっていた。
-    pub(super) fn build(targets: &[(AgentId, String)]) -> Self {
+    ///
+    /// **`allow_plan` は必須の引数**（Spec 81）。既定値つきの builder にすると、渡し忘れた
+    /// 呼び出し元は黙って「`plan` を出す」側へ戻る。渡すのは呼ぶ側の個体の設定。
+    pub(super) fn build(targets: &[(AgentId, String)], allow_plan: bool) -> Self {
         const PREFIX: &str = "transfer_to_";
 
         let mut entries: Vec<(String, AgentId, String)> = Vec::with_capacity(targets.len());
@@ -1395,7 +1401,7 @@ impl HandoffTools {
             });
             entries.push((name, target.clone(), display.clone()));
         }
-        Self { entries, judges: Vec::new() }
+        Self { entries, judges: Vec::new(), allow_plan }
     }
 
     /// 判断役のツールを添える（Spec 62）。
@@ -1650,12 +1656,18 @@ impl HandoffTools {
 
     /// `plan` を提示するか。
     ///
-    /// **接続先 2 体以上のときだけ。** 「進行役フラグ」のような設定は足さない —
-    /// トポロジーがそのまま「進行役かどうか」を決める。1 体しか繋がっていない
-    /// エージェントには `ask_*` で足りるので、使えない選択肢のスキーマを
-    /// 毎ターンの固定費として払わせない。
+    /// **個体が手分けを切っておらず、接続先のサーヴァントが 2 体以上のときだけ。**
+    /// 「進行役フラグ」は足していない — 既定ではトポロジーがそのまま「進行役かどうか」を
+    /// 決める。足したのは**使わせない側**の設定 1 つ（`AgentSpec::allow_plan`・Spec 81）。
+    /// 1 体しか繋がっていないエージェントには `ask_*` で足りるので、使えない選択肢の
+    /// スキーマを毎ターンの固定費として払わせない。
+    ///
+    /// **提示・判定・実行の 3 箇所がこの 1 式を読む**（`present_tools` → `plan_specs` /
+    /// `CallRunner::is_runnable` / `CallRunner::on_call`）。式を呼び出し側へ写さない —
+    /// 1 箇所だけ古い式が残ると「出していないのに実行できる」か「出したのに何も起きない」に
+    /// なる（`failures.md` #95 / #96）。
     pub(super) fn offers_plan(&self) -> bool {
-        self.entries.len() >= 2
+        self.allow_plan && self.entries.len() >= 2
     }
 
     /// 並列委譲（`plan`）のツール定義。
@@ -1851,17 +1863,74 @@ mod waiting_chain_tests {
         AgentId::from(id)
     }
 
+    fn two_peers() -> Vec<(AgentId, String)> {
+        vec![(agent("agent_2"), "ジェミー".to_owned()), (agent("agent_3"), "ルナ".to_owned())]
+    }
+
+    /// 手分けを切ると `plan` の定義が出ない（Spec 81）。接続 2 体・許可ありが正の対照。
+    #[test]
+    fn plan_is_offered_only_when_allowed_and_two_peers_are_connected() {
+        let peers = two_peers();
+        assert!(HandoffTools::build(&peers, true).offers_plan());
+        assert_eq!(HandoffTools::build(&peers, true).plan_specs(Language::Ja).len(), 1);
+
+        let off = HandoffTools::build(&peers, false);
+        assert!(!off.offers_plan());
+        assert!(off.plan_specs(Language::Ja).is_empty());
+        assert_eq!(off.ask_specs(Language::Ja).len(), 2, "委譲は残る");
+        assert_eq!(off.specs(Language::Ja).len(), 2, "転送の定義は別の設定が決める");
+
+        assert!(!HandoffTools::build(&peers[..1], true).offers_plan(), "1 体では出ない");
+    }
+
+    /// 手分けを切った個体に残る文は、`plan` を名指しせず、`plan` でしかできないことも指示しない
+    /// （Spec 81 D4）。
+    ///
+    /// **組み立てた結果を読む。** 字面の grep では、`format!` で差し込まれる文を見落とす。
+    /// 見るのは手順の文の全 8 通り（ツールあり × 転送の有無 × 委譲で呼ばれたか × 言語）と、
+    /// `ask_*` / `transfer_to_*` の説明文。語は「`plan` のツール名」「束ね」「並列」と英語の
+    /// 対応語 — どれも今は `plan` の説明文にしか無い。ここが赤くなったら、足した文が
+    /// `plan` を前提にしていないかを読み、前提にしているなら `offers_plan()` で出し分ける。
+    #[test]
+    fn the_remaining_text_never_points_at_plan() {
+        let tools = HandoffTools::build(&two_peers(), false);
+        for language in [Language::Ja, Language::En] {
+            let mut texts = Vec::new();
+            for offer_transfer in [true, false] {
+                for awaiting_reply in [true, false] {
+                    texts.push(tools.protocol_note(true, offer_transfer, awaiting_reply, language));
+                }
+            }
+            texts.extend(tools.ask_specs(language).into_iter().map(|s| s.description));
+            texts.extend(tools.specs(language).into_iter().map(|s| s.description));
+            for text in texts {
+                let lower = text.to_lowercase();
+                for word in ["plan", "bundle", "in parallel", "束ね", "並列", "手分け"] {
+                    // 転送の fan-out の説明「they all receive it in parallel」「並行して届きます」は
+                    // `transfer_to_*` の話で、`plan` の話ではない。転送を出す枝の英語だけに在る。
+                    if word == "in parallel" && lower.contains("call each `transfer_to_*`") {
+                        continue;
+                    }
+                    assert!(!lower.contains(word), "{language:?}: 「{word}」が残っている:\n{text}");
+                }
+            }
+        }
+    }
+
     /// 退避名も既存の名前と照合する（Spec 77 #16）。3 つ目の長い ID の退避名 `transfer_to_agent_2` は
     /// 1 つ目の自然な名前と同じになり、先頭一致の逆引きで長い ID の相手を呼ぶつもりの呼び出しが
     /// `agent_2` へ配送されていた。
     #[test]
     fn a_fallback_name_never_takes_an_existing_name() {
         let long = "x".repeat(60);
-        let tools = HandoffTools::build(&[
-            (agent("agent_2"), "ジェミー".to_owned()),
-            (agent("agent_3"), "ルナ".to_owned()),
-            (agent(&long), "長い名前".to_owned()),
-        ]);
+        let tools = HandoffTools::build(
+            &[
+                (agent("agent_2"), "ジェミー".to_owned()),
+                (agent("agent_3"), "ルナ".to_owned()),
+                (agent(&long), "長い名前".to_owned()),
+            ],
+            true,
+        );
         let names: Vec<&str> = tools.entries.iter().map(|(name, _, _)| name.as_str()).collect();
         let mut unique = names.clone();
         unique.sort_unstable();

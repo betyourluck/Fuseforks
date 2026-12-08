@@ -88,7 +88,7 @@ docker compose run --rm fuseforks check --for serve --data-dir /data --start bat
 |---|---|
 | `SECRET_MISSING` | Add the variable it names to `.env` |
 | `WORK_DIR_MISSING` | Clone into `deploy/work/` (step 3) |
-| `PLAN_REVIEW_WAITS` | Turn off "Review plans" for that servant in the GUI, or add `--bypass-plan-review` to `command` (nobody approves headless) |
+| `PLAN_REVIEW_WAITS` | Turn off "Review before dispatching (plan review)" for that servant in the GUI, or add `--bypass-plan-review` to `command` (nobody approves headless). A servant with "Allow splitting work" unchecked is not reported |
 | `TIMEZONE_MISMATCH` | Set `TZ` in `.env` to `sourceTimeZone` |
 | `MCP_COMMAND_NOT_FOUND` | stdio MCP servers are not in the image. Use a remote MCP server (`type: "http"`) or add it to a derived image |
 | `RUN_COMMAND_NOT_FOUND` | An allowed command is not in the image. Add it to a derived image |

@@ -247,12 +247,15 @@ pub fn headless_preflight(
 
     // 1. 計画の確認（planReview）が ON の個体が起動する集合に居る — 両方・拒否。
     //    波が人の承認を永久に待つ（Spec 43）。通すときは Spec 53 のスイッチを立てるだけ。
+    //    **手分け（allowPlan）を切った個体は拒まない**（Spec 81）— `plan` が提示されないので
+    //    窓が開かない。**接続の数は見ない**: 接続先が 1 体以下の個体も窓を開けないが、線は
+    //    走っている間に足せる。個体の設定は走っている間に変わらない。
     if !view.bypass_plan_review {
         for id in view.start {
             let Ok(record) = world.agent(id) else {
                 continue;
             };
-            if record.spec.plan_review {
+            if record.spec.plan_review && record.spec.allow_plan {
                 out.push(Finding {
                     level: FindingLevel::Reject,
                     code: codes::PLAN_REVIEW_WAITS,
@@ -1017,6 +1020,32 @@ mod tests {
             stdio: Vec::new(),
         };
         let view = only_a.view(HeadlessMode::Serve, &yes_secret, &yes_probe);
+        assert!(headless_preflight(&world, &[], &view).is_empty());
+    }
+
+    /// 1'. 手分けを切った個体は、計画の確認が ON でも拒まない（Spec 81 — 窓が開かない）。
+    /// 接続の数は見ない: 接続 0 の個体でも、手分けが ON なら拒否のまま。
+    #[test]
+    fn plan_review_is_not_rejected_when_the_servant_cannot_plan() {
+        let mut world = village();
+        world.set_reception(Some(&AgentId::from("a"))).unwrap();
+        let mut spec = world.agent(&AgentId::from("b")).unwrap().spec.clone();
+        spec.plan_review = true;
+        spec.connected_agents.clear();
+        world.update_agent(spec.clone()).unwrap();
+        let base = Base {
+            start: ids(&["a", "b"]),
+            stdio: Vec::new(),
+        };
+        let view = base.view(HeadlessMode::Serve, &yes_secret, &yes_probe);
+        assert_eq!(
+            codes_of(&headless_preflight(&world, &[], &view)),
+            vec![codes::PLAN_REVIEW_WAITS],
+            "接続 0 でも、手分けが ON なら拒否のまま"
+        );
+
+        spec.allow_plan = false;
+        world.update_agent(spec).unwrap();
         assert!(headless_preflight(&world, &[], &view).is_empty());
     }
 

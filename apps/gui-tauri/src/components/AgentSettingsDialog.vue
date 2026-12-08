@@ -19,6 +19,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import MarkdownEditor from "./MarkdownEditor.vue";
 import McpOAuthControls from "./McpOAuthControls.vue";
 import { snapshotToSpec } from "../lib/agentSpec";
+import { planHints, servantPeerCount } from "../lib/allowPlan";
 import { unsavedSummary } from "../lib/agentSettingsUnsaved";
 import { avatarHue, avatarInitial } from "../lib/avatar";
 import { compactNumber } from "../lib/format";
@@ -203,6 +204,25 @@ const maxToolIterationsInput = computed({
 
 watch(() => props.agentId, seed, { immediate: true });
 
+/**
+ * 「手分けを許す」まわりの説明文をいつ出すか（Spec 81 D5）。条件は `planHints` の 1 実装 —
+ * 手分けを外しても確認の値は保つので、確認の説明を `planReview` だけで出すと
+ * 「使えません」と「撒く前に提案として止まります」が同時に出る。接続先は判断役を除いて数える
+ * （`plan` が出る条件と同じ数え方）。
+ */
+const planHint = computed(() => {
+  const current = draft.value;
+  if (!current) return { off: false, review: false, needsTwo: false };
+  return planHints({
+    allowPlan: current.allowPlan,
+    planReview: current.planReview,
+    servantPeers: servantPeerCount(
+      current.connectedAgents,
+      state.agents.map((a) => a.id),
+    ),
+  });
+});
+
 /** 未保存の変更があるか。閉じるときの確認に使う。 */
 const dirty = computed(() => {
   const source = agent.value;
@@ -218,6 +238,7 @@ const dirty = computed(() => {
     JSON.stringify(current.enabledTools) !== JSON.stringify(source.enabledTools) ||
     current.hearsRoomLog !== source.hearsRoomLog ||
     current.allowHandoff !== source.allowHandoff ||
+    current.allowPlan !== source.allowPlan ||
     current.planReview !== source.planReview ||
     current.usesBlackboard !== source.usesBlackboard ||
     // 役職だけを変えたときも保存できること。**入れ忘れると、選び直しても
@@ -709,12 +730,33 @@ void loadImageGenActive();
           <p v-if="!draft.allowHandoff" class="mt-0.5 text-[10px] text-ink-dim">
             {{ $t("agentSettings.allowHandoffHint") }}
           </p>
-          <!-- plan の編集窓（Spec 43）。既定 OFF — 既存の村の plan の挙動を変えない。 -->
+          <!--
+            手分け（Spec 81）。上の転送と同じ読み方の「許す」。外すとこの個体に手分けの道具が出ない。
+            既定 ON — 既存の村と同じ。
+          -->
           <label class="mt-1 flex items-center gap-2 text-[12px]">
-            <input type="checkbox" v-model="draft.planReview" />
+            <input type="checkbox" v-model="draft.allowPlan" />
+            <span>{{ $t("agentSettings.allowPlan") }}</span>
+          </label>
+          <p v-if="planHint.off" class="mt-0.5 text-[10px] text-ink-dim" data-plan-hint-off>
+            {{ $t("agentSettings.allowPlanHint") }}
+          </p>
+          <p v-if="planHint.needsTwo" class="mt-0.5 text-[10px] text-ink-dim" data-plan-hint-needs-two>
+            {{ $t("agentSettings.allowPlanNeedsTwo") }}
+          </p>
+          <!--
+            計画の確認（Spec 43）。手分けにぶら下がる補助の設定なので字下げする。手分けを外している間は
+            効かないので押せない（値は保つ — 付け直すと確認つきへ戻る）。既定 OFF。
+          -->
+          <label
+            class="mt-1 ml-5 flex items-center gap-2 text-[12px]"
+            :class="{ 'opacity-50': !draft.allowPlan }"
+            data-plan-review
+          >
+            <input type="checkbox" v-model="draft.planReview" :disabled="!draft.allowPlan" />
             <span>{{ $t("agentSettings.planReview") }}</span>
           </label>
-          <p v-if="draft.planReview" class="mt-0.5 text-[10px] text-ink-dim">
+          <p v-if="planHint.review" class="mt-0.5 ml-5 text-[10px] text-ink-dim" data-plan-hint-review>
             {{ $t("agentSettings.planReviewHint") }}
           </p>
           <!--

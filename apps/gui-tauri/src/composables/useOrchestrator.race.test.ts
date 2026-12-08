@@ -64,6 +64,7 @@ function snapshot(id: string) {
     enabledTools: null,
     hearsRoomLog: true,
     allowHandoff: true,
+    allowPlan: true,
     usesBlackboard: true,
     lastError: null,
   };

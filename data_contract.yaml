@@ -2293,12 +2293,13 @@ enums:
       実体の 6 フィールドとズレた。数え落としは要約から生まれる。
 
       検算は 2 本立てる (片方だけだと表と算式がズレる):
-        - AgentSpec の **16 欄 = 対象外 2 + 入れる 3 + 入れない 11** (Spec 55 P1・2026-09-17 に
-          数え直した。旧記述は「11 欄 = 2 + 3 + 6」で、後から足された allow_handoff /
+        - AgentSpec の **17 欄 = 対象外 2 + 入れる 3 + 入れない 12** (Spec 81 で allow_plan を足した。
+          16 欄 = 2 + 3 + 11 は Spec 55 P1・2026-09-17 に
+          数え直した値。旧記述は「11 欄 = 2 + 3 + 6」で、後から足された allow_handoff /
           plan_review / role_id / group_id を数えていなかった — model.rs の検算が定数どうしの
           自己照合で、実際の欄数を見ていなかったため。**今は左辺を AgentSpec のワイヤの鍵の
           数から取る**ので、欄を足して分類を書き忘れると赤くなる)
-        - 下表は 17 行 = その 16 欄 + construct
+        - 下表は 18 行 = その 17 欄 + construct
           (**ファイルであって AgentSpec の欄ではない**)
           ゆえに表の「入れる」は 4 行 = **RoleDefaults の 4 欄**
 
@@ -2317,6 +2318,7 @@ enums:
         | hears_room_log      | 入れない | コスト設定 (Spec 03)。村の懐事情で決まる|
         | allow_handoff       | 入れない | 転送の提示。その系統での役割の選択 (2026-08-11)。P1 で表へ回収 |
         | plan_review         | 入れない | 計画の確認 (Spec 43)。同上 |
+        | allow_plan          | 入れない | 手分け (plan) の提示 (Spec 81)。同上 |
         | role_id             | 入れない | 流し込みは role_id を触らない (付けるのは呼び出し側)。P1 で表へ回収 |
         | group_id            | 入れない | 所属 (Spec 51)。作成後に人が付ける。P1 で表へ回収 |
         | uses_blackboard     | 入れない | 黒板ツールの提示 (Spec 55)。hears_room_log と同じ個体の運用の選択 |
@@ -2938,7 +2940,8 @@ entities:
       hearsRoomLog: bool            # 広場ログを受け取るか。既定 true (Spec 03)
       usesBlackboard: bool          # 黒板ツール (blackboard) を提示するか。既定 true (Spec 55)。欄の無い旧 world.json は true で読む
       allowHandoff: bool            # 転送 (transfer_to_*) を提示するか。既定 true
-      planReview: bool              # plan の編集窓 (計画の確認)。既定 false (Spec 43)
+      allowPlan: bool               # 手分け (plan ツール) を提示するか。既定 true (Spec 81)。欄の無い旧 world.json は true で読む。**常に書く** (skip しない)
+      planReview: bool              # plan の編集窓 (計画の確認)。既定 false (Spec 43)。allowPlan が偽の個体では読まれない
       batchStart: bool              # 一括起動 (▶) の対象か。既定 true
       # 所属するグループ (Spec 51)。**参照**であってコピーではない (role_id と同じ形)。
       # null = 無所属。World.groups に無い id は無所属として描き、次に所属を書く
@@ -3047,8 +3050,11 @@ entities:
         注入の制御手段は「ファイルを空にする」として既に存在する
     allow_handoff_invariant: |
       allowHandoff は**転送 (transfer_to_*) の提示だけ**を切る (2026-08-11
-      利用者裁定)。**委譲 (ask_*) と並列委譲 (plan) は残る** — 1 つのフラグで
+      利用者裁定)。**委譲 (ask_*) は残る** — 1 つのフラグで
       3 つとも消すと「進行役が誰にも頼めない」に化ける。
+      **並列委譲 (plan) は allowHandoff では切れない。切るのは別の欄 allowPlan**
+      (Spec 81・2026-12-09。下の allow_plan_invariant)。旧記述は「委譲と plan は残る」で、
+      plan を切る手段が無かった。フラグは 2 つに分かれたまま、ask_* はどちらでも消えない。
 
       分ける理由は**答えの行き先が逆**だから:
         transfer_to_*  会話ごと渡す。答えは依頼主へ戻らず**利用者へ流れる**
@@ -3096,6 +3102,41 @@ entities:
       効かない」のどちらかになる (Spec 20 で踏んだ形)。
       **手順の文も揃える** — 提示していない道具を名指しすると、存在しない
       ツールを探させることになる。
+    allow_plan_invariant: |
+      allowPlan は**その個体のモデルへ plan ツールを提示するか**を決める (Spec 81・2026-12-09
+      利用者裁定。起点は実機 —「計画の確認を外しても束ねができ、確認だけが無くなる」。
+      planReview は窓を開けるかの設定で、plan を止める働きは無い)。**既定は真** (既存の村の
+      モデルへ送るものとログは 1 バイトも変わらない)。
+
+      凍結:
+        1. **偽の個体には plan が提示されず、呼んでも実行されない。** 提示・判定・実行の 3 箇所は
+           HandoffTools::offers_plan() の 1 式 (allow_plan && 接続先のサーヴァント 2 体以上) を読む。
+           式を 3 箇所に書かない (ずれると「出していないのに実行できる」か「出したのに何も
+           起きない」= failures.md #95 / #96)
+        2. **値は HandoffTools::build の必須の引数で、渡すのはそのターンを走らせている個体の設定。**
+           接続先の個体の設定は読まない。既定値つきの builder にしない (渡し忘れが旧い挙動へ
+           黙って戻る)
+        3. **ask_* は allowPlan でも allowHandoff でも消えない。** 両方偽の個体が持つ、他の個体へ
+           頼むツールは ask_* (と、繋いでいれば judge_*)。同じ応答の中の複数の ask_* は直列に
+           実行される (同時には撒かれず、束ねの見出しも付かない)
+        4. **提示外の plan を呼んだときの結果は既存の提示外の文のまま。** 「この個体は plan を
+           切られている」と理由を書く文は足さない (設定の存在をモデルへ知らせない — 役職名を
+           知らせない裁定と同じ)
+        5. **planReview の値は消さない。** allowPlan が偽の間は読まれないだけで、付け直すと
+           確認つきへ戻る。画面は disabled で効かないことを示す
+        6. **役職の雛形 (RoleDefaults) には入れない** (role_contract の「入れない」側)。
+           役職を付け替えても値は変わらない
+        7. **ヘッドレスの PLAN_REVIEW_WAITS は planReview && allowPlan の個体だけを拒む。**
+           接続の数は見ない (線は走っている間に足せる。個体の設定は走っている間に変わらない)
+
+      **例外 (allowPlan が偽でも束ねが起きる 2 つ)。「偽なら束ねは 1 つも起きない」とは凍結しない:**
+        a. **判断役の撒き** — judge_* が規則で 2 体以上へ撒いて束ねる (Spec 62)。撒くと決めたのは
+           人が judge.toml に書いた規則で、モデルが選んだ plan ではない。止めるなら規則の宛先を直す
+        b. **設定を変える前に提案済みで承認待ちの波** (Spec 43)。人が計画を見て承認すれば撒かれ、
+           破棄で消える。承認の経路は個体の設定を読み直さない
+
+      旧い版との行き来: v0.2.4 以降の旧版は欄を保持して書き戻すが読まない (旧版で動かしている
+      間は plan が提示される)。v0.2.3 以前は欄ごと消す (#112)。
 
       **診断はログで読める** (2026-08-11 に足した計器):
         handoff: agent=… to=… hop=…                      転送そのもの
@@ -3176,6 +3217,7 @@ entities:
       hearsRoomLog: bool            # 同上
       usesBlackboard: bool          # 同上 (**投影にも要る** — Spec 55)
       allowHandoff: bool            # 同上 (転送を提示するか。**投影にも要る**)
+      allowPlan: bool               # 同上 (手分けを提示するか。**投影にも要る** — 無いと保存のたびに真へ戻る。Spec 81)
       planReview: bool              # 同上 (plan の編集窓。**投影にも要る** — Spec 43)
       batchStart: bool              # 同上 (一括起動 ▶ の対象か。稼働状態は status)
       groupId: AgentGroupId | null  # 同上 (所属。**投影にも要る** — 無いと保存のたびに消える。Spec 51)
@@ -4941,8 +4983,9 @@ entities:
          bootstrap の直後・MCP の接続より前 = ここで止めれば何も外へ出ていない)
       6. **GUI でしか解けない待ちは起動前に名指しで拒む** (headless_preflight = コアの純関数。
          材料はファイルと秘密の有無だけで LLM も MCP も呼ばない)。拒否は 3 つ:
-         計画の確認 (planReview) ON の個体が起動する集合に居る (--bypass-plan-review で通す =
-         Spec 53 のスイッチを立てるだけ) / 起動する集合のテンプレートに選んだストアの秘密が無い /
+         計画の確認 (planReview) ON **かつ手分け (allowPlan) ON** の個体が起動する集合に居る
+         (--bypass-plan-review で通す = Spec 53 のスイッチを立てるだけ。Spec 81 — allowPlan が偽の
+         個体は窓を開けないので拒まない。接続の数は見ない) / 起動する集合のテンプレートに選んだストアの秘密が無い /
          ask で窓口 (reception) が未設定・削除済み。警告 4 つ・情報 2 つは Spec 64 D5 の表が正。
          **行と識別子は 1 対 1 ではない** (P3): 表の 9 行を閉じた識別子 11 個で返す — 拒否
          PLAN_REVIEW_WAITS / SECRET_MISSING / MODEL_TEMPLATE_MISSING (テンプレートが村に無いと秘密の

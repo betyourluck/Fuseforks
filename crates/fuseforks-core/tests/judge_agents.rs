@@ -46,6 +46,30 @@ async fn two_destinations_fan_out_and_bundle_without_a_plan_wave() {
     );
 }
 
+/// 手分け（`plan`）を切った個体から呼んでも、判断役の撒きは束ねて返る（Spec 81 の例外 a）。
+/// 撒くと決めたのは人が書いた規則で、モデルが選んだ `plan` ではない。
+#[tokio::test]
+async fn a_judge_still_fans_out_for_a_servant_that_cannot_plan() {
+    let v = village("fan-noplan", Some(("implement", 0.8)), true, false).await;
+    let coordinator = AgentId::from(COORDINATOR);
+    let snapshot = v.orchestrator.snapshot(&coordinator).await.unwrap();
+    let mut spec = fuseforks_core::model::AgentSpec::new(coordinator.clone(), snapshot.name.clone(), snapshot.model_template_id.clone());
+    spec.connected_agents = snapshot.connected_agents.clone();
+    spec.work_dir = snapshot.work_dir.clone();
+    spec.allow_plan = false;
+    let after = v.orchestrator.update_agent(spec).await.unwrap();
+    assert!(!after.allow_plan, "前提: 手分けを切ってある");
+
+    run(&v).await;
+
+    assert_eq!(deliveries_to(&v, "agent_02").await.len(), 1);
+    assert_eq!(deliveries_to(&v, "agent_03").await.len(), 1);
+    let results = v.tool_results.lock().unwrap().clone();
+    assert_eq!(results.len(), 1);
+    assert!(results[0].contains("## agent_02（イクス）\nワーカーの答え"), "{}", results[0]);
+    assert!(results[0].contains("## agent_03（ザリ）\nワーカーの答え"), "{}", results[0]);
+}
+
 #[tokio::test]
 async fn routing_back_to_the_caller_is_refused_as_a_circular_wait() {
     let v = village("circular", Some(("other", 0.95)), true, false).await;

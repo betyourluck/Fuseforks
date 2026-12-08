@@ -40,6 +40,8 @@ export function snapshotToSpec(
     enabledTools: snapshot.enabledTools ? [...snapshot.enabledTools] : null,
     hearsRoomLog: snapshot.hearsRoomLog,
     allowHandoff: snapshot.allowHandoff,
+    // Spec 81。写さないと保存のたびに既定（true）へ戻る。
+    allowPlan: snapshot.allowPlan,
     usesBlackboard: snapshot.usesBlackboard,
     planReview: snapshot.planReview,
     batchStart: snapshot.batchStart,

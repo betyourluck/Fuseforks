@@ -1086,6 +1086,7 @@ impl World {
             enabled_tools: record.spec.enabled_tools.clone(),
             hears_room_log: record.spec.hears_room_log,
             allow_handoff: record.spec.allow_handoff,
+            allow_plan: record.spec.allow_plan,
             uses_blackboard: record.spec.uses_blackboard,
             plan_review: record.spec.plan_review,
             batch_start: record.spec.batch_start,

@@ -86,7 +86,7 @@ docker compose run --rm fuseforks check --for serve --data-dir /data --start bat
 |---|---|
 | `SECRET_MISSING` | `.env` に出ている変数名を書く |
 | `WORK_DIR_MISSING` | `deploy/work/` にクローンする（手順 3） |
-| `PLAN_REVIEW_WAITS` | GUI でその個体の「計画の確認」を OFF にするか、`command` に `--bypass-plan-review` を足す（ヘッドレスでは誰も承認しない） |
+| `PLAN_REVIEW_WAITS` | GUI でその個体の「撒く前に確認する（計画の確認）」を OFF にするか、`command` に `--bypass-plan-review` を足す（ヘッドレスでは誰も承認しない）。「手分けを許す」を外した個体は対象にならない |
 | `TIMEZONE_MISMATCH` | `.env` の `TZ` を `sourceTimeZone` に合わせる |
 | `MCP_COMMAND_NOT_FOUND` | stdio の MCP は像の中に無い。リモート MCP（`type: "http"`）にするか、派生した像に入れる |
 | `RUN_COMMAND_NOT_FOUND` | 許可したコマンドが像に無い。派生した像に入れる |

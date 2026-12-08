@@ -13,6 +13,7 @@
  *   `RAIL_DRAG_THRESHOLD` 未満の移動で離せばクリック（選択）
  * - 選んでいる個体は accent の輪、応答を作っている個体は右下に点（一覧のカードと同じ読み方）
  * - いちばん上は見出しと同じ高さ 38px の行で、一覧へ戻す矢印（`PaneToggle`）を置く
+ * - その下に一括起動 / 一括停止のボタン（2026-12-09 利用者要望。規則は一覧の見出しと同じ `useBatchRun`）
  *
  * 止まっている個体はここから選べない — 選ぶなら一覧を開く。
  */
@@ -20,6 +21,7 @@ import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 
 import PaneToggle from "./PaneToggle.vue";
+import { useBatchRun } from "../composables/useBatchRun";
 import { useHiddenGroups } from "../composables/useHiddenGroups";
 import { useKizunaDrop } from "../composables/useKizunaDrop";
 import { useOrchestrator } from "../composables/useOrchestrator";
@@ -33,6 +35,8 @@ const orchestrator = useOrchestrator();
 const { state } = orchestrator;
 const hiddenGroups = useHiddenGroups();
 const kizunaDrop = useKizunaDrop();
+/** 一括起動 / 一括停止。対象と役の規則は一覧の見出しのボタンと同じ `useBatchRun`。 */
+const { batch, batchView, runBatch } = useBatchRun();
 
 const agents = computed(() => railAgents(state.agents, state.groups, hiddenGroups.hidden));
 
@@ -125,6 +129,30 @@ function onClick(agent: AgentSnapshot): void {
     <!-- 高さは見出し行と同じ 38px（AgentList のコメント参照）。 -->
     <div class="flex h-[38px] shrink-0 items-center justify-center border-b border-line">
       <PaneToggle pane="left" />
+    </div>
+
+    <!--
+      一括起動 / 一括停止（2026-12-09）。縦バーには稼働中の個体しか並ばないので、全員が止まっていると
+      ここが空になり、起こすには一覧を開くしかなかった。記号・色・押せない理由は一覧の見出しの
+      ボタンと同じ。案内の印（data-tour）は付けない — 印は一覧の側の 1 つだけ。
+    -->
+    <div class="flex shrink-0 justify-center border-b border-line py-1.5">
+      <button
+        type="button"
+        class="rounded border px-1.5 py-0.5 text-xs leading-none transition-colors disabled:opacity-40"
+        :class="
+          batch.mode === 'stop'
+            ? 'border-line text-warn hover:border-warn'
+            : 'border-line text-run hover:border-run'
+        "
+        :disabled="batch.mode === 'none'"
+        :title="$t(batchView.titleKey, batchView.titleParams ?? {})"
+        :aria-label="$t(batchView.titleKey, batchView.titleParams ?? {})"
+        data-rail-batch
+        @click="runBatch"
+      >
+        {{ batchView.icon }}
+      </button>
     </div>
 
     <ul class="flex min-h-0 flex-1 flex-col items-center gap-2 overflow-y-auto py-2">

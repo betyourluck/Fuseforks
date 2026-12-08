@@ -252,7 +252,7 @@ pub fn headless_preflight(world: &World, schedules: &[ScheduledTask], view: &Hos
 
 | 検査 | 対象 | 重さ | 理由 |
 |---|---|---|---|
-| 計画の確認（`planReview`）が ON の個体が起動する集合に居る | 両方 | **拒否**（`--bypass-plan-review` で通す） | 波が人の承認を永久に待つ（Spec 43）。通すときは Spec 53 のスイッチを立てるだけで、新しい機構は無い |
+| 計画の確認（`planReview`）が ON の個体が起動する集合に居る（**→ 2026-12-09 [Spec 81](81_allow-plan.md)**: `planReview && allowPlan` のとき。「手分けを許す」を外した個体は `plan` を呼べないので拒否しない。接続の数は見ない） | 両方 | **拒否**（`--bypass-plan-review` で通す） | 波が人の承認を永久に待つ（Spec 43）。通すときは Spec 53 のスイッチを立てるだけで、新しい機構は無い |
 | 起動する集合のテンプレートに、選んだストアの秘密が無い | 両方 | **拒否** | 1 通目で 401 になり、`echo_on_failure` で偽の応答が返る — ヘッドレスでは誰も画面を見ていない |
 | 窓口（`reception`）が未設定・削除済み | ask | **拒否** | `ask_external` が即座に断る。起動して MCP を繋いでから断るより前で止める |
 | 窓口の接続先（委譲・転送・`plan` の相手）が起動する集合の外 | ask | 情報（`check` と `--verbose` のときだけ表示） | 委譲は `NOT_RUNNING` で返り、窓口が自分で答える。`--start reception` は利用者が選んだ形なので、毎回の警告にはしない |

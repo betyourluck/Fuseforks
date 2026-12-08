@@ -1329,7 +1329,8 @@ pub(super) async fn handle_message(
             .collect()
     };
     let judges = super::judging::judge_entries(shared, &spec.connected_agents).await;
-    let handoffs = HandoffTools::build(&targets).with_judges(judges);
+    // `allow_plan` は**このターンを走らせている個体**の設定（Spec 81）。接続先の設定は読まない。
+    let handoffs = HandoffTools::build(&targets, spec.allow_plan).with_judges(judges);
     // **委譲（`ask` / `plan`）で呼ばれたターンか。** 真なら答えを待っている
     // 相手が居る（`reply_to` はその戻り口）。
     let awaiting_reply = reply_to.is_some();

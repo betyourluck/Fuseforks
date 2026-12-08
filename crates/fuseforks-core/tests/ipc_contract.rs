@@ -217,6 +217,8 @@ fn wire_field_sets_are_frozen() {
         wire_keys(&AgentSpec::new("agent_01", "PlannerAgent", "tpl")),
         vec![
             "allowHandoff",
+            // Spec 81。手分け（plan）の提示。types.ts と snapshotToSpec も同時に足すこと。
+            "allowPlan",
             "batchStart",
             "connectedAgents",
             "enabledTools",
@@ -312,6 +314,7 @@ fn wire_field_sets_are_frozen() {
         enabled_tools: None,
         hears_room_log: true,
         allow_handoff: true,
+        allow_plan: true,
         uses_blackboard: true,
         plan_review: false,
         batch_start: true,
@@ -323,6 +326,8 @@ fn wire_field_sets_are_frozen() {
         wire_keys(&snapshot),
         vec![
             "allowHandoff",
+            // Spec 81。手分け（plan）の提示。types.ts と snapshotToSpec も同時に足すこと。
+            "allowPlan",
             "batchStart",
             "cachedTokens",
             "connectedAgents",
