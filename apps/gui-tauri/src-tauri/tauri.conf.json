@@ -15,7 +15,7 @@
         "title": "Fuseforks",
         "width": 1440,
         "height": 900,
-        "minWidth": 1100,
+        "minWidth": 880,
         "minHeight": 640,
         "decorations": false,
         "dragDropEnabled": false,
