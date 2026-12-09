@@ -59,6 +59,7 @@ Fuseforks/
 │       │   ├── tool_calls.rs        工具调用的参数与输出环（仅限内存。不写入日志也不写入保存目标。[Spec 57](specs/57_tool-call-detail.md)）
 │       │   ├── causal.rs            一个请求的因果时间线（回合记录上的因果与工具区段・组树・遇环即止。纯机制。[Spec 80](specs/80_causal-timeline.md)）
 │       │   ├── tool_image.rs        MCP 工具结果中的图像（格式判定・转为 JPEG・每次请求 20 张・核心层追加的句子。纯机构。[Spec 70](specs/70_mcp-image-results.md)）
+│       │   ├── tool_trace.rs        上一回合调用过的工具一节（名称与次数，放入下一回合的可变上下文。纯机制。[Spec 82](specs/82_tool-use-trace.md)）
 │       │   ├── tools/memory.rs      内置工具: remember（追加到 Memory.md）
 │       │   ├── tools/fs.rs          内置工具: grep / fd / diff（读取系。限定在工作目录内）
 │       │   ├── tools/edit.rs        内置工具: sd / yq（修改系。preview 默认 + 必须 diff）
@@ -613,6 +614,7 @@ SKILL / Construct 标签与判断者编辑对话框中的“用 AI 创建”。
 - **可追溯性**：所有的动作、工具调用、输入输出均被完整记录在案。
 - **状态透明**：通过 `blackboard`、工作状态标签页（PlanWavePane）以及広場ログ，任何时刻都能清晰掌握各サーヴァント的进展。
 - **无状态阻断**：当发生错误或超时（如 hop 超限、Token 预算超限、循环调用拒绝）时，系统会明确记录阻断原因并终止，防止死循环。
+- **上一回合调用过的工具**（[Spec 82](specs/82_tool-use-trace.md)）：历史中每个回合只保留 1 次往返（收到的话和返回的文本），不保留工具结果，也不保留“调用过工具”这一事实。因此在下一回合的输入末尾（发送者信封之前）加入 1 节，列出上一回合调用过的工具名称与次数（`## Record of your previous turn` / 日语村庄为 `## 直前のターンの記録`）。材料只取自对话记录，重启・切换对话・分支后同样出现；不含参数・理由・结果；不加入回复正文，也不出现在会话面板和返回委托方的回答中。上一回合没有调用工具时不出现，发送的字符串不变
 ## LLM 线路层
 
 采用 canonical ⇄ wire 的 adapter 分离架构。orchestrator 仅组合 canonical 类型，方言的差异全部由 adapter 承担。将新增提供商的工作收敛到 1 个 adapter 文件中。

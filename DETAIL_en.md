@@ -67,6 +67,7 @@ Fuseforks/
 │       │   ├── tool_calls.rs        Ring of tool-call arguments and output (memory only; never in the log or the saved conversation. [Spec 57](specs/57_tool-call-detail.md))
 │       │   ├── causal.rs            One request's causal timeline (links and tool segments on turn records, building the tree, stopping at cycles; pure. [Spec 80](specs/80_causal-timeline.md))
 │       │   ├── tool_image.rs        Images in MCP tool results (format check, JPEG re-encoding, 20 per request, the sentences the core adds; pure mechanics. [Spec 70](specs/70_mcp-image-results.md))
+│       │   ├── tool_trace.rs        The section listing the tools called in the previous turn (names and counts, put into the next turn's context; pure. [Spec 82](specs/82_tool-use-trace.md))
 │       │   ├── tools/memory.rs      Built-in tool: remember (appends to Memory.md)
 │       │   ├── tools/fs.rs          Built-in tool: grep / fd / diff (read-only. restricted to work folder)
 │       │   ├── tools/edit.rs        Built-in tool: sd / yq (write. preview default + diff required)
@@ -1689,6 +1690,19 @@ While `sd` / `yq` **partially edit existing files**, `file` operates on **the ex
 Convergence needs a condition before termination. Agents retain the latest `history_turns` (default 8) exchanges and see their own statements as `assistant`. Without history, every turn is a cold start and the same input produces the same output forever, making convergence impossible in principle ([failures.md](failures.md) #12).
 
 **History is scoped to the conversation** (Spec 12). Close the app and reopen it and the previous conversation's history comes back, which is why the first request after a restart is answered in light of what was said before. Starting or stopping an agent does not clear it. To start over, press "New chat" — that is the one operation that marks a break between conversations.
+
+**History keeps one exchange per turn (the message received and the text returned) — neither tool results nor the fact that a tool was called.** So in the next turn an agent cannot check what it called. On 2026-12-09 a coordinator retracted, in the following turn, a verification it had actually requested ("I never asked for it"). The core therefore adds **the names and counts of the tools called in the previous turn** as one section at the end of the next turn's input, just before the sender envelope ([Spec 82](specs/82_tool-use-trace.md)):
+
+```text
+## Record of your previous turn
+Recorded by the core — the tools you called in your previous turn (not text you wrote): ask_agent_9 ×1, file ×3
+```
+
+- **Built only from the conversation record** (the tool spans of the turn record), so the same section appears after a restart, a conversation switch, or a fork. Turns from other conversations are never picked up. Villages without a session store get no section
+- **Names and counts only** (failures and pending approvals are shown as a breakdown; calls stopped by RepeatGuard are not counted). No arguments, reasons, or results. Calls that started another turn (`ask_*` / `plan` / judges) come first; up to 12 names
+- **Never added to the reply text** — the model could not tell it apart from its own past words. It does not appear in the chat pane or in answers to requesters
+- The section stays in history as part of the sent string, so the input cache is not broken. If the previous turn called no tools, there is no section and the sent string is unchanged
+- Measured effect (the real scene, 20 runs each): without the section claude-opus-5-5 retracted its earlier report 17 times and gpt-6.1-terra 9 times; with it, 0 for all four providers
 
 Cycles in the topology itself are **allowed**. Agents going back and forth is this system's purpose; the two layers above are the proper place to stop it. The one run-time exception is a **cycle of waiting** (A waiting on B while B waits on A), which is rejected immediately at delivery ([Spec 44](specs/44_ask-cycle-detection.md)) — cycles of ties are free; only cycles of waiting cannot form.
 
