@@ -5569,6 +5569,16 @@ P4 は D12 どおり単独コミット = revert 単位が撤去に一致）。
   **タグは利用者、publish・winget・tap は Neo** — winget 0.7.3 = PR #491181（`gh repo sync` → `wingetcreate update … --out` で生成して確かめてから
   `wingetcreate submit --token`。`InstallerLocale` 無し・ProductCode は `{6A5AC8BF-…}`・`InstallerSha256` は Release の digest と一致。13:47:51 UTC 提出 =
   publish の 52 秒後。14:39:51 UTC マージ = publish の 53 分後）/ tap `e0ea261`（sha256 は Release API の `digest`）/ LP は `releases/latest` なので触らない
+- **`v0.8.0` = `539c9d0`（2026-12-10 JST タグ。14 コミット・うちコードは 4 本 — [Spec 82](specs/82_tool-use-trace.md)（前のターンで呼んだツールの節を次のターンへ）/
+  畳んだ中央の付箋のタブに計画の確認待ちの件数 / ウィンドウの最小幅 1100 → 880px / 絆の見出し行を狭いときは魂の印と数だけに）**。3 OS 緑（1 度目で通った）・
+  アセット 7 件・publish 2026-12-09 18:50:46 UTC。パスにもプロセスにも触れていないので Docker の Linux では回していない。0.7 系から 0.8 へのマイナーの繰り上げ
+  （サーヴァントが受け取る入力の形が変わる版）。ノートは英・中・日の 3 部で、主題は Spec 82（P0 の再現で Claude Opus 5.5 が節なし 17/20 → 節あり 0/20 で取り消し）、
+  「利用者が負う条件」5 つ（ツールを呼んだ次のターンは入力が 1 行増える・送り先は増えない / 節は会話の履歴と JSONL の書き出しに残る / 材料は v0.7.6 以降に
+  保存されたターン / 新しい最小幅では既定のペイン幅だと中央が約 36px / 手で確かめた範囲 — ザリの取り消し無し・キャッシュ・再起動の後の節。教訓の行と切り分けて
+  いないこと、中央のタブの件数・細い窓・絆の見出し行は手で見ていないことも書いた）。中文のノートではサーヴァント名を Zari / Muse のまま書き、中文の村では節が英語に
+  なることを添えた。**タグは利用者、ノート・publish・winget・tap は Neo** — winget 0.8.0 = PR #501787（`gh repo sync` → `wingetcreate update … --out` で
+  生成して確かめてから `wingetcreate submit --token`。`InstallerLocale` 無し・ProductCode は `{1CC42703-…}`・`InstallerSha256` は Release の digest と一致。
+  18:51:31 UTC 提出 = publish の 45 秒後。マージ待ち）/ tap `7d84b10`（sha256 は Release API の `digest`）/ LP は `releases/latest` なので触らない
 - **`v0.7.9` = `6a01f2c`（2026-12-09 JST タグ。8 コミット・うちコードは 5 本 — 答えの通知に答えの先頭 200 字 / 左と中央のペインを畳む・
   会話ペインの読む幅 / 縦バーのアイコンの drop / [Spec 81](specs/81_allow-plan.md)（手分けを個体ごとに切る）と縦バーの一括ボタン /
   一括ボタンの二度押し防止・付箋のタブ「中央ペイン」・畳んだ左の矢印の色）**。3 OS 緑（1 度目で通った）・アセット 7 件・
