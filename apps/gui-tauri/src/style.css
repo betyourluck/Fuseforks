@@ -405,6 +405,47 @@ body.kizuna-drop-target * {
 }
 
 /*
+ * サーヴァントの絆の見出し行（2026-12-10 利用者要望）。
+ *
+ * 中央ペインを縮めると「サーヴァントの絆 サーヴァント 9 / 絆 12（うち双方向 4）」がはみ出していた。
+ * 幅が足りないときは題と文を外し、魂の印と数だけ（`9 / 12 (4)`）にする。全文は狭い側のホバーと
+ * 読み上げに残す。仕組みは下段の見出し行と同じ container query（測るのは見出し行の中身の幅）。
+ *
+ * **閾値は言語で 2 段。** 2 桁の数で全部出た形の幅を字幅から見積もった — 日本語は約 362px、
+ * 英語は約 292px、中文は約 261px（矢印と隙間を含む）。日本語がいちばん長いので、名指しで狭くするのは
+ * 英語と中文で、**長さの分からない言語は広い側**（下段の見出し行と同じ向き）。
+ * 狭い側を既定にする（container query が効かなければ印と数のまま）。
+ */
+.kizuna-header {
+  container-type: inline-size;
+  container-name: kizuna-header;
+}
+
+.kizuna-head-wide {
+  display: none;
+}
+
+@container kizuna-header (min-width: 310px) {
+  :root:is(:lang(en), :lang(zh)) .kizuna-head-wide {
+    display: inline;
+  }
+
+  :root:is(:lang(en), :lang(zh)) .kizuna-head-narrow {
+    display: none;
+  }
+}
+
+@container kizuna-header (min-width: 380px) {
+  .kizuna-head-wide {
+    display: inline;
+  }
+
+  .kizuna-head-narrow {
+    display: none;
+  }
+}
+
+/*
  * 会話バブル内の Markdown 描画（ChatPanel の .md-body、v-html で挿す）。
  *
  * v-html の中身には Vue の scoped 属性が付かないため、ここ（グローバル）に置く。

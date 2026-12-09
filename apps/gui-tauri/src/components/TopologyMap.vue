@@ -229,6 +229,14 @@ const bidirectionalCount = computed(
   () => Object.values(edges.value).filter((e) => e.bidirectional).length,
 );
 
+/** 見出しの全文。狭い見出し（魂の印と数だけ）のホバーと読み上げに使う。 */
+const summaryFull = computed(() => {
+  const head = `${t("map.heading")} ${t("map.summary", { nodes: visible.value.length, edges: tieCount.value })}`;
+  return bidirectionalCount.value
+    ? `${head} ${t("map.bidirectional", { count: bidirectionalCount.value })}`
+    : head;
+});
+
 const running = (id: AgentId) =>
   state.agents.some((a) => a.id === id && a.status === "running");
 
@@ -781,16 +789,38 @@ onBeforeUnmount(() => {
   <div class="flex h-full flex-col">
     <!-- 高さは 4 ペイン共通の 38px 固定（AgentList のコメント参照）。 -->
     <header
-      class="flex h-[38px] shrink-0 items-center gap-2 border-b border-line px-3 text-xs text-ink-dim"
+      class="kizuna-header flex h-[38px] shrink-0 items-center gap-2 border-b border-line px-3 text-xs whitespace-nowrap text-ink-dim"
     >
       <!-- 畳む矢印（2026-12-07）。絆と下段（黒板・作業状況）をまとめて畳む。戻す口は会話ペインの左端の付箋のタブ。 -->
       <PaneToggle pane="center" class="-ml-1" />
-      <span class="font-medium text-ink">{{ $t("map.heading") }}</span>
-      <span>
+      <!-- 広いときは題と件数の文、狭いときは魂の印と数だけ（2026-12-10。`style.css` の `.kizuna-header`）。 -->
+      <span class="kizuna-head-wide font-medium text-ink">{{ $t("map.heading") }}</span>
+      <span class="kizuna-head-wide">
         {{ $t("map.summary", { nodes: visible.length, edges: tieCount }) }}
         <span v-if="bidirectionalCount" class="text-ink">
           {{ $t("map.bidirectional", { count: bidirectionalCount }) }}
         </span>
+      </span>
+      <span
+        class="kizuna-head-narrow inline-flex items-center gap-1"
+        :title="summaryFull"
+        :aria-label="summaryFull"
+        data-kizuna-summary-narrow
+      >
+        <svg
+          class="size-3.5 shrink-0 text-ink"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M12 3c1.2 2.6-.4 4.2 1.6 6.6C15.4 11.8 17 13.6 17 16a5 5 0 0 1-10 0c0-3 2.4-5 3.8-7.4C11.8 7 11.2 5 12 3z" />
+          <path d="M14 16a2 2 0 1 1-2-2" />
+        </svg>
+        <span aria-hidden="true">{{ visible.length }} / {{ tieCount }}<template v-if="bidirectionalCount"> ({{ bidirectionalCount }})</template></span>
       </span>
       <!-- 接続モードの案内。起点の輪と対で、いま何を待っているかを示す。 -->
       <span v-if="linkSource" class="min-w-0 truncate text-accent" data-kizuna-link-hint>
