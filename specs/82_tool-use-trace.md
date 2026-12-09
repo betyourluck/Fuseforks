@@ -1,7 +1,7 @@
 # Spec 82: 履歴に「このターンで呼んだツール」の印を残す
 
 - 状態: **Draft rev3**（2026-12-09 起票 → 2026-12-10 に査読 2 件・指摘 20 点を実コードに当てて rev2。表は Notes 4。
-  **置き場を A 案（assistant の席）から B 案（次のターンの user の席）へ反転した。** → 同日 rev3 = 未決 3 つを推しのとおりに閉じた。未決 0 → **P0 完了**（実測は「P0 の結果」。`data_contract.yaml` に `tool_trace_contract` を凍結）。次は P1）
+  **置き場を A 案（assistant の席）から B 案（次のターンの user の席）へ反転した。** → 同日 rev3 = 未決 3 つを推しのとおりに閉じた。未決 0 → **P0 完了**（実測は「P0 の結果」。`data_contract.yaml` に `tool_trace_contract` を凍結）→ **P1 完了**（同日。コア — 記録は「P1 実装記録」）。次は P2（台帳））
 - 起点: 利用者の実機（2026-12-09 05:00〜05:02・開発ビルド）と裁定「履歴の印の件は別に起票して」
 - 関連: `failures.md` #82（画像を履歴から外したら、画像があったという事実まで消えた）/ #45（送った文字列をそのまま履歴へ積む）/
   #71（計器がモデルの出力経由で秘密を運ぶ）/ [Spec 26](26_sender-envelope-integrity.md)（封筒の無害化）/
@@ -216,15 +216,38 @@ gpt-6.1-terra / gemini-4-neon / muse-spark は問いの 10 個では節の有無
 
 ### P1 コア
 
-- [ ] 純関数 `tool_trace::render(tools: &[ToolSpan], dropped: u32, language) -> Option<String>`（名前ごとの畳み・子を持つ名前を先・
+- [x] 純関数 `tool_trace::render(tools: &[ToolSpan], dropped: u32, language) -> Option<String>`（名前ごとの畳み・子を持つ名前を先・
   内訳・`Blocked` を数えない・上限 12・呼んでいなければ `None`）
-- [ ] `SessionStore::last_turn_of(session, agent_id) -> CoreResult<Option<TurnRecord>>`（逆向き走査・最初の 1 件）
-- [ ] `build_prompt` で可変文脈へ節を足す（会話の記録が無ければ足さない）
-- [ ] テスト（先に赤）: 次のターンのプロンプトの user 発話に節がある / 履歴の `replied` が変わらない / 利用者へ届く `AgentMessage` と
+- [x] `SessionStore::last_turn_of(session, agent_id) -> CoreResult<Option<TurnRecord>>`（逆向き走査・最初の 1 件）
+- [x] `build_prompt` で可変文脈へ節を足す（会話の記録が無ければ足さない）
+- [x] テスト（先に赤）: 次のターンのプロンプトの user 発話に節がある / 履歴の `replied` が変わらない / 利用者へ届く `AgentMessage` と
   依頼主へ返る `Reply` に節が無い / 直前のターンがツールを呼んでいなければ `sent` がバイト等価（日英）/ 再起動の後も節が出る /
   止まったターン（打ち切り・承認待ち）の次のターンにも出る / 引数の文字列が節に出ない / 13 種で `ask_*` が先頭 12 に残る /
   `Blocked` だけのターンの次は節が無い / 別の会話のターンを拾わない
-- [ ] 履歴・可変文脈の文字列を逐語で固定している既存のテストを数える（golden・`PromptProbeBackend` 系）
+- [x] 履歴・可変文脈の文字列を逐語で固定している既存のテストを数える（golden・`PromptProbeBackend` 系）
+
+#### P1 実装記録（2026-12-10）
+
+- **置いたもの 3 つ**: `crates/fuseforks-core/src/tool_trace.rs` の `render`（純関数・上限 `MAX_TRACE_ITEMS` = 12）/
+  `SessionStore::last_turn_of`（後ろから走査して、その個体の最初の `Record::Turn` で止まる）/ `turn.rs` の
+  `previous_turn_trace` を `build_prompt` の封筒の直前で呼ぶ。保存先の無い村・会話 ID の無い参照では何も読まず、
+  記録を読めなかったときは WARN を 1 行出して節を出さない
+- **D1 の「開いていない会話のターン」は分岐を持たない** — 材料を毎回このターンの根の会話（`session.id()`）の記録から
+  引くので、開いている会話かどうかで経路が分かれない
+- **契約の文面を 1 つ足した** — 英語の省略の 1 件は `(the record omitted 1 call)`（`calls` のままだと文法が崩れる）、
+  前に空白 1 つ。日本語の内訳と省略は全角の括弧で空白を挟まない（`data_contract` の凍結 6 に追記）
+- **テスト**: 単体 = `tool_trace` 7 本・`last_turn_of` 1 本。結合 = `tests/tool_trace.rs` 6 本（次のターンの節と封筒の前の位置・
+  replied は「答えです」のまま・会話ペインの発話に節が無い・ask の引数の文字列が要求に出ない / 呼ばなければ同じ文の 2 ターンで
+  user 発話がバイト等価（日英）/ 英語の村 / 再起動の後 / 設定エラーで止まったターンの次 — 1 本目が `Failed` で区間を持つことも
+  確かめる / 新しい会話では前の会話のターンを拾わない）。**先に骨だけ（`None` を返す）で回し、節があることを確かめる単体 5 本・
+  結合 4 本・`last_turn_of` 1 本が赤になるのを見てから実装した**
+- **承認待ちと打ち切りで止まったターンは結合テストにしていない** — 4 出口はどれも `settle_turn` が同じ関数で
+  `Record::Turn.tools` を書くので、失敗の 1 本で経路を代表させた（`ApprovalPending` の数え方は単体が持つ）
+- **変異 4 回とも予測どおり** — 差し込みを外す → 結合 4 本 / `Blocked` も数える → 単体 2 本 / 子を持つ名前を先にしない →
+  単体 2 本 / `last_turn_of` が個体を見ない → 単体 1 本（結合は緑のまま — 子のターンは親より先に記録されるので、
+  直前の `Record::Turn` がたまたま本人のものになる）。復元は SHA で確認
+- **既存の逐語のテストは 1 本も直していない** — golden と `PromptProbeBackend` 系は最初のターンか、ツールを呼ばないターンしか
+  組まないので、節が出る条件に入らない。GUI 以外のワークスペース全体で 97 バイナリ・1,727 本緑・clippy（`--all-targets`）0
 
 ### P2 台帳
 

@@ -6818,7 +6818,8 @@ conversation_termination:
 
   tool_trace_contract: |
     直前のターンで呼んだツールの名前を、同じ個体の同じ会話の次のターンの可変文脈に 1 節として入れる
-    (Spec 82 rev3、2026-12-10 凍結)。**本節は実装より先に凍結した契約で、着地は P1〜P3。**
+    (Spec 82 rev3、2026-12-10 凍結)。**本節は実装より先に凍結した契約。P1 (コア) は 2026-12-10 に着地 —
+    tool_trace.rs の render / SessionStore::last_turn_of / turn.rs の previous_turn_trace。P2 台帳・P3 実機は未。**
     動機: 各ターンの履歴に積むのは 1 往復 (届いた発話 / 返した文) だけで、ツールを呼んだ事実が履歴に残らない。
     2026-12-09 05:01 に進行役が、実際に頼んだ検証 (ask_agent_9) を「頼んでいなかった」と取り消した。
     P0 の実測 (実物の 05:01 の要求・system_digest 一致・各 20 回): 節なしで claude-opus-5-5 が 17/20・
@@ -6849,7 +6850,8 @@ conversation_termination:
         ## Record of your previous turn
         Recorded by the core — the tools you called in your previous turn (not text you wrote): {items}
       項目 = `{name} ×{n}`、内訳 `{name} ×{n} ({f} failed, {a} awaiting approval)`、超過 `, and {k} more`、
-      省略 `(the record omitted {d} calls)`
+      省略は前に空白 1 つで `(the record omitted {d} calls)` (d = 1 のときは `(the record omitted 1 call)`)。
+      ja の内訳と省略は全角の括弧で空白を挟まない
     凍結 7 (バイト等価): 直前のターンが数える呼び出しを 1 本も持たない (Blocked だけも含む) なら節ごと出さない —
       そのとき sent は日英とも Spec 82 以前と 1 バイトも変わらない。システムプロンプト (安定プレフィックス) には
       何も足さない

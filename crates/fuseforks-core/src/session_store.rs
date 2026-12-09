@@ -901,6 +901,31 @@ impl SessionStore {
         }
     }
 
+    /// その個体の**最後の** `Record::Turn`（Spec 82 凍結 2 — 次のターンの節の材料）。
+    ///
+    /// 後ろから走査して、`agent_id` の一致する最初の 1 件で止まる。個体のターンは直列なので、
+    /// 次のターンを組むときに引くとそれが直前のターン。他の個体・他の会話のターンは拾わない。
+    ///
+    /// # Errors
+    /// セッションが存在しない、または読み込みに失敗した場合。
+    pub fn last_turn_of(&self, session_id: &str, agent_id: &str) -> CoreResult<Option<TurnRecord>> {
+        self.ensure_exists(session_id)?;
+        let txn = self.db.begin_read().map_err(|e| self.err("開始", e))?;
+        let records = txn.open_table(RECORDS).map_err(|e| self.err("読み込み", e))?;
+        let range = records
+            .range((session_id, 0u64)..=(session_id, u64::MAX))
+            .map_err(|e| self.err("読み込み", e))?;
+        for entry in range.rev() {
+            let (_, value) = entry.map_err(|e| self.err("読み込み", e))?;
+            if let Record::Turn(turn) = serde_json::from_slice::<Record>(value.value())?
+                && turn.agent_id == agent_id
+            {
+                return Ok(Some(*turn));
+            }
+        }
+        Ok(None)
+    }
+
     /// 分岐できる地点を古い順で返す（Spec 12 P3）。
     ///
     /// 候補は**ユーザー発話だけ**。返る [`ForkPoint::at_seq`] は
@@ -1603,6 +1628,42 @@ mod tests {
             tools: Vec::new(),
             tools_dropped: 0,
         }
+    }
+
+    /// その個体の最後のターンだけを引く（Spec 82 凍結 2）。他の個体のターンと、
+    /// ターンの後に書かれた発話・往復を飛ばす。
+    #[test]
+    fn last_turn_of_returns_the_latest_turn_of_that_agent_only() {
+        let dir = TempDir::new();
+        let store = SessionStore::open(dir.db()).expect("開けること");
+        let id = store.create_session(None).expect("作れること");
+        assert_eq!(store.last_turn_of(&id, "agent_01").unwrap(), None, "ターンが無ければ None");
+
+        let mut first = sample_turn(TurnStop::Completed);
+        first.model = "1 回目".to_owned();
+        store.append(&id, &Record::turn(first)).unwrap();
+        let mut second = sample_turn(TurnStop::Completed);
+        second.model = "2 回目".to_owned();
+        store.append(&id, &Record::turn(second)).unwrap();
+        let mut other = sample_turn(TurnStop::Completed);
+        other.agent_id = "agent_02".to_owned();
+        store.append(&id, &Record::turn(other)).unwrap();
+        store
+            .append(&id, &Record::exchange(&agent(), "送った", "返った"))
+            .unwrap();
+        store.append(&id, &Record::message(user_message("次"))).unwrap();
+
+        let latest = store.last_turn_of(&id, "agent_01").unwrap().expect("ある");
+        assert_eq!(latest.model, "2 回目");
+        assert_eq!(store.last_turn_of(&id, "agent_02").unwrap().unwrap().agent_id, "agent_02");
+        assert_eq!(store.last_turn_of(&id, "agent_03").unwrap(), None);
+
+        let other_session = store.create_session(None).expect("作れること");
+        assert_eq!(
+            store.last_turn_of(&other_session, "agent_01").unwrap(),
+            None,
+            "別の会話のターンは拾わない"
+        );
     }
 
     /// **`Turn` は履歴の入力にならない**（Spec 39 D2）。復元・末尾の会話ログ・

@@ -100,6 +100,7 @@ pub mod tool;
 pub mod tool_calls;
 pub mod tool_image;
 pub mod tool_reason;
+pub mod tool_trace;
 pub mod tools;
 pub mod world;
 

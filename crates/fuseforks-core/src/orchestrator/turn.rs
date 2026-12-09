@@ -3471,6 +3471,17 @@ async fn build_prompt(
         });
     }
 
+    // 直前のターンで呼んだツール（Spec 82・tool_trace_contract）。他の可変文脈の後・封筒の直前。
+    //
+    // 履歴の 1 往復はツールを呼んだ事実を持たないので、モデルは自分の過去の報告を裏付けにできず、
+    // 実際に頼んだ検証を「頼んでいなかった」と取り消した（2026-12-09 05:01）。材料は会話の記録の
+    // `Record::Turn.tools` だけで、メモリに状態を持たない（再起動・会話の切り替え・分岐で同じものが
+    // 組める）。**送る前に確定して `sent` に畳まれる**ので、入力キャッシュは外れない（#45）。
+    // assistant の席（replied）には 1 字も足さない — 自分の過去の発言と区別できなくなる。
+    if let Some(section) = previous_turn_trace(shared, agent_id, session, language) {
+        context.push(section);
+    }
+
     // 可変の文脈と今回の受信を **1 本の user 発話**に畳んで送る。
     //
     // **送った文字列をそのまま履歴へ積む**（下の push_exchange へ渡す）。
@@ -3511,6 +3522,30 @@ async fn build_prompt(
         system_digest,
         history_depth,
         user_images,
+    }
+}
+
+/// 直前のターンの節（Spec 82 凍結 2）。その個体の、このターンの根の会話での最後の
+/// `Record::Turn` から組む。保存先の無い村・読めなかった記録では出さない（記録が正本）。
+fn previous_turn_trace(
+    shared: &Shared,
+    agent_id: &AgentId,
+    session: &super::SessionRef,
+    language: crate::world::Language,
+) -> Option<String> {
+    let store = shared.sessions.as_ref()?;
+    let session_id = session.id()?;
+    match store.last_turn_of(session_id, agent_id.as_str()) {
+        Ok(turn) => {
+            let turn = turn?;
+            crate::tool_trace::render(&turn.tools, turn.tools_dropped, language)
+        }
+        Err(err) => {
+            note!(
+                "WARN session store: 会話 `{session_id}` の直前のターンを読めませんでした: agent={agent_id} {err}"
+            );
+            None
+        }
     }
 }
 
