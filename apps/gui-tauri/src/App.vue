@@ -61,6 +61,7 @@ import {
 } from "./lib/closeConfirm";
 import { formatError } from "./lib/errorText";
 import { centerTabLeft, paneColumns, visibleSplitters } from "./lib/paneLayout";
+import { pendingWaveCount } from "./lib/wavesBadge";
 import { TOUR_DONE_KEY, shouldShowTour } from "./lib/tour";
 import { askConfirm } from "./composables/useConfirm";
 import { useJudgeDialog } from "./composables/useJudgeDialog";
@@ -199,6 +200,14 @@ const columns = computed(() => paneColumns(layout, collapse));
 const splitters = computed(() => visibleSplitters(collapse));
 /** 中央を戻す付箋のタブの左端 = 会話ペインの左端（列と同じ数から組む）。 */
 const centerTabX = computed(() => centerTabLeft(layout, collapse));
+// 畳んだ中央に計画の確認待ちがあれば、付箋のタブに件数の印を出す（2026-12-10）。編集パネルは中央の
+// 下段に住むので、畳んでいる間は「作業状況」タブの印も見えない。数えるのは下段のタブと同じ 1 実装。
+const centerTabPending = computed(() => pendingWaveCount(state.planWaves));
+const centerTabTitle = computed(() =>
+  centerTabPending.value > 0
+    ? t("paneToggle.expandPending", { count: centerTabPending.value })
+    : t("paneToggle.expand.center"),
+);
 
 /** 中央ペインの上下分割（Spec 08）。上段 = サーヴァントの絆 / 下段 = 黒板・作業状況のタブ。 */
 const centerRows = computed(
@@ -491,11 +500,13 @@ onBeforeUnmount(() => {
     <button
       v-if="collapse.center"
       type="button"
-      class="center-tab absolute top-[50px] z-20 flex flex-col items-center gap-1.5 rounded-r-lg border border-l-0 border-line bg-surface-2 px-1 py-2 text-[11px] text-ink-dim shadow-md transition-colors hover:border-accent/60 hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+      class="center-tab absolute top-[50px] z-20 flex flex-col items-center gap-1.5 rounded-r-lg border border-l-0 bg-surface-2 px-1 py-2 text-[11px] shadow-md transition-colors hover:border-accent/60 hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+      :class="centerTabPending > 0 ? 'border-accent/60 text-accent' : 'border-line text-ink-dim'"
       :style="{ left: `${centerTabX}px` }"
-      :title="$t('paneToggle.expand.center')"
-      :aria-label="$t('paneToggle.expand.center')"
+      :title="centerTabTitle"
+      :aria-label="centerTabTitle"
       aria-expanded="false"
+      :data-pending="centerTabPending > 0 ? centerTabPending : undefined"
       data-center-tab
       @click="toggleCollapse('center')"
     >
@@ -515,6 +526,13 @@ onBeforeUnmount(() => {
       <span class="tracking-widest whitespace-nowrap [writing-mode:vertical-rl]" aria-hidden="true">{{
         $t("paneToggle.tabLabel")
       }}</span>
+      <!-- 計画の確認待ちの件数。丸めない（下段の「作業状況」タブの印と同じ形）。 -->
+      <span
+        v-if="centerTabPending > 0"
+        data-center-tab-pending
+        class="rounded-full bg-accent px-1.5 text-[10px] font-semibold text-surface-0"
+        aria-hidden="true"
+      >{{ centerTabPending }}</span>
     </button>
   </div>
 

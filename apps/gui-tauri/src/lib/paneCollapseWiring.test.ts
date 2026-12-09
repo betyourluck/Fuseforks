@@ -124,6 +124,19 @@ describe("paneCollapse: App.vue のグリッド", () => {
     expect(tagWith(body, "gridTemplateColumns: columns")).toMatch(/class="grid relative/);
   });
 
+  it("付箋のタブ: 計画の確認待ちがあれば件数と accent。数えるのは下段のタブと同じ pendingWaveCount", () => {
+    const tab = tagWith(body, "data-center-tab");
+    expect(app).toContain("pendingWaveCount(state.planWaves)");
+    expect(tab).toContain(":class=\"centerTabPending > 0 ? 'border-accent/60 text-accent' : 'border-line text-ink-dim'\"");
+    expect(tab).toContain(':title="centerTabTitle"');
+    // 色は排他の 2 組。固定の class に text-ink-dim / border-line を残すと accent と同じ強さで競る。
+    expect(tab).not.toMatch(/\sclass="[^"]*\btext-ink-dim\b/);
+    expect(tab).not.toMatch(/\sclass="[^"]*\bborder-line\b/);
+    const badge = body.slice(body.indexOf("data-center-tab-pending") - 200, body.indexOf("data-center-tab-pending") + 200);
+    expect(badge).toContain('v-if="centerTabPending > 0"');
+    expect(app).toContain('t("paneToggle.expandPending", { count: centerTabPending.value })');
+  });
+
   it("グリッドの子の並びは 左 / 左の仕切り / 中央 / 右の仕切り / 右（列の並びと同じ。タブは最後）", () => {
     const order = [
       body.indexOf("<AgentList"),
@@ -159,6 +172,7 @@ describe("paneCollapse: 辞書", () => {
     ["paneToggle", "expand", "left"],
     ["paneToggle", "expand", "center"],
     ["paneToggle", "tabLabel"],
+    ["paneToggle", "expandPending"],
     ["agentRail", "label"],
   ];
 

@@ -1862,6 +1862,7 @@
       "left": "Expand the servant list",
       "center": "Expand Kizuna and the blackboard"
     },
+    "expandPending": "Expand Kizuna and the blackboard ({count} plan(s) waiting for review)",
     "tabLabel": "Center pane"
   },
   "agentRail": {
