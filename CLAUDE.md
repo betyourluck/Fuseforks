@@ -992,7 +992,8 @@ repos/betyourluck/winget-pkgs/git/refs/heads/master -f sha=<本家の先頭> -F 
 0.7.7 = PR #498664（2026-12-06 17:37 UTC 提出 = publish の 57 秒後。wingetcreate で通った。2026-12-06 18:35 UTC マージ = publish の 59 分後）/
 0.7.8 = PR #498710（2026-12-06 20:03 UTC 提出 = publish の 45 秒後。wingetcreate で通った。2026-12-06 21:02 UTC マージ = publish の 1 時間後。2026-12-07 に利用者が winget から入れた）/
 0.7.9 = PR #500717（2026-12-08 20:32 UTC 提出 = publish の 42 秒後。wingetcreate で通った。2026-12-09 02:02 UTC マージ = publish の 5 時間 31 分後）/
-0.8.0 = PR #501787（2026-12-09 18:51 UTC 提出 = publish の 45 秒後。wingetcreate で通った。2026-12-10 00:59 UTC マージ = publish の 6 時間 9 分後）。** 所要を測れた update PR
+0.8.0 = PR #501787（2026-12-09 18:51 UTC 提出 = publish の 45 秒後。wingetcreate で通った。2026-12-10 00:59 UTC マージ = publish の 6 時間 9 分後）/
+0.8.1 = PR #504794（2026-12-12 20:59 UTC 提出 = publish の 40 秒後。wingetcreate で通った。マージ待ち）。** 所要を測れた update PR
 （0.1.12 / 0.2.0〜0.2.5 / 0.3.2〜0.3.7 / 0.4.0 / 0.5.0 / 0.6.0〜0.6.9 / 0.7.0〜0.7.9 / 0.8.0）は、**0.3.4 を除く全部が 46 分〜6 時間 9 分・
 中央値 1 時間前後、0.3.4 だけ 29 時間**。自動検証は毎回 1 時間以内に終わり、幅を作っているのは人の承認の待ち。
 **古い版は壊れずに止まる**（エラーが出ないので気づく契機が無い）ので、
@@ -5570,6 +5571,17 @@ P4 は D12 どおり単独コミット = revert 単位が撤去に一致）。
   **タグは利用者、publish・winget・tap は Neo** — winget 0.7.3 = PR #491181（`gh repo sync` → `wingetcreate update … --out` で生成して確かめてから
   `wingetcreate submit --token`。`InstallerLocale` 無し・ProductCode は `{6A5AC8BF-…}`・`InstallerSha256` は Release の digest と一致。13:47:51 UTC 提出 =
   publish の 52 秒後。14:39:51 UTC マージ = publish の 53 分後）/ tap `e0ea261`（sha256 は Release API の `digest`）/ LP は `releases/latest` なので触らない
+- **`v0.8.1` = `448e47a`（2026-12-13 JST タグ。11 コミット・うちコードは 5 本 — [Spec 83](specs/83_soul-and-skills.md)（人格を Soul.md 1 枚へ・
+  Agent Skills の形のスキル・`/名前`・AI 下書きの対象を Soul.md とスキルへ・bake が `skills/` を写す）と移行の案内のカード）**。3 OS 緑（1 度目で通った）・
+  アセット 7 件・publish 2026-12-12 20:58:56 UTC。**Spec 83 の P5（実機）を踏む前に利用者がタグを打った版**で、ノートの最後に「確かめたのは自動テストだけ」と
+  書いた。**ノートにキャラクター名を出さない**（利用者の指摘 — Outcasts を知らない人には分かりにくい。v0.8.0 のノートはザリ・ミュゼの名前を使っていた）。
+  ノートは英・中・日の 3 部で、主題は Soul.md とスキル、「利用者が負う条件」6 つ（更新後の最初の起動で全サーヴァントの入力キャッシュが 1 回書き直し /
+  移行しただけでは安くならない = 手順は手でスキルへ移してから / スキルはサーヴァントが従う文章なので取り込む前に読む・目録は毎ターン送る / `/名前` の本文は
+  履歴に残る / v0.8.0 以前は旧い 2 枚を読み、Soul.md に「AI で作成」を使った会話は v0.8.0 では読めない（v0.8.0 の `AssistKind` に `soul` が無い）/
+  自動テストだけ）。**タグと push は利用者、ノート・publish・winget・tap は Neo** — winget 0.8.1 = PR #504794（`gh repo sync` → `wingetcreate update … --out`
+  で生成して確かめてから `wingetcreate submit --token`。`InstallerLocale` 無し・ProductCode は `{10FC587D-…}`・`InstallerSha256` は Release の digest と一致。
+  20:59:36 UTC 提出 = publish の 40 秒後）/ tap `6ff2c98`（sha256 は Release API の `digest`）/ LP は `releases/latest` なので直接取得のリンクは触らない
+  （同梱ツールの列挙に `skill` を足すかは未決）
 - **`v0.8.0` = `539c9d0`（2026-12-10 JST タグ。14 コミット・うちコードは 4 本 — [Spec 82](specs/82_tool-use-trace.md)（前のターンで呼んだツールの節を次のターンへ）/
   畳んだ中央の付箋のタブに計画の確認待ちの件数 / ウィンドウの最小幅 1100 → 880px / 絆の見出し行を狭いときは魂の印と数だけに）**。3 OS 緑（1 度目で通った）・
   アセット 7 件・publish 2026-12-09 18:50:46 UTC。パスにもプロセスにも触れていないので Docker の Linux では回していない。0.7 系から 0.8 へのマイナーの繰り上げ
