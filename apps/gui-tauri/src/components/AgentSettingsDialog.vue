@@ -18,6 +18,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 
 import MarkdownEditor from "./MarkdownEditor.vue";
 import SkillChecklist from "./SkillChecklist.vue";
+import SoulMigrationCard from "./SoulMigrationCard.vue";
 import McpOAuthControls from "./McpOAuthControls.vue";
 import { snapshotToSpec } from "../lib/agentSpec";
 import { planHints, servantPeerCount } from "../lib/allowPlan";
@@ -929,8 +930,8 @@ void loadImageGenActive();
         </div>
       </div>
 
-      <!-- 右: 設定ファイルのエディタ -->
-      <div class="flex min-w-0 flex-1 flex-col">
+      <!-- 右: 設定ファイルのエディタ（旧 2 枚が残っていれば、保存ボタンの上に移行の案内が浮かぶ。Spec 83 追補） -->
+      <div class="relative flex min-w-0 flex-1 flex-col">
         <header
           class="flex shrink-0 items-center border-b border-line px-3 py-2.5 text-xs"
         >
@@ -940,6 +941,7 @@ void loadImageGenActive();
           </button>
         </header>
         <MarkdownEditor ref="editor" :agent-id="agentId" :editable="true" />
+        <SoulMigrationCard :agent-id="agentId" @open-folder="openFolder" />
       </div>
     </div>
   </div>

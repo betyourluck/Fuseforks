@@ -7295,7 +7295,11 @@ conversation_termination:
          送る中身は見出しが 2 つから 1 つに変わるだけで、全個体の入力キャッシュが 1 回書き直しになる。
          計器は書いたときだけ `soul migrate: agent=… construct_chars=… skill_chars=… outcome=written` を 1 行、
          失敗は `WARN soul migrate: agent=… outcome=error …` (起動は止めない)。何もしなかった個体
-         (Soul.md が既にある / 旧ファイルが両方無い) には行を出さない — 毎回の起動で全個体ぶん並ぶため
+         (Soul.md が既にある / 旧ファイルが両方無い) には行を出さない — 毎回の起動で全個体ぶん並ぶため。
+         **移行の案内 (追補 2026-12-13)**: 旧ファイルが 1 つでも残る個体は、設定ダイアログの右のエディタの下に
+         閉じるボタン付きの案内が浮かぶ (IPC list_legacy_soul_files = 残っている旧ファイルの名前を Construct.md →
+         SKILL.md の順で返す。中身は読まない)。✕ は表示を閉じるだけで保存しない = **旧ファイルを消すまで
+         ダイアログを開くたびに出る**。消すことが「整理が済んだ」の合図
       3. **役職の雛形の欄は soul** (旧 construct)。書くのは soul だけ。読み方は「soul が空でなければ soul、
          空なら旧い欄 construct」の 1 実装。**serde の alias にしない** — 旧版 (v0.2.4 以降) は未知の欄を
          保持して書き戻すので、旧版で開いて保存した world.json は soul と construct が同じオブジェクトに

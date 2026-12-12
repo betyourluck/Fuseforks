@@ -222,6 +222,26 @@ impl ConfigStore {
         }
     }
 
+    /// 個体のフォルダに残っている旧 2 枚の名前（`Construct.md` → `SKILL.md` の順。無ければ空）。
+    /// 設定ダイアログの移行の案内が読む（Spec 83 追補）。移行は旧ファイルを消さないので、利用者が
+    /// 消すまで返し続ける — **消すことが「整理が済んだ」の合図**。中身は読まない。
+    ///
+    /// # Errors
+    /// ID が命名規約に反する / 有無を確かめられない。
+    pub async fn legacy_soul_files(&self, id: &AgentId) -> CoreResult<Vec<String>> {
+        let dir = self.agent_dir(id)?;
+        let mut found = Vec::new();
+        for file in [LEGACY_CONSTRUCT_FILE, LEGACY_SKILL_FILE] {
+            let path = dir.join(file);
+            match tokio::fs::try_exists(&path).await {
+                Ok(true) => found.push(file.to_owned()),
+                Ok(false) => {}
+                Err(err) => return Err(Self::io_err(&path, err)),
+            }
+        }
+        Ok(found)
+    }
+
     /// 旧 2 枚（`Construct.md` と `SKILL.md`）を `Soul.md` へ連結する移行（Spec 83 D2・skills_contract 2）。
     ///
     /// **`Soul.md` が存在すれば何もしない** — 判定はファイルの有無で、中身の空かどうかでは見ない

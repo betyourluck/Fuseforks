@@ -202,6 +202,7 @@ pub fn run() {
             commands::assist_draft,
             // 設定ファイル
             commands::read_agent_config,
+            commands::list_legacy_soul_files,
             commands::write_agent_config,
             // アイコン
             commands::get_agent_icon,

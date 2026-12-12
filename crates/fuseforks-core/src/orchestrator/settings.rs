@@ -371,6 +371,13 @@ impl Orchestrator {
         self.shared.store.read_config(id, kind).await
     }
 
+    /// 個体のフォルダに残っている旧 2 枚（`Construct.md` / `SKILL.md`）の名前。設定ダイアログの
+    /// 移行の案内が読む（Spec 83 追補）。
+    pub async fn legacy_soul_files(&self, id: &AgentId) -> CoreResult<Vec<String>> {
+        self.shared.world.read().await.agent(id)?;
+        self.shared.store.legacy_soul_files(id).await
+    }
+
     // ---- スキル（Spec 83） ----------------------------------------------------
     //
     // 置き場は村の `skills/`。書いた後に通知は出さない — 目録と `skill` の提示はターンごとに

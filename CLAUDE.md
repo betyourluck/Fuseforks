@@ -9052,7 +9052,8 @@ FSF の立場では派生物で逃げられず、MPL 2.0 にすれば**ファイ
   検証の輪）・辞書 3 言語。vitest 1,444・変異 4 回）。記録は Spec の「P0 契約記録」「P1〜P3 実装記録」。**P1〜P3 は同じ版で出す**
   （揃った）。→ 2026-12-13 P4 = 台帳（DETAIL 3 言語に節「人格（Soul.md）とスキル」・README 3 言語は役職の行を延ばして行数不変・PRIVACY 日英に
   `skills/` と送るもの・deploy の README 日英）。**台帳に書く前の grep で bake が `skills/` を写していない穴を見つけて直した**（`failures.md` #165 —
-  契約の行がどの Phase の Tasks にも載らなかった）。**次は P5（実機）**。査読は開けていない）。起点は利用者 —「SKILL.md と Construct.md の区別が曖昧で、SKILL は
+  契約の行がどの Phase の Tasks にも載らなかった）。同日の追補 = 旧い 2 枚が残っている個体の設定ダイアログに、整理を案内する閉じるボタン付きの
+  カード（`SoulMigrationCard.vue`・IPC `list_legacy_soul_files`。✕ は保存しない = 旧い 2 枚を消すまで開くたびに出る）。**次は P5（実機）**。査読は開けていない）。起点は利用者 —「SKILL.md と Construct.md の区別が曖昧で、SKILL は
   一般の Skill の定義と違う。Construct.md は Muse / OpenClaw に合わせて Soul.md に。スキルはタイトルバーの役職の隣から
   ダイアログで追加」。**実際の村では SKILL.md に役割・顔ぶれ・人格、Construct.md に運用の規則が入っており、想定と逆に近い** —
   改名だけでは人格が毎ターンのプロンプトから消える。骨格 = 個体の 2 枚を `Soul.md` 1 枚に畳む（移行は Soul.md が無い個体に

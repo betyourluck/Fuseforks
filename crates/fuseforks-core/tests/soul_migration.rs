@@ -157,3 +157,35 @@ async fn the_prompt_reads_soul_and_ignores_the_legacy_files() {
     let stable: String = prompt.chars().take(stable_len).collect();
     assert!(stable.ends_with("## Soul\n人格の本文\n\n"), "Soul は安定部の末尾: {stable}");
 }
+
+/// 設定ダイアログの移行の案内（Spec 83 追補）: 残っている旧ファイルの名前を Construct → SKILL の順で返す。
+/// 移行の後も旧ファイルは残るので案内は出続け、利用者が消せば空になる。登録の無い個体は断る。
+#[tokio::test(flavor = "multi_thread")]
+async fn legacy_files_are_listed_until_the_user_removes_them() {
+    let dir = TempDir::new("legacy-list");
+    village_with(&dir, &["agent_1", "agent_2", "agent_3"]).await;
+    write(&dir.agent_file("agent_1", "SKILL.md"), "人格");
+    write(&dir.agent_file("agent_1", "Construct.md"), "規則");
+    write(&dir.agent_file("agent_2", "SKILL.md"), "人格だけ");
+
+    let orchestrator = boot(&dir.0).await;
+    assert_eq!(
+        orchestrator.legacy_soul_files(&AgentId::from("agent_1")).await.unwrap(),
+        vec!["Construct.md".to_owned(), "SKILL.md".to_owned()],
+        "移行で Soul.md ができても旧ファイルは残るので、案内は出続ける"
+    );
+    assert_eq!(
+        orchestrator.legacy_soul_files(&AgentId::from("agent_2")).await.unwrap(),
+        vec!["SKILL.md".to_owned()]
+    );
+    assert!(orchestrator.legacy_soul_files(&AgentId::from("agent_3")).await.unwrap().is_empty());
+
+    std::fs::remove_file(dir.agent_file("agent_1", "Construct.md")).unwrap();
+    std::fs::remove_file(dir.agent_file("agent_1", "SKILL.md")).unwrap();
+    assert!(
+        orchestrator.legacy_soul_files(&AgentId::from("agent_1")).await.unwrap().is_empty(),
+        "利用者が消せば案内は出なくなる"
+    );
+    assert!(orchestrator.legacy_soul_files(&AgentId::from("nobody")).await.is_err());
+    close(orchestrator).await;
+}

@@ -348,7 +348,7 @@ pub async fn commit_agent_drop(
 
 // ---- 設定ファイル -----------------------------------------------------------
 
-/// 設定ファイル（`SKILL.md` など）を読む。未作成なら空文字。
+/// 設定ファイル（`Soul.md` など）を読む。未作成なら空文字。
 #[tauri::command]
 pub async fn read_agent_config(
     state: State<'_, AppState>,
@@ -356,6 +356,15 @@ pub async fn read_agent_config(
     kind: ConfigFileKind,
 ) -> CoreResult<String> {
     state.host.orchestrator.read_config(&agent_id, kind).await
+}
+
+/// 個体のフォルダに残っている旧 2 枚（`Construct.md` / `SKILL.md`）の名前（Spec 83 追補。移行の案内）。
+#[tauri::command]
+pub async fn list_legacy_soul_files(
+    state: State<'_, AppState>,
+    agent_id: AgentId,
+) -> CoreResult<Vec<String>> {
+    state.host.orchestrator.legacy_soul_files(&agent_id).await
 }
 
 /// 設定ファイルを書く。

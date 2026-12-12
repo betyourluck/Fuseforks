@@ -1924,5 +1924,19 @@
       "descriptionMissing": "前置信息中没有 description（也不可为空）",
       "descriptionTooLong": "description 为 {chars} 字，超过上限 {max} 字"
     }
+  },
+  "soulMigration": {
+    "title": "Construct.md 与 SKILL.md 仍然存在",
+    "lead": "从这个版本起，仆从的人格写在 Soul.md 1 个文件里。Soul.md 中已按 Construct.md → SKILL.md 的顺序连接了两个旧文件的正文，与以前一样每个回合全文进入提示词。",
+    "steps": {
+      "review": "检查 Soul.md，只保留始终需要生效的内容——语气、思考方式、职责、不可越过的界线等（重复的内容合并）。",
+      "skills": "像“被问到某某时”这样只在特定场合使用的步骤，请在标题栏的“技能”中新建技能并移过去，再从 Soul.md 中删除。技能只在使用时读取，每个回合的 token 会减少。",
+      "check": "在左侧的“技能”中勾选该技能并保存，这个仆从就能使用它。在输入栏开头输入 /技能名称 也能调用。",
+      "remove": "整理完成后，从文件夹中删除 Construct.md 与 SKILL.md。删除后，下次打开此画面时不再显示本提示。"
+    },
+    "note": "新版本不读取两个旧文件。只有用旧版本打开村庄时才会读取它们。",
+    "files": "仍然存在的文件：{files}",
+    "openFolder": "打开文件夹",
+    "close": "关闭提示"
   }
 }

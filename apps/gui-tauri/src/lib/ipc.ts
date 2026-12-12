@@ -460,6 +460,10 @@ export const assistDraft = (req: AssistRequest) => call<AssistReply>("assist_dra
 export const readAgentConfig = (agentId: AgentId, kind: ConfigFileKind) =>
   call<string>("read_agent_config", { agentId, kind });
 
+/** 個体のフォルダに残っている旧 2 枚（`Construct.md` / `SKILL.md`）の名前（Spec 83 追補。移行の案内）。 */
+export const listLegacySoulFiles = (agentId: AgentId) =>
+  call<string[]>("list_legacy_soul_files", { agentId });
+
 /** 設定ファイルを書く。 */
 export const writeAgentConfig = (
   agentId: AgentId,

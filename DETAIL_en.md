@@ -198,6 +198,7 @@ Fuseforks/
                 ├── FirstRunTour.vue                   First-launch guide (nine steps; shown only in an empty village; replay from Settings > User Interface > Guide)
                 ├── RoleDialog.vue                     Modal: roles (servant templates)
                 ├── SkillDialog.vue / SkillChecklist.vue   Modal: skills (create, import, edit, delete) / the skill checklist used in servant settings and roles (Spec 83)
+                ├── SoulMigrationCard.vue              The Soul.md migration notice in the servant settings (shown only while the old Construct.md / SKILL.md remain)
                 ├── GroupDialog.vue                    Modal: create / rename / delete groups ([Spec 51](specs/51_agent-groups.md))
                 ├── JudgeList.vue / JudgeDialog.vue    Left: the Judges list / Modal: editing judge.toml and "Try" (Spec 62)
                 ├── AssistPanel.vue                    Modal: drafting with AI (from the Soul.md / skill / judge.toml editors; Spec 63, 83)
@@ -2528,6 +2529,11 @@ prompt (`## Soul`) on every turn. The editor tabs in the servant settings are `S
   them). If you open the village with an older version after editing `Soul.md`, the older version runs on the
   old two files
 - The check is whether the file exists, not what it contains — an emptied `Soul.md` is never overwritten
+- **While the two old files remain, a notice floats under the editor in the servant settings (above the save
+  button)** — keep only what should always apply in Soul.md / move situation-specific procedures into skills and
+  remove them from Soul.md / check a skill under "Skills" on the left to use it / delete the two old files from the
+  folder when done. It has an "Open folder" button. ✕ only closes it for now: **it appears every time the dialog
+  opens until the two old files are deleted** (deleting them is the signal that you're done)
 
 **Skills use the general Agent Skills format (agentskills.io) and are shared by the village.** One skill is
 one folder, `{workspace}/skills/<name>/`. `SKILL.md` (frontmatter `name` and `description`, then the body) is

@@ -198,6 +198,7 @@ Fuseforks/
                 ├── FirstRunTour.vue                   初回起動の案内（9 歩。空の村でだけ出る。設定 ＞ ユーザーインターフェース ＞ 案内で呼び直し）
                 ├── RoleDialog.vue                     モーダル: 役職（サーヴァントの雛形）
                 ├── SkillDialog.vue / SkillChecklist.vue   モーダル: スキル（作る・取り込む・直す・削除）/ 設定と役職で使うスキルのチェック（Spec 83）
+                ├── SoulMigrationCard.vue              設定ダイアログの Soul.md への移行の案内（旧い Construct.md / SKILL.md が残っている間だけ浮かぶ）
                 ├── GroupDialog.vue                    モーダル: グループの作成・改名・削除（[Spec 51](specs/51_agent-groups.md)）
                 ├── JudgeList.vue / JudgeDialog.vue    左: 判断特化の一覧 / モーダル: judge.toml の編集と「試す」（Spec 62）
                 ├── AssistPanel.vue                    モーダル: AI で下書きを作る（Soul.md / スキル / judge.toml の編集から。Spec 63・83）
@@ -2970,6 +2971,10 @@ SOUL.md に合わせた（何を書くファイルかが名前で分かるよう
 - **旧い 2 枚は消さずに残してある**（新しい版は読まない・画面にも出ない）。`Soul.md` を直した後に旧い版で村を開くと、
   旧い版は旧い 2 枚で動く
 - 判定はファイルの有無で、中身では見ない — 空にした `Soul.md` を移行が上書きすることは無い
+- **旧い 2 枚が残っている間は、設定ダイアログの右のエディタの下（保存ボタンの上）に整理の案内が浮かぶ** —
+  いつも効く人格だけを Soul.md に残す / 場面限定の手順はスキルへ移して Soul.md から消す / 左の「スキル」で
+  チェックすると使える / 済んだらフォルダから旧い 2 枚を消す。「フォルダを開く」ボタン付き。✕ は表示を閉じるだけで、
+  **旧い 2 枚を消すまでダイアログを開くたびに出る**（消したことが「整理が済んだ」の合図）
 
 **スキルは一般の Agent Skills（agentskills.io）の形で、村で共有する。** 1 スキル = `{workspace}/skills/<name>/` の
 1 フォルダで、`SKILL.md`（前付けの `name` と `description` + 本文）は必須、付属のファイルとフォルダは自由。

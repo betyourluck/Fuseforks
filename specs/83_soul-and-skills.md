@@ -343,3 +343,19 @@
 - コードのコメント 3 箇所（`config_store.rs` の連結順・`AgentCard.vue`・`AgentSettingsDialog.vue`）の Construct.md を Soul.md へ
 - **grep の網の外**（このリポジトリでは直せない）: Qiita の記事・ランディングページ・利用者の条例（SKILL.md / Construct.md を名指ししていれば
   利用者が直す）。ランディングページは同梱ツールを列挙しているので、次のタグで `skill` を足すか見る
+
+## 追補: 移行の案内（2026-12-13・利用者要望）
+
+- 起点は利用者 —「Construct.md と SKILL.md がフォルダにある場合は、開いたときに設定ファイルの下に閉じるボタン付きのフロートカードを
+  毎回出して、Soul.md の書き方と移行をすすめてほしい。SKILL にしたい部分は Skills へ移し、サーヴァント設定でチェックすれば使える旨も」
+- **移行そのものは起動時に済んでいる**（Soul.md に旧 2 枚がつないで入っている）ので、案内するのは整理の仕方 — いつも効く人格だけ残す /
+  場面限定の手順はスキルへ移して Soul.md から消す / 左の「スキル」でチェック / 済んだら旧 2 枚を消す
+- コア: `ConfigStore::legacy_soul_files` / `Orchestrator::legacy_soul_files`（登録の無い個体は断る）/ IPC `list_legacy_soul_files`。
+  中身は読まず、名前を Construct.md → SKILL.md の順で返す
+- 画面: `SoulMigrationCard.vue` を設定ダイアログの右の列（`relative`）の、エディタの後ろに置く。浮かぶ位置は保存ボタンの上
+  （`bottom-[52px]`。保存ボタンを覆わない）。✕ は部品の中の `dismissed` だけで保存しない — **旧 2 枚を消すまで開くたびに出る**。
+  「フォルダを開く」は設定ダイアログの既存の `openFolder` を呼ぶ。辞書 `soulMigration.*` を 3 言語
+- テスト: 結合 `legacy_files_are_listed_until_the_user_removes_them`（先に関数が無いことで赤 → 実装で緑）/ 走査
+  `soulMigrationWiring.test.ts` 5 本。変異 2 回とも予測どおり（中文の手順の鍵を消す → 2 本。既存の鍵集合の検査も赤 /
+  右の列の `relative` を外す → 1 本）。vitest 1,449・vue-tsc 0・build 緑・clippy 0
+- **実機は未確認**（P5 で旧 2 枚が残っている村を開いて見る）

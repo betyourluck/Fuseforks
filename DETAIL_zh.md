@@ -174,6 +174,7 @@ Fuseforks/
                 ├── FirstRunTour.vue                   初次启动引导（9 步。仅在空村庄出现。设置 ＞ 用户界面 ＞ 引导中可重新调用）
                 ├── RoleDialog.vue                     模态框: 职务（Servant 的雏形）
                 ├── SkillDialog.vue / SkillChecklist.vue   模态框: 技能（新建・导入・编辑・删除）/ 设置与职务中的技能勾选（Spec 83）
+                ├── SoulMigrationCard.vue              设置对话框中迁移到 Soul.md 的提示（仅在旧的 Construct.md / SKILL.md 仍存在时出现）
                 ├── GroupDialog.vue                    模态框: 创建·重命名·删除组（[Spec 51](specs/51_agent-groups.md)）
                 ├── CommandApprovalDialog.vue          模态框: 命令批准（等待判断的 pending）
                 ├── StatsView.vue                      全屏: 统计（将 3 分栏整体替换。Spec 39）
@@ -762,7 +763,8 @@ MCP 工具返回图像（`type: "image"`）时，仆从会看到该图像并据�
 
 - **仆从的人格写在 `Soul.md` 1 个文件里**，每个回合全文进入系统提示词的稳定部分（`## Soul`）。名称参照 Muse 与 OpenClaw 的 SOUL.md。
   以前是 `Construct.md` 与 `SKILL.md` 2 个文件；更新后首次启动时，没有 `Soul.md` 的个体会写入 **Construct.md 正文 + 空行 + SKILL.md 正文**
-  （与旧提示词顺序相同）。发给模型的内容只是标题由 2 个变为 1 个，**所有个体的输入缓存会重写 1 次**。旧的 2 个文件保留不删，新版本不读
+  （与旧提示词顺序相同）。发给模型的内容只是标题由 2 个变为 1 个，**所有个体的输入缓存会重写 1 次**。旧的 2 个文件保留不删，新版本不读。
+  旧文件仍存在时，设置对话框右侧编辑器下方（保存按钮上方）会浮现整理提示（附“打开文件夹”按钮）；✕ 只关闭本次显示，**删除旧的 2 个文件之前每次打开都会出现**
 - **技能采用通用的 Agent Skills（agentskills.io）形式，由村庄共享。** 1 个技能 = `{workspace}/skills/<name>/` 的 1 个文件夹，`SKILL.md`
   （前置信息的 `name` 与 `description` + 正文）为必需。**进入提示词的只有名称与说明的目录（`## Skills`），正文在使用时读取**
 - 入口是标题栏的“技能”（“职务”右侧）：新建 / 从文件夹导入（Claude Code 的技能文件夹可直接导入）/ 编辑 / 打开文件夹 / 删除（移到回收站）/ 用 AI 起草。

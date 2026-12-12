@@ -1924,5 +1924,19 @@
       "descriptionMissing": "The frontmatter has no description (empty is not allowed)",
       "descriptionTooLong": "The description is {chars} characters, over the {max} limit"
     }
+  },
+  "soulMigration": {
+    "title": "Construct.md and SKILL.md are still here",
+    "lead": "From this version a servant's persona lives in one file, Soul.md. Soul.md already holds the text of the two old files, joined in the order Construct.md → SKILL.md, and its full text goes into every turn as before.",
+    "steps": {
+      "review": "Review Soul.md and keep only what should always apply — tone, way of thinking, role, lines it must not cross (merge anything said twice).",
+      "skills": "Procedures used only in certain situations (\"when asked about …\") belong in a skill: create one from \"Skills\" in the title bar, move the procedure there, and remove it from Soul.md. A skill is read only when used, so every turn costs fewer tokens.",
+      "check": "Check the skill under \"Skills\" on the left and save, and this servant can use it. Typing /skill-name at the start of the input box calls it too.",
+      "remove": "When you're done, delete Construct.md and SKILL.md from the folder. After that this notice no longer appears when you open this screen."
+    },
+    "note": "The new version does not read the two old files. They are read only when the village is opened with an older version.",
+    "files": "Files still here: {files}",
+    "openFolder": "Open folder",
+    "close": "Close this notice"
   }
 }
