@@ -2181,15 +2181,22 @@ async fn attribute_sender(shared: &Arc<Shared>, incoming: &AgentMessage) -> Stri
     // 写しは次のターン以降も残る（添付と逆。`quote_reference_contract` 凍結 6）。
     //
     // **`quotes` が空なら 1 バイトも変えない** — 使わない村のプロンプトは従来どおり。
-    if incoming.quotes.is_empty() {
-        return crate::sender_envelope::wrap(&sender_label, &body, language);
+    // `/名前` のスキル（Spec 83・skills_contract 10）。参照の後ろへ展開し、同じく履歴へ積まれる。
+    // **`skill` が無ければ 1 バイトも変えない**。
+    let mut body = body;
+    if !incoming.quotes.is_empty() {
+        let block = {
+            let world = shared.world.read().await;
+            let name_of = |id: &AgentId| world.agent(id).ok().map(|r| r.spec.name.clone());
+            crate::quote::render(&incoming.quotes, &name_of, language).0
+        };
+        body = format!("{body}\n\n{block}");
     }
-    let block = {
-        let world = shared.world.read().await;
-        let name_of = |id: &AgentId| world.agent(id).ok().map(|r| r.spec.name.clone());
-        crate::quote::render(&incoming.quotes, &name_of, language).0
-    };
-    crate::sender_envelope::wrap(&sender_label, &format!("{body}\n\n{block}"), language)
+    if let Some(skill) = &incoming.skill {
+        let (block, _) = crate::skills::render_invocation(&skill.name, &skill.text, language);
+        body = if body.is_empty() { block } else { format!("{body}\n\n{block}") };
+    }
+    crate::sender_envelope::wrap(&sender_label, &body, language)
 }
 
 /// 計器へ出す送り手の種別。**表示名ではなく種別**（誰が名乗ったかではなく、

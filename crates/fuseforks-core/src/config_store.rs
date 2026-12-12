@@ -554,6 +554,179 @@ impl ConfigStore {
             .map_err(|e| Self::io_err(&path, e))
     }
 
+    /// スキルの置き場（`{workspace}/skills`。Spec 83・`skills_contract` 4）。
+    pub fn skills_dir(&self) -> PathBuf {
+        self.root.join(crate::skills::SKILLS_DIR)
+    }
+
+    /// スキル 1 つのフォルダ。**名前は [`crate::skills::is_valid_name`] を通ったものだけ** — 名前がパスに
+    /// 入る前の門（小文字の英字と数字とハイフンだけなので `..` も区切りも入らない）。
+    fn skill_dir(&self, name: &str) -> CoreResult<PathBuf> {
+        if !crate::skills::is_valid_name(name) {
+            return Err(CoreError::InvalidSkill { reason: format!("`{name}` はスキルの名前の規則に合いません") });
+        }
+        Ok(self.skills_dir().join(name))
+    }
+
+    /// 村のスキルの一覧（フォルダ名の順）。検査に落ちたものも理由つきで並べる（黙って落とさない）。
+    /// 置き場が無ければ空。フォルダでないもの・シンボリックリンクは数えない。
+    ///
+    /// # Errors
+    /// 置き場を読めない（無いのは空）。
+    pub async fn list_skills(&self) -> CoreResult<Vec<crate::skills::SkillEntry>> {
+        let root = self.skills_dir();
+        let mut reader = match tokio::fs::read_dir(&root).await {
+            Ok(reader) => reader,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(err) => return Err(Self::io_err(&root, err)),
+        };
+        let mut entries = Vec::new();
+        while let Some(entry) = reader.next_entry().await.map_err(|e| Self::io_err(&root, e))? {
+            let Ok(kind) = entry.file_type().await else { continue };
+            if !kind.is_dir() {
+                continue;
+            }
+            let dir = entry.file_name().to_string_lossy().into_owned();
+            let result = Self::read_skill_at(&entry.path(), &dir).await;
+            entries.push(crate::skills::SkillEntry::new(dir, entry.path().display().to_string(), result));
+        }
+        entries.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(entries)
+    }
+
+    async fn read_skill_at(
+        dir: &Path,
+        dir_name: &str,
+    ) -> Result<crate::skills::ParsedSkill, crate::skills::SkillProblem> {
+        use crate::skills::SkillProblem;
+        let path = dir.join(crate::skills::SKILL_FILE);
+        match tokio::fs::read(&path).await {
+            Ok(bytes) => match String::from_utf8(bytes) {
+                Ok(text) => crate::skills::parse(dir_name, &text),
+                Err(_) => Err(SkillProblem::Unreadable { message: "UTF-8 ではありません".to_owned() }),
+            },
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Err(SkillProblem::MissingFile),
+            Err(err) => Err(SkillProblem::Unreadable { message: err.to_string() }),
+        }
+    }
+
+    /// 名前でスキルを読む。戻りはスキルとそのフォルダ。規則に合わない名前・無い・検査に落ちた、は
+    /// [`crate::skills::SkillProblem`]。
+    pub async fn load_skill(
+        &self,
+        name: &str,
+    ) -> Result<(crate::skills::ParsedSkill, PathBuf), crate::skills::SkillProblem> {
+        let Ok(dir) = self.skill_dir(name) else {
+            return Err(crate::skills::SkillProblem::NameInvalid { name: name.to_owned() });
+        };
+        if !tokio::fs::metadata(&dir).await.is_ok_and(|m| m.is_dir()) {
+            return Err(crate::skills::SkillProblem::MissingFile);
+        }
+        let parsed = Self::read_skill_at(&dir, name).await?;
+        Ok((parsed, dir))
+    }
+
+    /// 個体が選んだスキルのうち、検査に通ったものの (名前, フォルダ)（選んだ順。`skill` ツールの囲い）。
+    pub async fn usable_skill_dirs(&self, names: &[String]) -> Vec<(String, PathBuf)> {
+        let mut out = Vec::new();
+        for name in names {
+            if out.iter().any(|(seen, _): &(String, PathBuf)| seen == name) {
+                continue;
+            }
+            if let Ok((_, dir)) = self.load_skill(name).await {
+                out.push((name.clone(), dir));
+            }
+        }
+        out
+    }
+
+    /// スキルの `SKILL.md` の生の本文（スキルのダイアログの編集用。無ければ空）。
+    ///
+    /// # Errors
+    /// 規則に合わない名前・I/O。
+    pub async fn read_skill_text(&self, name: &str) -> CoreResult<String> {
+        let path = self.skill_dir(name)?.join(crate::skills::SKILL_FILE);
+        match tokio::fs::read_to_string(&path).await {
+            Ok(text) => Ok(text),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+            Err(err) => Err(Self::io_err(&path, err)),
+        }
+    }
+
+    /// スキルの `SKILL.md` を書く（フォルダが無ければ断る — 作るのは [`Self::create_skill`]）。
+    /// **検査に落ちる本文も書ける** — 直している途中を保存できないと、ダイアログで直せない。
+    /// 落ちている間は目録にも `/` にも出ない。
+    ///
+    /// # Errors
+    /// 規則に合わない名前・フォルダが無い・I/O。
+    pub async fn write_skill_text(&self, name: &str, text: &str) -> CoreResult<()> {
+        let dir = self.skill_dir(name)?;
+        if !tokio::fs::metadata(&dir).await.is_ok_and(|m| m.is_dir()) {
+            return Err(CoreError::InvalidSkill { reason: format!("`{name}` というスキルはありません") });
+        }
+        let path = dir.join(crate::skills::SKILL_FILE);
+        tokio::fs::write(&path, text).await.map_err(|e| Self::io_err(&path, e))
+    }
+
+    /// 新しいスキルを雛形で作る（`skills/<name>/SKILL.md`）。同名があれば断る。
+    ///
+    /// # Errors
+    /// 規則に合わない名前・同名がある・I/O。
+    pub async fn create_skill(&self, name: &str, description: &str, language: Language) -> CoreResult<()> {
+        let dir = self.skill_dir(name)?;
+        if tokio::fs::try_exists(&dir).await.unwrap_or(true) {
+            return Err(CoreError::InvalidSkill { reason: format!("`{name}` というスキルは既にあります") });
+        }
+        tokio::fs::create_dir_all(&dir).await.map_err(|e| Self::io_err(&dir, e))?;
+        let path = dir.join(crate::skills::SKILL_FILE);
+        tokio::fs::write(&path, crate::skills::starter(name, description, language))
+            .await
+            .map_err(|e| Self::io_err(&path, e))
+    }
+
+    /// 外のフォルダを `skills/<フォルダ名>/` へ丸ごと写す（Claude Code のスキルの取り込み）。
+    /// フォルダ名が規則に合わない・`SKILL.md` が無い・同名がある、は断る。**検査に落ちる中身も写す**
+    /// （ダイアログで理由を出して直させる）。シンボリックリンクは辿らずに飛ばす（村の外を写さない）。
+    ///
+    /// # Errors
+    /// 上の断り・I/O。
+    pub async fn import_skill(&self, source: &Path) -> CoreResult<String> {
+        let name = source
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .ok_or_else(|| CoreError::InvalidSkill { reason: "フォルダを選んでください".to_owned() })?;
+        let target = self.skill_dir(&name)?;
+        if !tokio::fs::metadata(source.join(crate::skills::SKILL_FILE)).await.is_ok_and(|m| m.is_file()) {
+            return Err(CoreError::InvalidSkill { reason: format!("`{name}` に SKILL.md がありません") });
+        }
+        if tokio::fs::try_exists(&target).await.unwrap_or(true) {
+            return Err(CoreError::InvalidSkill { reason: format!("`{name}` というスキルは既にあります") });
+        }
+        let source = source.to_path_buf();
+        let copy_target = target.clone();
+        tokio::task::spawn_blocking(move || copy_tree(&source, &copy_target))
+            .await
+            .map_err(|e| CoreError::Compute(e.to_string()))?
+            .map_err(|e| Self::io_err(&target, e))?;
+        Ok(name)
+    }
+
+    /// スキルを消す（**OS のごみ箱へ**。完全削除の経路を作らない — `file` の削除と同じ）。
+    ///
+    /// # Errors
+    /// 規則に合わない名前・無い・ごみ箱へ送れない。
+    pub async fn delete_skill(&self, name: &str) -> CoreResult<()> {
+        let dir = self.skill_dir(name)?;
+        if !tokio::fs::metadata(&dir).await.is_ok_and(|m| m.is_dir()) {
+            return Err(CoreError::InvalidSkill { reason: format!("`{name}` というスキルはありません") });
+        }
+        let path = dir.clone();
+        tokio::task::spawn_blocking(move || trash::delete(&path))
+            .await
+            .map_err(|e| CoreError::Compute(e.to_string()))?
+            .map_err(|e| CoreError::InvalidSkill { reason: format!("ごみ箱へ送れませんでした: {e}") })
+    }
+
     /// 判断役のファイルの置き場（`{workspace}/judges`）。**囲い（`ToolContext::judges_dir`）の基準**。
     pub fn judges_dir(&self) -> PathBuf {
         self.root.join(JUDGES_DIR)
@@ -788,7 +961,32 @@ impl ConfigStore {
             prompt.push_str("\n\n");
         }
 
-        // キャッシュの安定境界は**安定素材（条例〜Soul）の末尾**。
+        // スキルの目録（Spec 83・skills_contract 7）。その個体が選んだ検査済みのスキルのうち、
+        // `disable-model-invocation` でないものを 1 行ずつ（選んだ順）。0 件なら節ごと出さない —
+        // **スキルを選んでいない個体のプロンプトは 1 バイトも変わらない**。安定部に入るので、
+        // 説明を直すとそのスキルを選んだ個体の入力キャッシュが 1 回書き直しになる。
+        let mut catalog = Vec::new();
+        let mut listed: Vec<&str> = Vec::new();
+        for name in &spec.skills {
+            if listed.contains(&name.as_str()) {
+                continue;
+            }
+            listed.push(name);
+            if let Ok((parsed, _)) = self.load_skill(name).await
+                && !parsed.meta.disable_model_invocation
+            {
+                catalog.push(crate::skills::catalog_line(&parsed.meta));
+            }
+        }
+        if !catalog.is_empty() {
+            prompt.push_str("## Skills\n");
+            prompt.push_str(crate::skills::catalog_preface(language));
+            prompt.push('\n');
+            prompt.push_str(&catalog.join("\n"));
+            prompt.push_str("\n\n");
+        }
+
+        // キャッシュの安定境界は**安定素材（条例〜Skills の目録）の末尾**。
         //
         // 旧定義は「Memory の直前」だったが、それが「Skill（現 Soul）の末尾」と同じ点を
         // 指せていたのは間に何も無かった間だけ（Spec 06 rev4 指摘 1）。
@@ -918,6 +1116,25 @@ pub struct LoadedSchedules {
     pub tasks: Vec<ScheduledTask>,
     /// 落とした 1 件ごとの理由。利用者へ出すのではなく、起動ログへ残すため。
     pub dropped: Vec<String>,
+}
+
+/// フォルダを丸ごと写す（スキルの取り込み）。シンボリックリンクは辿らずに飛ばす。
+fn copy_tree(source: &Path, target: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(target)?;
+    for entry in std::fs::read_dir(source)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let to = target.join(entry.file_name());
+        if kind.is_symlink() {
+            continue;
+        }
+        if kind.is_dir() {
+            copy_tree(&entry.path(), &to)?;
+        } else if kind.is_file() {
+            std::fs::copy(entry.path(), &to)?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

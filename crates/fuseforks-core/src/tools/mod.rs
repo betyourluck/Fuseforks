@@ -13,6 +13,7 @@ pub mod image;
 pub mod memory;
 pub mod rag;
 pub mod run;
+pub mod skill;
 
 pub use blackboard::BlackboardTool;
 pub use edit::{SdTool, YqTool};
@@ -23,6 +24,7 @@ pub use image::ImageTool;
 pub use memory::RememberTool;
 pub use rag::RagTool;
 pub use run::RunTool;
+pub use skill::SkillTool;
 
 /// `AgentSpec::enabled_tools` による提示制御の**対象**となる同梱ツールの一覧。
 /// MCP 由来・転送・委譲ツールは対象外（enabled_tools_invariant）。

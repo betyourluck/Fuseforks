@@ -145,6 +145,12 @@ pub const QUOTE_TAG: &str = "quoted_message";
 ///
 /// **閉じた許容ではない**（モジュール doc）。潰すのは衝突の主要形だけ。
 pub fn defuse_quote_tags(content: &str) -> (String, usize) {
+    defuse_tags(content, QUOTE_TAG)
+}
+
+/// [`defuse_quote_tags`] の一般形 — `<tag` と `</tag` の書き出し（大文字小文字を問わない）の `<` を
+/// `＜` へ寄せる。`/名前` の写しの枠（Spec 83・`skills::SKILL_TAG`）と共有する。
+pub fn defuse_tags(content: &str, tag: &str) -> (String, usize) {
     let mut out = String::with_capacity(content.len());
     let mut count = 0usize;
     let mut rest = content;
@@ -155,8 +161,8 @@ pub fn defuse_quote_tags(content: &str) -> (String, usize) {
         let name = after.strip_prefix('/').unwrap_or(after);
         // `get` は char 境界でなければ None を返す — 日本語の直前で切っても panic しない。
         let is_tag = name
-            .get(..QUOTE_TAG.len())
-            .is_some_and(|head| head.eq_ignore_ascii_case(QUOTE_TAG));
+            .get(..tag.len())
+            .is_some_and(|head| head.eq_ignore_ascii_case(tag));
         if is_tag {
             out.push('＜');
             count += 1;

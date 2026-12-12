@@ -49,6 +49,7 @@ fn ctx() -> ToolContext {
         work_dir: None,
         cancel: None,
         rag_roots: Vec::new(),
+        skill_dirs: Vec::new(),
         agent_names: Vec::new(),
         uses_blackboard: false,
         language: Language::Ja,

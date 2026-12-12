@@ -98,6 +98,8 @@ pub mod codes {
     pub const WORK_DIR_MISSING: &str = "WORK_DIR_MISSING";
     /// 起動する個体の `ragSources` の 1 つが存在しない（警告。Spec 65）。
     pub const RAG_SOURCE_MISSING: &str = "RAG_SOURCE_MISSING";
+    /// 起動する個体が選んだスキルが無い・検査に落ちている（警告。Spec 83・`skills_contract` 12）。
+    pub const SKILL_UNAVAILABLE: &str = "SKILL_UNAVAILABLE";
     /// `run.json` の `allow` の先頭の語が PATH に無い（警告。Spec 65）。
     pub const RUN_COMMAND_NOT_FOUND: &str = "RUN_COMMAND_NOT_FOUND";
     /// 壁時計の予定があり、時刻帯が `bake.json` と違う・読めない（警告。Spec 65）。
@@ -211,6 +213,8 @@ pub struct HostView<'a> {
     pub process_time_zone: ProcessTimeZone<'a>,
     /// `{data_dir}/bake.json` の `sourceTimeZone`。`bake.json` が無ければ `None`。
     pub baked_time_zone: Option<&'a str>,
+    /// 村の `skills/` にその名前のスキルがあり、検査に通るか（Spec 83）。
+    pub skill_usable: &'a dyn Fn(&str) -> bool,
 }
 
 /// Jev のトークンの鍵。置き場はホスト層（`jev_settings.rs` の `TOKEN_KEY`）で、
@@ -747,6 +751,39 @@ pub fn headless_preflight(
         });
     }
 
+    // 13b. 選んだスキルが無い・検査に落ちている — 両方・警告（Spec 83・skills_contract 12）。
+    // その個体は目録にも `/` にも出ないまま動く（拒否はしない）。
+    let mut unusable: Vec<(String, String)> = Vec::new();
+    for id in view.start {
+        let Ok(record) = world.agent(id) else {
+            continue;
+        };
+        for name in &record.spec.skills {
+            if !(view.skill_usable)(name) {
+                unusable.push((name.clone(), id.to_string()));
+            }
+        }
+    }
+    for (name, agents) in group_in_order(unusable) {
+        let listed = agents.join(", ");
+        out.push(Finding {
+            level: FindingLevel::Warn,
+            code: codes::SKILL_UNAVAILABLE,
+            message: lang
+                .pick(
+                    &format!("スキル {name}（{listed}）が無いか、検査に落ちています。目録にも / にも出ません"),
+                    &format!("The skill {name} ({listed}) is missing or fails validation; it will not appear in the catalog or for /"),
+                )
+                .to_owned(),
+            fix: lang
+                .pick(
+                    "skills/ にそのスキルを置くか（bake は skills/ を写す）、スキルのダイアログで理由を見て直す",
+                    "Put the skill under skills/ (bake copies skills/), or check the reason in the skills dialog and fix it",
+                )
+                .to_owned(),
+        });
+    }
+
     // 14. run.json の allow の先頭の語が PATH に無い — 両方・警告（Spec 65）。
     //     許可しても実行時に「見つからない」。数えるのは run を持つ起動する個体だけ。
     //     **PATH にあるかしか見ない** — 同じ名前の別のプログラムは見分けない（P0: Debian の sg）。
@@ -929,6 +966,7 @@ mod tests {
                 door_token_present: false,
                 process_time_zone: ProcessTimeZone::Named("Asia/Tokyo"),
                 baked_time_zone: None,
+                skill_usable: &|_| true,
             }
         }
     }
@@ -1428,6 +1466,29 @@ mod tests {
 
     /// 12・13. 作業フォルダが無い・ファイルなら拒否、rag の宣言が無ければ警告（パスごとに 1 件）。
     ///         未設定の作業フォルダと、起動しない個体のパスは見ない。
+    /// 13b. 選んだスキルが無い・検査に落ちていれば警告（Spec 83）。起動しない個体のスキルは見ない。
+    #[test]
+    fn unusable_skills_of_started_agents_warn_once_per_skill() {
+        let mut world = village();
+        world.set_reception(Some(&AgentId::from("a"))).unwrap();
+        for (id, skills) in [("a", vec!["pdf", "gone"]), ("b", vec!["gone"])] {
+            let mut spec = world.agent(&AgentId::from(id)).unwrap().spec.clone();
+            spec.skills = skills.into_iter().map(str::to_owned).collect();
+            world.update_agent(spec).unwrap();
+        }
+        let base = Base {
+            start: ids(&["a"]),
+            stdio: Vec::new(),
+        };
+        let mut view = base.view(HeadlessMode::Serve, &yes_secret, &yes_probe);
+        let only_pdf = |name: &str| name == "pdf";
+        view.skill_usable = &only_pdf;
+        let findings = headless_preflight(&world, &[], &view);
+        assert_eq!(codes_of(&findings), vec![codes::SKILL_UNAVAILABLE]);
+        assert_eq!(findings[0].level, FindingLevel::Warn);
+        assert!(findings[0].message.contains("gone（a）"), "起動しない b は数えない: {}", findings[0].message);
+    }
+
     #[test]
     fn missing_work_dirs_are_rejected_and_rag_sources_warn() {
         let mut world = village();

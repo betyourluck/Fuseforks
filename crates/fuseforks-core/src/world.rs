@@ -1090,6 +1090,7 @@ impl World {
             uses_blackboard: record.spec.uses_blackboard,
             plan_review: record.spec.plan_review,
             batch_start: record.spec.batch_start,
+            skills: record.spec.skills.clone(),
             role_id: record.spec.role_id.clone(),
             group_id: record.spec.group_id.clone(),
             last_error: record.last_error.clone(),

@@ -371,6 +371,48 @@ impl Orchestrator {
         self.shared.store.read_config(id, kind).await
     }
 
+    // ---- スキル（Spec 83） ----------------------------------------------------
+    //
+    // 置き場は村の `skills/`。書いた後に通知は出さない — 目録と `skill` の提示はターンごとに
+    // 読み直すので、次の発話から効く（Soul.md と同じ）。
+
+    /// 村のスキルの一覧（検査に落ちたものも理由つき）。
+    pub async fn list_skills(&self) -> CoreResult<Vec<crate::skills::SkillEntry>> {
+        self.shared.store.list_skills().await
+    }
+
+    /// スキルの `SKILL.md` の生の本文。
+    pub async fn read_skill_text(&self, name: &str) -> CoreResult<String> {
+        self.shared.store.read_skill_text(name).await
+    }
+
+    /// スキルの `SKILL.md` を書く（検査に落ちる本文も書ける）。
+    pub async fn write_skill_text(&self, name: &str, text: &str) -> CoreResult<()> {
+        self.shared.store.write_skill_text(name, text).await
+    }
+
+    /// 新しいスキルを雛形で作る（雛形の言語は村の言語）。
+    pub async fn create_skill(&self, name: &str, description: &str) -> CoreResult<()> {
+        let language = self.language().await;
+        self.shared.store.create_skill(name, description, language).await?;
+        note!("skill create: name={name}");
+        Ok(())
+    }
+
+    /// 外のフォルダを `skills/<フォルダ名>/` へ写す。戻りはスキルの名前。
+    pub async fn import_skill(&self, source: &std::path::Path) -> CoreResult<String> {
+        let name = self.shared.store.import_skill(source).await?;
+        note!("skill import: name={name}");
+        Ok(name)
+    }
+
+    /// スキルを OS のごみ箱へ送る。選んでいた個体の `skills` には名前が残る（目録には出ない）。
+    pub async fn delete_skill(&self, name: &str) -> CoreResult<()> {
+        self.shared.store.delete_skill(name).await?;
+        note!("skill delete: name={name}");
+        Ok(())
+    }
+
     // ---- MCP -----------------------------------------------------------------
 
     /// `mcp.json` の宣言を読む。

@@ -1253,6 +1253,7 @@ mod tests {
             work_dir: Some(dir.0.clone()),
             cancel: None,
             rag_roots: Vec::new(),
+            skill_dirs: Vec::new(),
             agent_names: vec![
                 (AgentId::from("agent"), "ザリ".to_owned()),
                 (AgentId::from("agent_2"), "ジェミー".to_owned()),

@@ -314,6 +314,15 @@ pub enum CoreError {
         reason: String,
     },
 
+    /// スキル（Spec 83・`skills_contract`）の操作を受け付けられない — `/名前` で宛先が選んでいない名前・
+    /// 検査に落ちたスキル / 規則に合わない名前 / 同名が既にある / 取り込み元に `SKILL.md` が無い。
+    /// **どれも何も書かず、`/名前` なら発話も投入しない**（参照と同じ規律）。
+    #[error("スキルを使えません: {reason}")]
+    InvalidSkill {
+        /// 拒否した具体的な理由。
+        reason: String,
+    },
+
     /// 宛先のワイヤがその種別の添付を運べない（Spec 36 D2 / `carries` 表）。
     ///
     /// **[`Self::InvalidAttachment`] と別の変種にする — 人の次の手が違う。**
@@ -463,6 +472,7 @@ impl CoreError {
             Self::InvalidIcon { .. } => "INVALID_ICON",
             Self::InvalidAttachment { .. } => "INVALID_ATTACHMENT",
             Self::InvalidQuote { .. } => "INVALID_QUOTE",
+            Self::InvalidSkill { .. } => "INVALID_SKILL",
             Self::AttachmentNotCarried { .. } => "ATTACHMENT_NOT_CARRIED",
             Self::InvalidUserName { .. } => "INVALID_USER_NAME",
             Self::InvalidSecretName { .. } => "INVALID_SECRET_NAME",

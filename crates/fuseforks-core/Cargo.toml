@@ -39,6 +39,8 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util", "net"] }
 tokio-util.workspace = true
 toml_edit.workspace = true
+# Spec 83 — スキルの前付けを読む（ルートの Cargo.toml に理由）。
+yaml-rust2.workspace = true
 trash.workspace = true
 uuid.workspace = true
 

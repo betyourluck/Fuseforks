@@ -116,6 +116,10 @@ pub struct ToolContext {
     /// ツール側が呼び出しごとに掛け直す（無効化であって削除ではない —
     /// パスを直せばその場で復活する）。
     pub rag_roots: Vec<PathBuf>,
+    /// その個体が選んだスキルのうち、検査に通ったものの（名前, フォルダ）（Spec 83・`skills_contract` 8）。
+    /// **見るのは `skill` だけ** — 提示（空なら出さない）と実行（この中のフォルダだけを読む）が同じ列を読む。
+    /// `rag_roots` と同じくオーケストレーターが解いて渡す（ツールに world と置き場を引かせない）。
+    pub skill_dirs: Vec<(String, PathBuf)>,
     /// 村の全個体の id → 表示名（Spec 55）。**見るのは `blackboard` だけ。**
     ///
     /// 付箋のファイル名の前半は `agent_id` で、表示名は保存しない。`list` / `read` が
@@ -390,6 +394,7 @@ mod tests {
             work_dir: None,
             cancel: None,
             rag_roots: Vec::new(),
+            skill_dirs: Vec::new(),
             agent_names: Vec::new(),
             uses_blackboard: true,
             language: crate::world::Language::Ja,

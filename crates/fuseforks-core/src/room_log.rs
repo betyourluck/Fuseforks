@@ -153,6 +153,7 @@ mod tests {
             reasoning_summary: Vec::new(),
             attachments: Vec::new(),
             quotes: Vec::new(),
+            skill: None,
         }
     }
 

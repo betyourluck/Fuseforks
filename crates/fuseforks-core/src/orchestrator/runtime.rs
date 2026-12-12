@@ -369,6 +369,31 @@ impl Orchestrator {
         quote_ids: &[String],
         attachment_refs: &[String],
     ) -> CoreResult<()> {
+        self.send_user_message_with_skill(to, content, co_recipients, uploads, quote_ids, attachment_refs, None)
+            .await
+    }
+
+    /// [`Self::send_user_message_full`] に、入力欄の `/名前` で呼んだスキルを足した送信の入口
+    /// （Spec 83・`skills_contract` 9）。
+    ///
+    /// `skill` は名前だけで、**本文はここで読む**（画面が渡した本文はコアが検証できない — `@@` と同じ規律）。
+    /// `content` は `/名前` を外した残りで、本文の `$ARGUMENTS` へ入る。宛先が選んでいない名前・
+    /// 検査に落ちた名前は [`CoreError::InvalidSkill`] で、**何も書かず、発話も投入しない**。
+    /// 門は参照と同じく添付の保存より前（どちらも何も書かない）。
+    ///
+    /// # Errors
+    /// [`Self::send_user_message_full`] のものに加えて [`CoreError::InvalidSkill`]。
+    #[allow(clippy::too_many_arguments)]
+    pub async fn send_user_message_with_skill(
+        &self,
+        to: &AgentId,
+        content: &str,
+        co_recipients: &[AgentId],
+        uploads: Vec<AttachmentUpload>,
+        quote_ids: &[String],
+        attachment_refs: &[String],
+        skill: Option<&str>,
+    ) -> CoreResult<()> {
         use crate::attachment::{ATTACHMENT_MAX_MESSAGE_BYTES, ATTACHMENT_MAX_PER_MESSAGE};
 
         // **参照が無ければリングを 1 回も読まない** — 使わない村の経路を変えない。
@@ -376,6 +401,11 @@ impl Orchestrator {
             Vec::new()
         } else {
             self.resolve_quotes(to, quote_ids).await?
+        };
+        // スキルの門（何も書かない）。**`skill` が無ければ何も読まない**。
+        let invoked = match skill {
+            Some(name) => Some(self.resolve_skill(to, name, content).await?),
+            None => None,
         };
         // 同じ ID が 2 回並んだら 1 件にまとめてから数える（S73-1。参照と同じ順序）。
         let mut ref_ids: Vec<&str> = Vec::with_capacity(attachment_refs.len());
@@ -468,6 +498,7 @@ impl Orchestrator {
         );
         message.attachments = attachments;
         message.quotes = quotes;
+        message.skill = invoked;
         if co_recipients.len() >= 2 {
             message.co_recipients = co_recipients.to_vec();
         }
@@ -493,6 +524,38 @@ impl Orchestrator {
             cause,
         ));
         Ok(())
+    }
+
+    /// `/名前` のスキルを写しへ解決する（Spec 83・`skills_contract` 9）。宛先がそのスキルを選んでいて、
+    /// 検査に通るときだけ。計器 `skill invoke:` を 1 行（名前と字数だけ。本文は出さない — #71）。
+    async fn resolve_skill(
+        &self,
+        to: &AgentId,
+        name: &str,
+        arguments: &str,
+    ) -> CoreResult<crate::model::InvokedSkill> {
+        let selected = {
+            let world = self.shared.world.read().await;
+            world.agent(to)?.spec.skills.iter().any(|selected| selected == name)
+        };
+        let refused = |reason: String| {
+            note!("skill invoke: to={to} outcome=refused");
+            Err(CoreError::InvalidSkill { reason })
+        };
+        if !selected {
+            return refused(format!("宛先のサーヴァントは `{name}` を選んでいません"));
+        }
+        let parsed = match self.shared.store.load_skill(name).await {
+            Ok((parsed, _)) => parsed,
+            Err(problem) => return refused(format!("`{name}` は使えない状態です（{problem:?}）")),
+        };
+        let text = crate::skills::expand_arguments(&parsed.body, arguments);
+        note!(
+            "skill invoke: to={to} name={name} chars={} arguments={} outcome=ok",
+            text.chars().count(),
+            parsed.body.contains("$ARGUMENTS")
+        );
+        Ok(crate::model::InvokedSkill { name: name.to_owned(), text })
     }
 
     /// 発話 ID の列を写しへ解決し、計器 `quote:` を 1 行出す（Spec 58 凍結 2・7）。

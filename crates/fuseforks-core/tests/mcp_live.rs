@@ -142,6 +142,7 @@ async fn connects_to_a_real_server_and_calls_a_tool() {
         work_dir: None,
         cancel: None,
         rag_roots: Vec::new(),
+        skill_dirs: Vec::new(),
         agent_names: Vec::new(),
         uses_blackboard: true,
         language: fuseforks_core::world::Language::Ja,

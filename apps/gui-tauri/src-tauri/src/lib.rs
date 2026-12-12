@@ -258,6 +258,12 @@ pub fn run() {
             commands::send_user_message,
             commands::read_attachment,
             commands::save_attachment_as,
+            commands::list_skills,
+            commands::read_skill_text,
+            commands::write_skill_text,
+            commands::create_skill,
+            commands::delete_skill,
+            commands::import_skill,
             commands::list_work_dir_files,
             commands::reset_conversation,
             // 会話（セッション。Spec 12）

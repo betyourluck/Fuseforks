@@ -94,6 +94,7 @@ pub mod schedule_probe;
 pub mod secret;
 pub mod sender_envelope;
 pub mod session_store;
+pub mod skills;
 pub mod stats;
 pub mod template_probe;
 pub mod tool;
@@ -125,7 +126,7 @@ pub use mcp::{McpConfig, McpManager, McpServerConfig, McpServerStatus};
 pub use model::{
     AgentId, AgentMessage, AgentSnapshot, AgentSpec, AgentStatus, ConfigFileKind, CredentialSource,
     AgentGroup, AgentGroupId, AgentRole, AgentRoleDefaults, AgentRoleId, RoleColor, Endpoint,
-    ModelTemplate, ModelTemplateId, QuotedMessage,
+    InvokedSkill, ModelTemplate, ModelTemplateId, QuotedMessage,
     TopologyEdge, WorkDirListing,
 };
 pub use orchestrator::{AgentMcpStatus, AttachmentUpload, Orchestrator, OrchestratorConfig};
@@ -140,6 +141,7 @@ pub use session_store::{
 pub use tool::{AgentTool, ToolContext, ToolRegistry};
 pub use process::resolve_program;
 pub use tools::{
-    BlackboardTool, DiffTool, FdTool, FileTool, GrepTool, RagTool, RememberTool, RunTool, SdTool, YqTool,
+    BlackboardTool, DiffTool, FdTool, FileTool, GrepTool, RagTool, RememberTool, RunTool, SdTool, SkillTool,
+    YqTool,
 };
 pub use world::World;

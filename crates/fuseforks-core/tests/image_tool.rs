@@ -192,6 +192,7 @@ fn ctx(work_dir: Option<&Path>, ledger: &Arc<TurnImages>) -> ToolContext {
         work_dir: work_dir.map(Path::to_path_buf),
         cancel: None,
         rag_roots: Vec::new(),
+        skill_dirs: Vec::new(),
         agent_names: Vec::new(),
         uses_blackboard: false,
         language: Language::Ja,

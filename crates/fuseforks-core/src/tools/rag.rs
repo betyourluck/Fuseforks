@@ -580,6 +580,7 @@ mod tests {
             work_dir: None,
             cancel: None,
             rag_roots: roots,
+            skill_dirs: Vec::new(),
             agent_names: Vec::new(),
             uses_blackboard: true,
             language: crate::world::Language::Ja,

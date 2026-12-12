@@ -6890,6 +6890,7 @@ async fn creating_with_a_role_fills_the_settings_and_writes_soul() {
                 model_template_id: Some("fast".into()),
                 enabled_tools: Some(vec!["grep".into()]),
                 max_tool_iterations: Some(24),
+                skills: None,
                 retired_rag_sources: (),
                 unknown: Default::default(),
             },

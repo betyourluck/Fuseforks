@@ -178,6 +178,11 @@ tokio-util = "0.7"
 # `serde` は判断役の judge.toml を読むため（Spec 62）。引く serde_spanned 1.1.1 は
 # tauri-build の build 依存が既に Cargo.lock に持っていたので、新しい crate は増えない（P0 実測）。
 toml_edit = { version = "0.25", features = ["serde"] }
+# スキル（Agent Skills）の SKILL.md の前付け（YAML）を**読む**（Spec 83）。書かない — 上の yaml-edit の
+# 棄却は「コメントを保ったまま編集する」ことの話で、読むだけなら YAML 1.2 準拠の純 Rust のパーサーで足りる。
+# 前付けは `description: >-` のような複数行の書き方がよく使われるので、手書きの部分パーサーにしない。
+# 既定の encoding（encoding_rs で UTF-16 などを読む）は切る — SKILL.md は UTF-8 の文字列として渡す。
+yaml-rust2 = { version = "0.13", default-features = false }
 # 同梱 file ツールの削除（Spec 09）。**完全削除の経路を作らない**ための依存で、
 # Windows ごみ箱 / macOS Trash / freedesktop Trash を同一 API で扱う。
 # ファイル操作の本体は std::fs で足りる（create_dir_all / rename / copy /

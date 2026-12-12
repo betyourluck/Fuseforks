@@ -379,9 +379,9 @@ pub struct AgentRole {
     pub unknown: UnknownFields,
 }
 
-/// 役職が持つ既定値（Spec 14。`role_contract` 凍結 2 の「入れる」4 欄）。
+/// 役職が持つ既定値（Spec 14。`role_contract` 凍結 2 の「入れる」5 欄 — Spec 83 で `skills`）。
 ///
-/// **`AgentSpec` の全 17 欄のうち、ここに来るのは 3 欄だけ**（+ `soul` は
+/// **`AgentSpec` の全 18 欄のうち、ここに来るのは 4 欄だけ**（+ `soul` は
 /// ファイルなので `AgentSpec` の欄ではない）。入れない 12 欄のうち、理由を書いてあるもの
 /// （残りの `allow_handoff` / `plan_review` / `allow_plan` / `role_id` / `group_id` は
 /// `role_contract` 凍結 2 の表が正。欄数の検算はテストの `NEVER_APPLIED` が
@@ -399,7 +399,7 @@ pub struct AgentRole {
 /// - `hears_room_log` — コスト設定（Spec 03）。村の懐事情で決まる
 /// - `uses_blackboard` — 黒板ツールの提示（Spec 55）。個体の運用の選択
 ///
-/// `id` / `name` は個体固有なので対象外。**17 = 対象外 2 + 入れる 3 + 入れない 12**
+/// `id` / `name` は個体固有なので対象外。**18 = 対象外 2 + 入れる 4 + 入れない 12**（Spec 83 で `skills`）
 /// （この doc は Spec 55 と 81 で欄が増えたときに「11 = 2 + 3 + 6」のまま取り残されていた。
 /// Spec 83 P1 で数え直した）。
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -425,6 +425,11 @@ pub struct AgentRoleDefaults {
     /// 1 回の発話処理で許すツール実行の回数。`None` = 既定に従う。
     #[serde(default)]
     pub max_tool_iterations: Option<u8>,
+    /// 使うスキルの名前の列（Spec 83・`skills_contract` 6）。`None` = 役職として意見を持たない。
+    /// **名前の存在は検査しない**（作成の後にスキルを作る順序を壊さない — `rag_sources` を検査しなかったのと
+    /// 同じ理由）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skills: Option<Vec<String>>,
     /// **廃止した欄 `ragSources`**（Spec 18 D10）。読んで捨て、書き出さない
     /// （[`discard_retired`]）。`AgentSpec::rag_sources` は残っているが、役職の雛形からは
     /// 撤去した（村を配ると壊れた絶対パスを配るため）。
@@ -458,6 +463,8 @@ struct RawRoleDefaults {
     enabled_tools: Option<Vec<String>>,
     #[serde(default)]
     max_tool_iterations: Option<u8>,
+    #[serde(default)]
+    skills: Option<Vec<String>>,
     #[serde(rename = "ragSources", default, deserialize_with = "discard_retired")]
     retired_rag_sources: (),
     #[serde(flatten)]
@@ -476,6 +483,7 @@ impl From<RawRoleDefaults> for AgentRoleDefaults {
             model_template_id: raw.model_template_id,
             enabled_tools: raw.enabled_tools,
             max_tool_iterations: raw.max_tool_iterations,
+            skills: raw.skills,
             retired_rag_sources: raw.retired_rag_sources,
             unknown: raw.unknown,
         }
@@ -524,6 +532,10 @@ impl AgentRoleDefaults {
         }
         if self.max_tool_iterations.is_some() {
             spec.max_tool_iterations = self.max_tool_iterations;
+        }
+        // スキル（Spec 83）。名前の存在は検査しない — 引けない名前は個体に残り、目録に出ないだけ。
+        if let Some(skills) = &self.skills {
+            spec.skills.clone_from(skills);
         }
 
         dropped
@@ -680,6 +692,13 @@ pub struct AgentSpec {
     /// （`group_contract` 凍結 3）。**実行経路で読まない**（凍結 5）。
     #[serde(default)]
     pub group_id: Option<AgentGroupId>,
+    /// 使うスキルの名前の列（Spec 83・`skills_contract` 6）。既定は空。
+    ///
+    /// 名前は村の `skills/<name>/` を指す**参照**。引けない名前（消したスキル・検査に落ちたスキル）も
+    /// 残し、目録にも `/` にも出さない — 保存で落とさないので、スキルを作り直せば戻る（`group_id` と
+    /// 同じ扱い）。**常に書く**（`allow_plan` と同じ — 投影が毎回読むので省かない）。
+    #[serde(default)]
+    pub skills: Vec<String>,
     /// この版が知らない欄（[`UnknownFields`]）。`AgentSnapshot` には写さない
     /// （画面は知らない欄を扱わず、差し替えの入口が既存の側から引き継ぐ）。
     #[serde(flatten)]
@@ -711,6 +730,7 @@ impl AgentSpec {
             batch_start: true,
             role_id: None,
             group_id: None,
+            skills: Vec::new(),
             unknown: UnknownFields::default(),
         }
     }
@@ -1309,6 +1329,23 @@ pub struct AgentMessage {
     /// 広場ログの抜粋と `room_log` は `content` しか読まない。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub quotes: Vec<QuotedMessage>,
+    /// 利用者が入力欄の `/名前` で呼んだスキルの**写し**（Spec 83・`skills_contract` 9〜10）。
+    /// **利用者発の発話にだけ付く。** `quotes` と同じく**モデルへ渡る** — `attribute_sender` が本文の
+    /// 後ろへ展開し、その文字列が履歴へ積まれる（滑る窓で落ちるまで残る）。広場ログと `room_log` は
+    /// `content` しか読まない。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill: Option<InvokedSkill>,
+}
+
+/// `/名前` で呼んだスキルの写し（Spec 83）。**写しを持つ** — 配送は受信箱で待ちうるので、ターンが
+/// 始まる時点でスキルが書き換わっていても、送ったときの本文で動く。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InvokedSkill {
+    /// スキルの名前。
+    pub name: String,
+    /// 本文（前付けを除き、`$ARGUMENTS` を差し込んだもの）。
+    pub text: String,
 }
 
 /// 会話の参照の写し 1 件（Spec 58 / `quote_reference_contract` 凍結 3）。
@@ -1352,6 +1389,7 @@ impl AgentMessage {
             reasoning_summary: Vec::new(),
             attachments: Vec::new(),
             quotes: Vec::new(),
+            skill: None,
         }
     }
 }
@@ -1439,6 +1477,8 @@ pub struct AgentSnapshot {
     pub plan_review: bool,
     /// 一括起動（▶）の対象か。稼働状態とは別（`status` がそちら）。
     pub batch_start: bool,
+    /// 使うスキルの名前の列（Spec 83）。**投影にも要る**（設定ダイアログが組み直して保存するため）。
+    pub skills: Vec<String>,
     /// どの役職を雛形にして作られたか（Spec 14）。`None` = 役職なし。
     ///
     /// **投影にも載せる理由が 2 つある。**
@@ -1786,8 +1826,8 @@ mod tests {
         "uses_blackboard",
     ];
 
-    /// 雛形が入れる 3 欄（`role_contract` の「入れる」のうち `AgentSpec` の欄）。
-    const APPLIED: [&str; 3] = ["model_template_id", "enabled_tools", "max_tool_iterations"];
+    /// 雛形が入れる 4 欄（`role_contract` の「入れる」のうち `AgentSpec` の欄。Spec 83 で `skills`）。
+    const APPLIED: [&str; 4] = ["model_template_id", "enabled_tools", "max_tool_iterations", "skills"];
 
     fn full_defaults() -> AgentRoleDefaults {
         AgentRoleDefaults {
@@ -1795,14 +1835,15 @@ mod tests {
             model_template_id: Some("tpl".into()),
             enabled_tools: Some(vec!["grep".into()]),
             max_tool_iterations: Some(24),
+            skills: Some(vec!["pdf".into()]),
             retired_rag_sources: (),
             unknown: UnknownFields::default(),
         }
     }
 
-    /// 触ってよい 3 欄が入る。
+    /// 触ってよい 4 欄が入る。
     #[test]
-    fn apply_to_fills_the_three_spec_fields() {
+    fn apply_to_fills_the_four_spec_fields() {
         let mut spec = AgentSpec::new("agent_1", "ザリ", "既定");
         let dropped = full_defaults().apply_to(&mut spec, |_| true);
 
@@ -1810,6 +1851,7 @@ mod tests {
         assert_eq!(spec.model_template_id, "tpl".into());
         assert_eq!(spec.enabled_tools, Some(vec!["grep".to_string()]));
         assert_eq!(spec.max_tool_iterations, Some(24));
+        assert_eq!(spec.skills, vec!["pdf".to_string()]);
     }
 
     /// **入れない 6 欄は流し込み後も既定のまま。**
@@ -1835,7 +1877,8 @@ mod tests {
         spec.model_template_id = baseline.model_template_id.clone();
         spec.enabled_tools = baseline.enabled_tools.clone();
         spec.max_tool_iterations = baseline.max_tool_iterations;
-        assert_eq!(spec, baseline, "入れる 3 欄（{APPLIED:?}）の外が動いた");
+        spec.skills = baseline.skills.clone();
+        assert_eq!(spec, baseline, "入れる 4 欄（{APPLIED:?}）の外が動いた");
     }
 
     /// 分類表の数が実装と合う。**欄の数は `AgentSpec` のワイヤの鍵から取る。**

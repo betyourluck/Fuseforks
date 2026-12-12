@@ -233,6 +233,8 @@ fn wire_field_sets_are_frozen() {
             "planReview",
             "ragSources",
             "roleId",
+            // Spec 83。使うスキルの名前の列。types.ts と snapshotToSpec も同時に足すこと。
+            "skills",
             // Spec 55。黒板ツールの提示。types.ts と snapshotToSpec も同時に足すこと。
             "usesBlackboard",
             "workDir",
@@ -333,6 +335,7 @@ fn wire_field_sets_are_frozen() {
         uses_blackboard: true,
         plan_review: false,
         batch_start: true,
+        skills: Vec::new(),
         role_id: None,
         group_id: None,
         last_error: None,
@@ -363,6 +366,8 @@ fn wire_field_sets_are_frozen() {
             "promptTokens",
             "ragSources",
             "roleId",
+            // Spec 83。使うスキルの名前の列。types.ts と snapshotToSpec も同時に足すこと。
+            "skills",
             "status",
             "totalTokens",
             "uptimeSecs",

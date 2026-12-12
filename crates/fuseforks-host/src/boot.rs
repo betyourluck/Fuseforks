@@ -299,6 +299,8 @@ pub async fn build_host(paths: &HostPaths, opts: HostBootOptions) -> Result<Host
     // 呼び出しの瞬間に解決される。**宣言が空でも登録しておく** — 提示するかは
     // spec_for が個体ごとに決める（run と同じで、ここで出し分けない）。
     orchestrator.register_tool(Arc::new(RagTool)).await;
+    // スキル（Spec 83）。提示は選んだ検査済みのスキルがあるときだけ（spec_for）。
+    orchestrator.register_tool(Arc::new(fuseforks_core::SkillTool)).await;
 
     // 村の黒板（Spec 55）。`enabled_tools` の対象外で、提示するかは spec_for が個体ごとに決める
     // （作業フォルダがある && 黒板を使う設定）。**`file` / `sd` / `yq` は `blackboard/` の下へ

@@ -75,6 +75,7 @@ async fn refused_writes_and_the_delete_sweep_each_leave_one_line() {
         work_dir: Some(work.0.clone()),
         cancel: None,
         rag_roots: Vec::new(),
+        skill_dirs: Vec::new(),
         agent_names: Vec::new(),
         uses_blackboard: true,
         language: fuseforks_core::world::Language::Ja,

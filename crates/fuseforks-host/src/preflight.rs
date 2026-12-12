@@ -160,6 +160,8 @@ pub async fn preflight(
 
     let secret_present = |key: &str| secrets.contains(key).unwrap_or(false);
     let command_on_path = |command: &str| fuseforks_core::resolve_program(command).is_some();
+    let skills_root = store.skills_dir();
+    let skill_usable = |name: &str| fuseforks_core::skills::load_from(&skills_root, name).is_ok();
     let view = HostView {
         mode: req.mode,
         start: &start_set,
@@ -180,6 +182,7 @@ pub async fn preflight(
         door_token_present: secrets.contains(crate::boot::DOOR_TOKEN_KEY).unwrap_or(false),
         process_time_zone: process_time_zone.as_view(),
         baked_time_zone: baked_time_zone.as_deref(),
+        skill_usable: &skill_usable,
     };
     let findings = headless_preflight(&world, &schedules, &view);
 

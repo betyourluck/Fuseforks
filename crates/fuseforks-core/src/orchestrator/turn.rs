@@ -1512,6 +1512,8 @@ async fn present_tools(
         // 宣言フォルダ（Spec 18）。`rag` の spec_for が 2 段ゲートの 2 段目
         // （空または全滅なら提示しない）をここから判定する。
         rag_roots: spec.rag_sources.iter().map(std::path::PathBuf::from).collect(),
+        // 選んだ検査済みのスキル（Spec 83）。`skill` の spec_for が空なら出さない。
+        skill_dirs: shared.store.usable_skill_dirs(&spec.skills).await,
         agent_names,
         uses_blackboard: spec.uses_blackboard,
         language,
@@ -4000,7 +4002,7 @@ async fn execute_tool(
     // 作業フォルダ（grep / diff の探索範囲）と宣言フォルダ（rag）は
     // 呼び出しの瞬間に解決する。ツール登録時に固定すると、設定変更が
     // 次の再登録まで効かない。
-    let (work_dir, rag_roots, language, agent_names, uses_blackboard) = {
+    let (work_dir, rag_roots, language, agent_names, uses_blackboard, skills) = {
         let world = shared.world.read().await;
         let record = world.agent(agent_id).ok();
         (
@@ -4017,13 +4019,18 @@ async fn execute_tool(
             world.agent_names(),
             // 個体が引けないときは使わない側へ倒す（書き込み系のツールなので）。
             record.is_some_and(|record| record.spec.uses_blackboard),
+            record.map(|record| record.spec.skills.clone()).unwrap_or_default(),
         )
     };
+    // 選んだ検査済みのスキル（Spec 83）。呼び出しの瞬間に解く — 提示の後にスキルが消えても、
+    // 読めるのは今も通るものだけ。
+    let skill_dirs = shared.store.usable_skill_dirs(&skills).await;
 
     let ctx = ToolContext {
         agent_id: agent_id.clone(),
         work_dir,
         rag_roots,
+        skill_dirs,
         agent_names,
         uses_blackboard,
         language,

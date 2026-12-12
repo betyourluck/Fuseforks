@@ -1179,6 +1179,7 @@ pub async fn set_agent_running(
 /// 受信者のプロンプトに「全員が既に受け取っている」注記が入り、反響を防ぐ。
 /// 省略（単独宛）なら注記は付かない。
 #[tauri::command]
+#[allow(clippy::too_many_arguments)] // IPC の引数はフロントの名前つき引数で、束ねると呼び出し側の形が変わる
 pub async fn send_user_message(
     state: State<'_, AppState>,
     agent_id: AgentId,
@@ -1192,6 +1193,9 @@ pub async fn send_user_message(
     // 再添付（Spec 73 D5）。**添付 ID だけ**を受け取り、参照はコアがリングから引く —
     // 形式やファイル名をフロントから受け取ると、コアが検証できない参照が発話に載る。
     attachment_refs: Option<Vec<String>>,
+    // 入力欄の `/名前` で呼んだスキル（Spec 83）。**名前だけ**を受け取り、本文はコアが読む。
+    // `content` は `/名前` を外した残り（本文の `$ARGUMENTS` へ入る）。
+    skill: Option<String>,
 ) -> CoreResult<()> {
     // 添付は base64 で届く（Spec 23）。復号はここで 1 回、検証と保存はコアが行う。
     let mut uploads = Vec::new();
@@ -1209,15 +1213,68 @@ pub async fn send_user_message(
     }
     state
         .host.orchestrator
-        .send_user_message_full(
+        .send_user_message_with_skill(
             &agent_id,
             &content,
             co_recipients.as_deref().unwrap_or(&[]),
             uploads,
             quote_ids.as_deref().unwrap_or(&[]),
             attachment_refs.as_deref().unwrap_or(&[]),
+            skill.as_deref(),
         )
         .await
+}
+
+// ---- スキル（Spec 83・skills_contract） -------------------------------------
+
+/// 村のスキルの一覧（検査に落ちたものも理由つき）。
+#[tauri::command]
+pub async fn list_skills(state: State<'_, AppState>) -> CoreResult<Vec<fuseforks_core::skills::SkillEntry>> {
+    state.host.orchestrator.list_skills().await
+}
+
+/// スキルの `SKILL.md` の生の本文（スキルのダイアログの編集用）。
+#[tauri::command]
+pub async fn read_skill_text(state: State<'_, AppState>, name: String) -> CoreResult<String> {
+    state.host.orchestrator.read_skill_text(&name).await
+}
+
+/// スキルの `SKILL.md` を書く。
+#[tauri::command]
+pub async fn write_skill_text(state: State<'_, AppState>, name: String, text: String) -> CoreResult<()> {
+    state.host.orchestrator.write_skill_text(&name, &text).await
+}
+
+/// 新しいスキルを雛形で作る。
+#[tauri::command]
+pub async fn create_skill(state: State<'_, AppState>, name: String, description: String) -> CoreResult<()> {
+    state.host.orchestrator.create_skill(&name, &description).await
+}
+
+/// スキルを OS のごみ箱へ送る。
+#[tauri::command]
+pub async fn delete_skill(state: State<'_, AppState>, name: String) -> CoreResult<()> {
+    state.host.orchestrator.delete_skill(&name).await
+}
+
+/// フォルダを選んでスキルとして取り込む。**フォルダの選択はここで開く** — 画面からパスを受け取ると、
+/// 画面から任意のフォルダを村へ写せる口になる（添付の「保存…」と同じ考え方）。取り消したら `None`。
+#[tauri::command]
+pub async fn import_skill(app: tauri::AppHandle, state: State<'_, AppState>) -> CoreResult<Option<String>> {
+    use tauri_plugin_dialog::DialogExt;
+
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog().file().pick_folder(move |picked| {
+        let _ = tx.send(picked);
+    });
+    let Some(picked) = rx.await.ok().flatten() else {
+        return Ok(None);
+    };
+    let source = picked.into_path().map_err(|err| fuseforks_core::CoreError::ConfigIo {
+        path: String::new(),
+        source: std::io::Error::other(err.to_string()),
+    })?;
+    state.host.orchestrator.import_skill(&source).await.map(Some)
 }
 
 /// 入力欄のパス補完に渡すファイル一覧（Spec 24）。
