@@ -1,0 +1,201 @@
+# Spec 83: Soul.md と Agent Skills — 人格のファイルと、必要なときに読む手順を分ける
+
+- 状態: **Draft rev2・未決 0**（2026-12-12 起票 → 同日、利用者が未決 3 つを推しのとおりに裁定。査読はまだ）
+- 起点: 利用者（2026-12-12）—「SKILL.md と Construct.md の区別が曖昧で、SKILL は最近の Skill の定義とかなり違う。
+  一般の Skill の定義に合わせたい。スキルの作成はタイトルバーの役職の隣にスキルのメニューを作り、ダイアログで追加する。
+  Construct.md は Muse や OpenClaw に合わせて Soul.md という名前にして、人格を書くのだと分かる名前にしたい」
+- 調査だけのターンを 1 回取った（`config_store.rs` の `compose_system_prompt` / `model.rs` の `ConfigFileKind`・
+  `AgentRoleDefaults` / `orchestrator/lifecycle.rs` の役職の流し込み / `assist.rs` の `AssistKind` / `bake.rs` /
+  画面の `MarkdownEditor.vue`・`RoleDialog.vue`・`TitleBar.vue`・`types.ts` / 実際の村の 15 体のファイル /
+  agentskills.io の仕様本文 / OpenClaw と Muse の SOUL.md）。下の「現況」がその結果
+- 同日の裁定: Claude Code の拡張のうち受け入れるのは `disable-model-invocation` と `$ARGUMENTS` の 2 つ（D6）
+
+## Goal
+
+1. 個体の人格は **`Soul.md`** に書く。毎ターン全文がシステムプロンプトの安定部に入る（今の Construct.md と SKILL.md の役）
+2. スキルは **agentskills.io の Agent Skills の形**（`<name>/SKILL.md` + 任意の付属ファイル）で、村で共有する置き場に置く。
+   プロンプトに入るのは名前と説明の目録だけで、本文は使うときに読む
+3. スキルを使う経路は 2 つ — モデルが目録を見て読みに行く / 利用者が入力欄の先頭で `/名前` と打つ
+4. スキルはタイトルバーの「役職」の隣の「スキル」から、ダイアログで作る・取り込む・直す。個体ごとに使うスキルを選ぶ
+5. **移行で振る舞いを変えない。** 既存の村は、更新した直後に各個体へ送る中身が見出し以外変わらない（D2）
+6. Claude Code のスキルのフォルダを、そのまま村へ持ち込める（受け入れない欄はエラーにせず「この村では効かない」と出す）
+
+## 現況（実測 2026-12-12）
+
+- `compose_system_prompt` は毎ターン「条例 → あなたについて → 作業フォルダ → 接地 → `## Construct` + Construct.md →
+  `## Skill` + SKILL.md」を全文入れ、ここまでを安定部（`stable_len`）にする。その後に顔ぶれと `## Memory`。
+  **SKILL.md は「使うときに読む手順」ではなく、2 枚目の常時ファイル**
+- 実際の村（15 体）の書き分けは利用者の想定と逆に近い:
+  - SKILL.md = 役割・顔ぶれ・人格（例: ザリの冒頭は「# 役割 … # 顔ぶれ」）。859〜24,319 字
+  - Construct.md = 運用の規則（例: ザリの冒頭は「## 記憶（Memoria）の使い方」）。無い個体が 4 体
+  - 一般の Skill に近いのはウォーレンの SKILL.md（24,319 字・「企業への投資や銘柄について聞かれたとき」の手順）
+- 役職の雛形 `AgentRoleDefaults.construct`（`world.json` の欄 `construct`）は、新規作成のときだけ Construct.md へ写される
+  （`lifecycle.rs` の 1 箇所）。画面は `RoleDialog.vue` の「Construct.md」の欄
+- Spec 63 の AI 下書きは `AssistKind = skill | construct | judge`。`Record::Assist.draft_kind` に `"skill"` / `"construct"` が
+  保存済みの会話に残っている。下書きの指示文は「この村の SKILL.md は毎ターン全文が入る」と書いている
+- `bake` は Construct.md と SKILL.md を個体の設計のファイルとして写す（`agent_design_files`）
+- 画面: `ConfigFileKind = "skill" | "memory" | "construct" | "mcp" | "run"`（`types.ts`）。設定ダイアログの右のエディタが
+  タブで切り替える。`/` は入力欄の**外**で押すと入力欄へ移るショートカット（`lib/chatFocus.ts`）。入力欄の中の `/` は今は文字
+- 外の定義（agentskills.io の仕様本文。2026-12-12 に照合）:
+  - `name` は 1〜64 字・小文字の英字と数字とハイフン（本文は「unicode lowercase alphanumeric」と書くが括弧と表は `a-z` `0-9`。
+    非 ASCII が通るとは読めない）・先頭と末尾のハイフンと `--` は不可・親フォルダ名と一致
+  - `description` は 1〜1024 字・何をするかと、いつ使うか
+  - 任意の欄 `license` / `compatibility`（1〜500 字）/ `metadata`（文字列の写像）/ `allowed-tools`（実験段階）
+  - 読み込みは 3 段 — 起動時に名前と説明（約 100 トークン）/ 発動したら本文（5,000 トークン・500 行未満を推奨）/
+    付属ファイル（`scripts/` `references/` `assets/`）は必要なとき。参照はスキルのフォルダからの相対パスで 1 階層
+  - **呼び出し方は仕様に無い**（「エージェントが発動すると決めたら本文を読む」だけ）。`/` での呼び出しと
+    `disable-model-invocation` / `$ARGUMENTS` / `` !`command` `` / `context: fork` は Claude Code の拡張
+- OpenClaw は SOUL.md（人格・口調・越えない線）と AGENTS.md（運用の規則）を分け、スキルは `skills/<name>/SKILL.md`。
+  Meta の Muse（2026-09 公開）は SOUL.md を画面から書き換えられる。形式は公式に文書化されていない（二次情報のみ）
+
+## Design
+
+### D1. `Construct.md` と `SKILL.md`（個体のフォルダ）を `Soul.md` 1 枚に畳む
+
+- `ConfigFileKind` の `Skill` と `Construct` を撤去し、`Soul`（`Soul.md`）を足す。ワイヤの値は `"soul"`
+- プロンプトは `## Construct` と `## Skill` の 2 節を `## Soul` の 1 節に置き換える。位置は今の 2 節と同じ（安定部の末尾）
+- AGENTS.md のような運用の規則の 3 枚目は足さない。運用の規則は村の条例（全員）か Soul.md（その個体）に書く
+  （拡張と収縮の釣り合い。ファイルを増やす理由は、2 枚の書き分けが実際に曖昧だったことと逆向き）
+- **履歴の画面のラベルは「人格（Soul.md）」**。名前の由来（Muse / OpenClaw）は台帳にだけ書く
+
+### D2. 移行 — 既存の 2 枚を連結した Soul.md を 1 回だけ作る。旧ファイルは消さない
+
+- 起動時（`bootstrap`）に個体ごとに見る: **`Soul.md` が存在しない**かつ Construct.md か SKILL.md の少なくとも 1 つが
+  存在するなら、`Soul.md` = Construct.md の本文 + 空行 + SKILL.md の本文（今のプロンプトと同じ順）を書く。
+  判定は**ファイルの有無**で、中身の空かどうかでは見ない（利用者が Soul.md を空にしたのを移行が上書きしない）
+- 送る中身は `## Construct` / `## Skill` の 2 つの見出しが `## Soul` の 1 つに変わるだけ。**全個体の入力キャッシュが
+  1 回書き直しになる**（条例を書き換えたときと同じ代償）。golden は書き直す
+- 旧ファイルは残す。新しい版は読まない。画面にも出さない（DETAIL に「旧ファイルは残してある」と書く）
+- **旧版で村を開くと、旧版は旧ファイルを読む** — 人格は旧ファイルのまま残る。ただし新しい版で Soul.md を書き換えた後に
+  旧版で開くと、旧版は古い中身で動く（#112 の形。利用者が負う条件）
+- 計器: `soul migrate: agent=… construct_chars=… skill_chars=… outcome=written|skipped|error` を 1 行
+
+### D3. 役職の雛形の欄を `soul` へ。旧い欄 `construct` も読む
+
+- `AgentRoleDefaults.construct` を `soul` へ改名する。画面の欄も「Soul.md」へ
+- **`#[serde(alias = "construct")]` は使わない。** v0.2.4 以降の旧版は未知の欄を保持して書き戻す（`UnknownFields`）ので、
+  旧版で開いて保存すると `soul`（旧版には未知の欄）と `construct`（旧版の欄）が同じオブジェクトに並ぶ
+  （`AgentRoleDefaults` は `unknown: UnknownFields` を持つ — `model.rs:428`）。serde の derive は同じ欄が 2 度来ると
+  重複の欄としてエラーにし、alias も同じ欄として数えるはずなので、`world.json` ごと読めなくなる
+  （**未実測** — P1 の最初の手で、alias を付けた形が実際に落ちることを赤で確かめてから読み方を決める）。読み方は「`soul` が空でなければ `soul`、
+  空なら旧い欄 `construct`」の 1 実装にし、書くのは `soul` だけ（旧い欄は `retired_*` と同じ扱いで書き戻さない）
+- 流し込み（`lifecycle.rs`）は `Soul.md` へ書く
+
+### D4. スキルの置き場は村で共有する `{workspace}/skills/<name>/`
+
+- 1 スキル = 1 フォルダ。`SKILL.md` は必須、付属のファイルとフォルダ（`scripts/` `references/` `assets/` ほか）は自由
+- 読み込みの検査（agentskills.io の必須の規則だけ）: フロントマターが YAML として読める / `name` が上の規則に合い
+  フォルダ名と一致 / `description` が 1〜1024 字。**落ちたスキルは目録に出さず、ダイアログに理由を出す**
+  （黙って落とさない）。任意の欄は形を検査しない
+- 個体ごとに使うスキルを選ぶ: `AgentSpec.skills: Vec<String>`（名前の列・既定は空）。投影にも写す（Spec 14 P1）。
+  設定ダイアログに、ツールのチェックと同じ形で並べる。**引けない名前（消したスキル）は個体に残し、目録に出さない**
+  （グループの `group_id` と同じ扱い。次に保存したときに落とさない — スキルを作り直せば戻る）
+- **役職の雛形にも `skills` を入れる**（2026-12-12 裁定。役職 = 人格 + 道具 + 手順の雛形）。新規作成のとき
+  `enabled_tools` と同じく流し込まれる。`AgentRoleDefaults` に `skills: Option<Vec<String>>`（`None` = 意見なし）。
+  `role_contract` の分類は **17 = 対象外 2 + 入れる 3 + 入れない 12 → 18 = 2 + 4 + 12**（`data_contract.yaml:2299` が正。
+  `AgentSpec` が 1 欄増え、それが「入れる」側。テストは `model.rs` の `APPLIED` が 3 → 4）。**`model.rs:399` の doc は
+  「11 = 2 + 3 + 6」のまま古い**（Spec 55 と 81 で欄が増えたときに追従していない）ので P1 で同時に直す。
+  雛形の名前は存在を検査しない（作成の後にスキルを作る順序を壊さない — `rag_sources` を検査しなかったのと同じ理由）
+- 村を配ると付いて回る（`bake` は `skills/` を写す）。`skills/` は作業フォルダの外なので、`file` / `grep` などの
+  ツールからは触れない
+
+### D5. 目録と、本文を読む経路
+
+- 目録はプロンプトの安定部の `## Soul` の後に `## Skills` として入る。1 行 1 スキルで `name: description`。
+  入るのはその個体が選んだスキルのうち、検査に通り `disable-model-invocation` が真でないものだけ。0 件なら節ごと出さない
+  （**スキルを 1 つも選んでいない個体のプロンプトは、D1 の移行後と 1 バイトも変わらない**）
+- スキルの説明を直すと、そのスキルを選んだ個体の入力キャッシュが 1 回書き直しになる（安定部なので）
+- **目録に上限は置かない**（2026-12-12 裁定）。選ぶのは人で、目録は 1 スキル 1 行。説明 1024 字 × 多数で安定部が
+  膨らむ形は、設定ダイアログに「目録の字数」を出して見せる（機構では止めない）
+- 本文と付属ファイルは同梱ツール **`skill`** で読む（`op: read`・`name`・任意の `path`）。`path` を省くと SKILL.md の本文
+  （フロントマターを除く）、指定するとスキルのフォルダからの相対パス。**読めるのはその個体が選んだスキルのフォルダの中だけ**
+  （`resolve_in_work_dir` と同じ canonicalize + 前方一致の囲い。`rag` の宣言フォルダと同じ考え方）
+- 提示は `rag` と同じく `enabledTools` の外: 選んだスキルが 1 つ以上あるときだけ出る
+- `scripts/` は読めても実行はできない。実行は `run` の許可リストと承認を通ったものだけ（スキルを置くだけで実行が
+  広がる経路を作らない）
+- ツールの結果は履歴に積まれないので、モデルが読んだ本文は 1 ターンで消える（次のターンで要れば読み直す。
+  Spec 82 の節に `skill ×1` が残るので、読んだことは次のターンに分かる）
+
+### D6. 利用者が `/名前` で使う
+
+- 入力欄の**先頭**の `/` で補完が開く（`@` のパス補完と同じ部品）。候補は**宛先の個体が選んだ検査済みのスキル**。
+  照合は `name` と `description` の両方（日本語の説明で引ける）。入力欄の外の `/` のショートカットはそのまま
+- 送るとき、画面はスキルの名前だけをコアへ渡す（IPC の引数 `skill`）。**本文はコアが読み**、宛先が選んでいない名前・
+  検査に落ちた名前は送信ごと断る（`@@` の参照と同じ形 — 画面が渡した本文をコアは検証できない）
+- `/名前` の後ろの文字列が `$ARGUMENTS` へ入る。本文に `$ARGUMENTS` が無ければ、引数は本文の後ろに添える
+- 本文の写しは発話に畳み、`@@` の写しと同じく履歴に残る（2026-12-12 裁定。手順の途中で次のターンに忘れない。
+  滑る窓 8 往復で落ちる）。**代償は、長いスキルを使うと以後 8 往復ぶん毎ターン払うこと** — モデルが `skill` で読んだ本文
+  （1 ターンで消える）と寿命が違うのは意図で、利用者が呼んだ手順は利用者が終わらせるまで効いていてほしいため
+- **受け入れる Claude Code の拡張は 2 つ**（2026-12-12 利用者裁定）:
+
+  | 欄・記法 | 扱い | 理由 |
+  |---|---|---|
+  | `disable-model-invocation: true` | 受け入れる | 目録から外し、`/` でだけ使える。副作用のある手順をモデルに勝手に使わせない |
+  | `$ARGUMENTS` | 受け入れる | `/名前 引数` の引数を本文へ差し込む |
+  | `` !`command` `` | 受け入れない | 本文を読んだだけでコマンドが走る = `run` の承認を飛び越える。文字のまま渡す |
+  | `allowed-tools` | 事前承認として読まない | 仕様でも実験段階。読むとスキルを置くだけで許可が広がる |
+  | `context: fork` / `agent` | 受け入れない | 委譲（`ask` / `plan`）が既にある |
+
+  受け入れない欄はエラーにせず、ダイアログに「この村では効かない」と出す
+
+### D7. 画面
+
+- タイトルバー: 「役職」の右に「スキル」。ダイアログは `RoleDialog.vue` と同じ一覧 + 編集の形（`SkillDialog.vue`）。
+  できること = 新規作成（`name` と `description` を入れると SKILL.md の雛形を作る）/ SKILL.md の編集（`CodeEditor`）/
+  フォルダから取り込む（OS のフォルダ選択 → `skills/<name>/` へ写す。同名があれば断る）/ フォルダを開く（付属ファイルは
+  エクスプローラーで扱う）/ 削除（ごみ箱へ）/ 検査の結果と「この村では効かない欄」の表示 / AI で下書き（Spec 63）
+- 設定ダイアログ: 右のエディタのタブは `Soul.md` / `Memory.md` / `mcp.json` / `run.json`。左にスキルのチェック
+- 役職ダイアログ: 「Construct.md」の欄を「Soul.md」へ
+- 入力欄: D6 の補完と、送った発話のチップ（どのスキルを添えたか）
+
+### D8. AI で下書き（Spec 63）の対象を Soul.md とスキルへ
+
+- `AssistKind` を `soul | skill | judge` にする。**`skill` の意味が変わる**（旧 = 個体の SKILL.md / 新 = スキルの SKILL.md）
+- 保存済みの `Record::Assist.draft_kind` の旧い値は統計のラベルにしか使わないので、`"construct"` は `soul` として読む。
+  旧い `"skill"` は新しい `skill` として読む（統計の行の名前が変わるだけ）
+- スキルの下書きの指示文は、agentskills.io の形（フロントマター + 本文 500 行未満 + `description` に「いつ使うか」）で書かせ、
+  保存の前に D4 の検査を通す（落ちたら判断役と同じく 3 回まで直させる）
+- 旧版は `Record::Assist` を含む会話を読めない（Spec 63 から変わらない）。新しい値 `soul` は旧版には未知の値
+
+### D9. ヘッドレスとコンテナ
+
+- `bake` は `skills/` を丸ごと写し、個体のフォルダの設計のファイルは `Soul.md` / `mcp.json` / アイコン
+- 起動前検査に警告 1 つ: 個体が選んだスキルが無い・検査に落ちている（`SKILL_UNAVAILABLE`）。拒否はしない
+
+## 未決
+
+なし（rev1 の 3 つは 2026-12-12 に利用者が推しのとおりに裁定 — 役職の雛形にスキルを入れる = D4 / `/名前` の本文は
+履歴に残す = D6 / 目録に上限を置かない = D5）。
+
+## Tasks
+
+- [ ] P0 契約 — `data_contract.yaml` に `skills_contract`（置き場・検査・目録・`skill` ツールの囲い・`/` の経路・受け入れる拡張）と
+      `ConfigFileKind` / `prompt_cache`（安定部の節）/ `role_contract`（`soul`・旧い欄の読み方）/ `assist_contract` の書き換え。
+      Spec 14 D6・Spec 63 への覆しの行
+- [ ] P1 コア（Soul）— `ConfigFileKind::Soul`・プロンプトの `## Soul`・移行（D2）と計器・役職の欄（D3）・`bake`。
+      golden を書き直す。結合: 旧 2 枚 → Soul.md の連結 / Soul.md がある村では移行しない / 空の Soul.md を上書きしない /
+      旧い欄 `construct` と新しい欄 `soul` が並んだ `world.json` を読める
+- [ ] P2 コア（Skills）— `skills/` の読み込みと検査・`AgentSpec.skills` と投影・役職の雛形の `skills` と流し込み・
+      目録・`skill` ツールと囲い・`/` の解決と
+      `$ARGUMENTS`・IPC・起動前検査の警告。結合: 選んでいないスキルのフォルダは読めない / `..` で外へ出られない /
+      `disable-model-invocation` は目録に出ず `/` では使える / `` !`command` `` は文字のまま / スキルを選ばない個体の
+      プロンプトは P1 の後と同じ
+- [ ] P3 画面 — タイトルバーの「スキル」と `SkillDialog.vue`・設定ダイアログのタブとスキルのチェック・役職ダイアログ・
+      入力欄の `/` 補完と発話のチップ・AI で下書き・辞書 3 言語・キーボードショートカットの一覧
+- [ ] P4 台帳 — DETAIL 3 言語・README 3 言語・PRIVACY 日英（送り先は増えない。確認だけ）・CLAUDE.md。
+      grep の網の外: Qiita の記事・ランディングページ・利用者の条例（SKILL.md / Construct.md を名指ししていれば利用者が直す）
+- [ ] P5 実機 — 既存の村で更新して各個体の答え方が変わらない / ウォーレンの手順をスキルへ切り出して目録から呼ばれる /
+      `/名前 引数` / Claude Code のスキルのフォルダを取り込む / 旧版で開いて人格が残る
+
+## Notes
+
+1. 名前の由来: `Soul.md` は OpenClaw の SOUL.md（人格・口調・越えない線）と Meta の Muse の SOUL.md。大文字の `SOUL.md` に
+   しないのは、村の他のファイル（`Memory.md` / `Ordinance.md`）と表記を揃えるため。`SKILL.md` は仕様どおり大文字
+2. Codex の実読（2026-11-11）でスキルの目録を「保留。取り込むなら村で共有する手順書の置き場という新しい機能として起票する」と
+   していた。本 Spec がその起票に当たる。当時の保留の理由（村の SKILL.md は 12 体中 11 体が 2,300 字以下で安定部にあり
+   キャッシュが効く）は、移行で Soul.md に残るので今も成り立つ — 本 Spec が効くのはウォーレンのような長い手順を
+   切り出したときと、Claude Code のスキルを持ち込むとき
+3. 参考: [agentskills.io specification](https://agentskills.io/specification) /
+   [OpenClaw: Agent workspace](https://docs.openclaw.ai/concepts/agent-workspace) /
+   [OpenClaw: SOUL](https://docs.openclaw.ai/concepts/soul) /
+   [SmartScope: Meta Muse の SOUL.md](https://smartscope.blog/blog/meta-muse-soul-md-personality-file-contents-editing-2026/)
