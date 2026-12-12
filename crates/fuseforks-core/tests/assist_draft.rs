@@ -167,11 +167,42 @@ async fn the_context_carries_neither_the_saved_soul_nor_memory_nor_the_ordinance
     assert!(!all.contains("ORDINANCE-MARKER"), "条例は渡さない");
 }
 
-/// スキルの下書き（`skill`）は Spec 83 P2 までは送る前に断る（1 回も呼ばない）。
+/// スキルの下書き（Spec 83 P3）: 1 回目が保存の検査に落ち（前付けの `name` がフォルダ名と違う）、
+/// 2 回目で通る。落ちた理由がツール結果で返り、村の他のスキルが事実として渡る。
 #[tokio::test]
-async fn a_skill_draft_is_refused_before_any_call_until_skills_land() {
-    let v = village("skill-refused", vec![question("?")]).await;
-    let result = v.orchestrator.assist_draft(request(AssistKind::Skill, SERVANT, vec![], Some("作りたい"))).await;
+async fn a_skill_draft_that_fails_the_check_is_retried_until_it_passes() {
+    const WRONG: &str = "---\nname: pdf-reader\ndescription: PDF を読む\n---\n\n# 手順\n";
+    const RIGHT: &str = "---\nname: pdf\ndescription: PDF を読むとき\n---\n\n# 手順\n1. 開く\n";
+    let v = village("skill-retry", vec![draft("c1", WRONG), draft("c2", RIGHT)]).await;
+    v.orchestrator.create_skill("pdf", "PDF を読む").await.unwrap();
+    v.orchestrator.create_skill("deploy", "本番へ出す").await.unwrap();
+    let reply = v
+        .orchestrator
+        .assist_draft(request(AssistKind::Skill, "pdf", vec![], Some("PDF の手順を")))
+        .await
+        .unwrap();
+    let AssistReply::Draft { content, validation, attempts, .. } = &reply else { panic!("{reply:?}") };
+    assert_eq!((content.as_str(), *attempts), (RIGHT, 2));
+    assert_eq!(*validation, Some(AssistValidation::Valid));
+
+    let requests = v.requests.lock().unwrap().clone();
+    assert!(requests[0].messages[0].content.contains("deploy: 本番へ出す"), "他のスキルが事実として渡る");
+    assert!(!requests[0].messages[0].content.contains("- pdf: "), "自分自身は他のスキルに入れない");
+    assert!(requests[0].messages[0].content.contains("diff, fd, fetch"), "同梱ツールの名前を渡す（契約 14）");
+    let rejection = requests[1]
+        .messages
+        .iter()
+        .find(|m| m.role == Role::Tool && m.tool_call_id.as_deref() == Some("c1"))
+        .expect("1 回目の呼び出しに結果が対で付く");
+    assert!(rejection.content.contains("フォルダ名 `pdf`"), "{}", rejection.content);
+    assert_eq!(check_history(&appended(&reply)[1..]), Ok(()), "返す履歴は対が揃っている");
+}
+
+/// 村に無いスキルの下書きは送る前に断る（1 回も呼ばない）。作る前の名前で頼む経路は作らない。
+#[tokio::test]
+async fn a_draft_for_a_skill_that_does_not_exist_is_refused_before_any_call() {
+    let v = village("skill-missing", vec![question("?")]).await;
+    let result = v.orchestrator.assist_draft(request(AssistKind::Skill, "nothing", vec![], Some("作りたい"))).await;
     assert!(matches!(result, Err(CoreError::InvalidAssistRequest { .. })), "{result:?}");
     assert!(v.requests.lock().unwrap().is_empty(), "呼ばない");
 }

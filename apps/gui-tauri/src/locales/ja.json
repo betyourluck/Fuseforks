@@ -37,7 +37,10 @@
     "rolesAria": "役職",
     "commandApproval": "コマンド承認",
     "commandApprovalTitle": "サーヴァントが要求したコマンドを承認・却下する",
-    "commandApprovalAria": "コマンド承認を開く"
+    "commandApprovalAria": "コマンド承認を開く",
+    "skills": "スキル",
+    "skillsTitle": "スキル（村で共有する手順書）を管理",
+    "skillsAria": "スキル"
   },
   "settings": {
     "title": "システム設定",
@@ -187,6 +190,7 @@
         "pasteImage": "画像を貼り付けると添付になる",
         "completePath": "作業フォルダのファイルパスを補完する",
         "quoteMessage": "会話の中のサーヴァントの発話を参照として添える",
+        "invokeSkill": "入力欄の先頭で、宛先が選んだスキルを呼ぶ（本文を添えて送る）",
         "pickCandidate": "補完の候補を選ぶ",
         "confirmCandidate": "候補を確定する",
         "closeCompletion": "補完を閉じる",
@@ -608,7 +612,8 @@
       "system": "Fuseforks",
       "external": "外部"
     },
-    "dropHint": "ここにドロップして添付"
+    "dropHint": "ここにドロップして添付",
+    "skillPending": "スキル「{name}」を添えて送ります"
   },
   "bottomTabs": {
     "blackboard": "黒板",
@@ -829,6 +834,10 @@
     "quote": {
       "label": "{name} の発話を参照",
       "toggle": "サーヴァントへ渡した写しを開く / 閉じる"
+    },
+    "skill": {
+      "label": "スキル {name}",
+      "toggle": "添えたスキルの本文を表示 / 非表示"
     }
   },
   "editor": {
@@ -850,9 +859,9 @@
   "assist": {
     "open": "AI で作成",
     "title": {
-      "skill": "AI で SKILL.md の下書きを作る",
-      "construct": "AI で Construct.md の下書きを作る",
-      "judge": "AI で judge.toml の下書きを作る"
+      "skill": "AI で SKILL.md（スキル）の下書きを作る",
+      "judge": "AI で judge.toml の下書きを作る",
+      "soul": "AI で Soul.md の下書きを作る"
     },
     "templateLabel": "生成に使うモデル",
     "noTemplate": "ツールを使うテンプレートがありません",
@@ -864,9 +873,9 @@
     "generator": "生成役",
     "thinking": "考えています…",
     "placeholder": {
-      "skill": "このサーヴァントにさせたい手順を書いてください（Ctrl+Enter で送る）",
-      "construct": "このサーヴァントの人格や役割を書いてください（Ctrl+Enter で送る）",
-      "judge": "どう振り分けたいかを書いてください（Ctrl+Enter で送る）"
+      "skill": "このスキルでさせたい手順と、使う場面を書いてください（Ctrl+Enter で送る）",
+      "judge": "どう振り分けたいかを書いてください（Ctrl+Enter で送る）",
+      "soul": "このサーヴァントの人格や役割を書いてください（Ctrl+Enter で送る）"
     },
     "sendNote": "送ると、会話・編集中の本文・対象の設定の一部が選んだモデルの接続先へ送られます",
     "forceDraft": "下書きを出して",
@@ -1034,7 +1043,7 @@
     "othersEmpty": "他のサーヴァントがいません。",
     "delete": "削除",
     "deleteTitle": "{name} を削除しますか？",
-    "deleteMessage": "設定ファイル（SKILL.md・Memory.md・mcp.json・アイコン）も消えます。元に戻せません。",
+    "deleteMessage": "設定ファイル（Soul.md・Memory.md・mcp.json・アイコン）も消えます。元に戻せません。",
     "deleteAction": "削除する",
     "discardTitle": "未保存の変更を破棄して閉じますか？",
     "discardForm": "左の設定の変更は保存されません。",
@@ -1049,7 +1058,7 @@
     "configFiles": "設定ファイル",
     "role": "役職",
     "noRole": "役職なし",
-    "roleHelp": "ここで変えられるのは役職の名札だけです。設定（Construct.md やモデル）は作成時にコピーされるため、役職を変えても中身は変わりません。",
+    "roleHelp": "ここで変えられるのは役職の名札だけです。設定（Soul.md やモデル）は作成時にコピーされるため、役職を変えても中身は変わりません。",
     "runOnWarn": "コマンド実行を許しています。作業フォルダの制限は実行したコマンドには効きません。実行できるのはこのサーヴァントの run.json（mcp.json タブの隣で編集）の allow に一致する呼び出しだけです。allow が空でも道具は提示されますが、その状態では何も実行できません — 一致しない呼び出しは pending に記録されるので、タイトルバーの「コマンド承認」で承認すると次のターンから通ります。",
     "imageInactiveWarn": "画像生成はいま効いていません。システム設定 ＞ 外部連携 ＞ 画像生成で接続先と鍵を設定するまで、このツールは提示されません。",
     "fetchOnWarn": "web の取得を許しています。モデルが選んだ URL へこの端末から取りに行き、相手のサイトにはこの端末の IP アドレスと User-Agent（Fuseforks）が残ります。この端末と同じネットワークの中（localhost・プライベートアドレス）と、robots.txt が断るページは読みません。",
@@ -1064,7 +1073,8 @@
     "planReviewHint": "plan は撒く前に提案として止まり、作業状況タブで内容を編集してから実行できます。提案したターンには結果が返りません。",
     "group": "グループ",
     "noGroup": "無所属",
-    "groupHelp": "所属は一覧の区分けと絆の表示だけに効きます。委譲や転送の線は変わりません。"
+    "groupHelp": "所属は一覧の区分けと絆の表示だけに効きます。委譲や転送の線は変わりません。",
+    "skills": "スキル"
   },
   "modelTemplate": {
     "title": "モデルテンプレート",
@@ -1429,7 +1439,8 @@
     "INVALID_SECRET_NAME": "秘密の名前に使えない文字があります（英大文字・数字・_ だけ）",
     "AUTOSTART": "サインイン時の自動起動を設定できませんでした",
     "SESSION_BUSY": "会話にまだ処理が残っているため消せません",
-    "INVALID_SESSION_TITLE": "会話の名前は改行を含まない 80 字以内にしてください"
+    "INVALID_SESSION_TITLE": "会話の名前は改行を含まない 80 字以内にしてください",
+    "INVALID_SKILL": "スキルを受け付けられません"
   },
   "orchestrator": {
     "ipcFailed": "IPC 呼び出しに失敗しました",
@@ -1576,11 +1587,12 @@
     "defaults": {
       "heading": "この役職で作るときの既定値",
       "help": "ここに入れた値が、新しいサーヴァントに入ります。絆と作業フォルダは雛形に含めません。絆は人が結ぶもので、作業フォルダは端末ごとに違うためです。",
-      "construct": "Construct.md の本文",
       "modelTemplate": "モデルテンプレート",
       "noOpinion": "指定しない",
       "maxToolIterations": "ツール実行回数の上限",
-      "tools": "使う同梱ツール"
+      "tools": "使う同梱ツール",
+      "soul": "Soul.md の本文（人格）",
+      "skills": "スキル"
     },
     "villageScope": "役職は村（world.json）に保存されます。村を配ると役職も一緒に付いて回ります。"
   },
@@ -1867,5 +1879,50 @@
   },
   "agentRail": {
     "label": "稼働中のサーヴァント"
+  },
+  "skills": {
+    "title": "スキル",
+    "close": "閉じる",
+    "help": "村で共有する手順書（Agent Skills の形）です。どのサーヴァントが使うかは、サーヴァントの設定でチェックします。選んだ個体のプロンプトには名前と説明の 1 行だけが入り、本文は必要なときに skill ツールで読みます。入力欄の先頭で「/名前」と打つと、本文を添えて送れます。",
+    "new": "新規作成",
+    "import": "取り込む",
+    "importTitle": "SKILL.md のあるフォルダを選んで、村のスキルへ写します（同じ名前があれば断ります）",
+    "empty": "スキルはまだありません",
+    "broken": "検査に失敗",
+    "pick": "左の一覧からスキルを選ぶか、新しく作ってください。",
+    "openFolder": "フォルダを開く",
+    "delete": "削除",
+    "confirmDeleteTitle": "スキル「{name}」を削除しますか？",
+    "confirmDeleteBody": "フォルダごとごみ箱へ送ります。",
+    "confirmDeleteUsed": "フォルダごとごみ箱へ送ります。使っているサーヴァント（{names}）の設定には名前が残り、同じ名前で作り直すと戻ります。",
+    "cancel": "キャンセル",
+    "create": "作成",
+    "problemLead": "このスキルは検査に失敗しているため、目録にも「/」にも出ません:",
+    "ignoredKeys": "この村では効かない欄があります: {keys}",
+    "fields": {
+      "name": "名前（フォルダ名）",
+      "nameHelp": "1〜64 字。小文字の英字・数字・ハイフンだけ（先頭と末尾のハイフン、「--」は不可）",
+      "description": "説明",
+      "descriptionHelp": "何をするスキルか、いつ使うかを書いてください（{max} 字まで）。サーヴァントはこの 1 行を見て使うかを決めます"
+    },
+    "checklist": {
+      "none": "村にスキルがありません。タイトルバーの「スキル」から作れます。",
+      "manualOnly": "（/ でだけ）",
+      "unusable": "選んでいますが使えません（消された・検査に失敗）。名前は残してあります:",
+      "remove": "外す",
+      "catalogChars": "プロンプトに入る目録: {chars} 字"
+    },
+    "problem": {
+      "missingFile": "SKILL.md がありません",
+      "unreadable": "SKILL.md を読めません: {message}",
+      "noFrontmatter": "先頭に「---」で囲んだ前付けがありません",
+      "invalidYaml": "前付けが YAML として読めません: {message}",
+      "notAMapping": "前付けが鍵と値の並びではありません",
+      "nameMissing": "前付けに name がありません",
+      "nameInvalid": "name「{name}」が規則に合いません",
+      "nameMismatch": "name「{name}」がフォルダ名「{dir}」と一致しません",
+      "descriptionMissing": "前付けに description がありません（空も不可）",
+      "descriptionTooLong": "description が {chars} 字で、上限 {max} 字を超えています"
+    }
   }
 }

@@ -39,6 +39,7 @@ import SettingsDialog from "./components/SettingsDialog.vue";
 import StatsView from "./components/StatsView.vue";
 import CommandApprovalDialog from "./components/CommandApprovalDialog.vue";
 import RoleDialog from "./components/RoleDialog.vue";
+import SkillDialog from "./components/SkillDialog.vue";
 import { settleSelection, visibleAgents } from "./lib/agentGroups";
 import { useHiddenGroups } from "./composables/useHiddenGroups";
 import PaneSplitter from "./components/PaneSplitter.vue";
@@ -123,6 +124,8 @@ const view = ref<"village" | "stats">("village");
 const ordinanceOpen = ref(false);
 /** 役職ダイアログの表示状態（Spec 14）。条例と同じ「村の内容物」の棚。 */
 const rolesOpen = ref(false);
+/** スキルのダイアログ（Spec 83）。役職の隣の棚。 */
+const skillsOpen = ref(false);
 const commandApprovalOpen = ref(false);
 /** MCP サーバー管理ダイアログの表示状態。 */
 const mcpOpen = ref(false);
@@ -386,6 +389,7 @@ onBeforeUnmount(() => {
     :stats-active="view === 'stats'"
     @open-ordinance="ordinanceOpen = true"
     @open-roles="rolesOpen = true"
+    @open-skills="skillsOpen = true"
     @open-command-approval="commandApprovalOpen = true"
     @open-mcp="mcpOpen = true"
     @open-schedules="schedulesOpen = true"
@@ -553,6 +557,7 @@ onBeforeUnmount(() => {
   <OrdinanceDialog v-if="ordinanceOpen" @close="ordinanceOpen = false" />
 
   <RoleDialog v-if="rolesOpen" @close="rolesOpen = false" />
+  <SkillDialog v-if="skillsOpen" @close="skillsOpen = false" />
   <CommandApprovalDialog
     v-if="commandApprovalOpen"
     @close="commandApprovalOpen = false"

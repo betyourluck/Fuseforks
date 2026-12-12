@@ -38,6 +38,8 @@ function snapshot(): AgentSnapshot {
     workDir: "D:\\work\\proj",
     maxToolIterations: 24,
     enabledTools: ["grep", "fd"],
+    // Spec 83。空でない値で置く — 既定（空）だと写し忘れても緑になる。
+    skills: ["pdf", "deploy"],
     hearsRoomLog: false,
     allowHandoff: false,
     // Spec 81。既定（true）と違う値で置く。
@@ -65,6 +67,8 @@ describe("snapshotToSpec", () => {
       workDir: "D:\\work\\proj",
       maxToolIterations: 24,
       enabledTools: ["grep", "fd"],
+      // Spec 83。写さないと保存のたびに選んだスキルが空へ戻る。
+      skills: ["pdf", "deploy"],
       hearsRoomLog: false,
     allowHandoff: false,
       // Spec 81。写さないと保存のたびに既定（true）へ戻る。
@@ -99,10 +103,12 @@ describe("snapshotToSpec", () => {
     spec.ragSources.push("D:\\docs\\c");
     spec.connectedAgents.push("agent_1");
     spec.enabledTools?.push("run");
+    spec.skills.push("other");
 
     expect(source.ragSources).toEqual(["D:\\docs\\a", "D:\\docs\\b"]);
     expect(source.connectedAgents).toEqual(["agent_2", "agent_9"]);
     expect(source.enabledTools).toEqual(["grep", "fd"]);
+    expect(source.skills).toEqual(["pdf", "deploy"]);
   });
 
   it("enabledTools が null（既定に従う）のときは null のまま", () => {

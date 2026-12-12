@@ -38,6 +38,8 @@ export function snapshotToSpec(
     workDir: snapshot.workDir,
     maxToolIterations: snapshot.maxToolIterations,
     enabledTools: snapshot.enabledTools ? [...snapshot.enabledTools] : null,
+    // Spec 83。写さないと保存のたびに選んだスキルが空へ戻る。
+    skills: [...snapshot.skills],
     hearsRoomLog: snapshot.hearsRoomLog,
     allowHandoff: snapshot.allowHandoff,
     // Spec 81。写さないと保存のたびに既定（true）へ戻る。

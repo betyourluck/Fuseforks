@@ -19,6 +19,7 @@ const h = vi.hoisted(() => ({
   // Spec 51。refreshAll が list_groups も引くので、無いと起動の網に掛かる（意図した網）。
   listGroups: vi.fn(async () => []),
   listJudges: vi.fn(async () => []),
+  listSkills: vi.fn(async () => []),
   listRagSources: vi.fn(async () => []),
   getAgentIcon: vi.fn(async () => null),
   // Tauri は Rust の () を null として返す。成功しても null。
@@ -53,7 +54,7 @@ describe("void を返すコマンドの成功判定", () => {
   it("設定ファイルの保存は成功として扱われる", async () => {
     const orchestrator = useOrchestrator();
     await expect(
-      orchestrator.writeConfig("agent_a", "skill", "# Skill"),
+      orchestrator.writeConfig("agent_a", "soul", "# Soul"),
     ).resolves.toBe(true);
   });
 

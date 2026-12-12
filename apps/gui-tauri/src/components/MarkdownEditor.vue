@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /**
- * 設定ファイル（`SKILL.md` / `Memory.md` / `Construct.md`）のインラインエディタ。
+ * 個体の設定ファイル（`Soul.md` / `Memory.md` / `mcp.json` / `run.json`）のインラインエディタ。
+ * スキル（村の `skills/<name>/SKILL.md`）はここでは扱わない — `SkillDialog.vue`（Spec 83）。
  *
  * プレビューは Markdown を**描画せず原文のまま**表示する。これは手抜きではなく選択で、
  * ここで編集する対象はプロンプトそのものなので、モデルへ渡る文字列と
@@ -31,7 +32,7 @@ const props = defineProps<{
 const { t } = useI18n();
 const orchestrator = useOrchestrator();
 
-const kind = ref<ConfigFileKind>("skill");
+const kind = ref<ConfigFileKind>("soul");
 const content = ref("");
 const original = ref("");
 const loading = ref(false);
@@ -81,11 +82,11 @@ const canUseTemplate = computed(
 );
 
 /**
- * 「AI で作成」（Spec 63）。**SKILL と Construct だけ**（Memory は本人が `remember` で書くもの、
+ * 「AI で作成」（Spec 63）。**Soul だけ**（Memory は本人が `remember` で書くもの、
  * mcp.json / run.json は許可の設定で、生成させる種類の文ではない）。下書きは `content` へ
  * 流し込むだけで、保存は下の既存の保存ボタン。
  */
-const canAssist = computed(() => props.editable && (kind.value === "skill" || kind.value === "construct"));
+const canAssist = computed(() => props.editable && kind.value === "soul");
 const assistOpen = ref(false);
 
 /**
@@ -196,8 +197,8 @@ watch(
     </div>
 
     <AssistPanel
-      v-if="assistOpen && (kind === 'skill' || kind === 'construct')"
-      :target="{ kind, id: agentId }"
+      v-if="assistOpen && kind === 'soul'"
+      :target="{ kind: 'soul', id: agentId }"
       :current="content"
       @apply="content = $event"
       @close="assistOpen = false"

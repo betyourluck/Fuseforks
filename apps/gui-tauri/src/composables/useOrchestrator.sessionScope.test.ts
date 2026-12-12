@@ -29,6 +29,7 @@ const h = vi.hoisted(() => ({
   listRoles: vi.fn(async () => []),
   listGroups: vi.fn(async () => []),
   listJudges: vi.fn(async () => []),
+  listSkills: vi.fn(async () => []),
   listRagSources: vi.fn(async () => []),
   listMessages: vi.fn(async () => [] as AgentMessage[]),
   listPlanWaves: vi.fn(async () => []),

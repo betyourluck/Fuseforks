@@ -30,6 +30,7 @@ const props = defineProps<{ statsActive?: boolean }>();
 const emit = defineEmits<{
   (e: "open-ordinance"): void;
   (e: "open-roles"): void;
+  (e: "open-skills"): void;
   (e: "open-mcp"): void;
   (e: "open-command-approval"): void;
   (e: "open-schedules"): void;
@@ -144,6 +145,35 @@ async function win(method: "minimize" | "toggleMaximize" | "close") {
         <path d="M7 12h4M7 16h7" />
       </svg>
       <span>{{ $t("titleBar.roles") }}</span>
+    </button>
+
+    <!--
+      スキル（Spec 83 D7）。**役職の右** — 村で共有する手順の置き場で、条例・役職と同じ
+      「この村がどういう村か」の棚。個体が使うかは設定ダイアログのチェックで選ぶ。
+    -->
+    <button
+      class="tb-btn"
+      :disabled="props.statsActive"
+      :title="$t('titleBar.skillsTitle')"
+      :aria-label="$t('titleBar.skillsAria')"
+      @click="emit('open-skills')"
+    >
+      <!-- 開いた本。手順書を引く場所。 -->
+      <svg
+        width="15"
+        height="15"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.6"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <path d="M12 6c-2-1.5-5-2-8-1.5v13c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5v-13c-3-.5-6 0-8 1.5z" />
+        <path d="M12 6v13" />
+      </svg>
+      <span>{{ $t("titleBar.skills") }}</span>
     </button>
 
     <!-- コマンド承認（Spec 20）。判断待ちの件数は**村の合計**を出す。

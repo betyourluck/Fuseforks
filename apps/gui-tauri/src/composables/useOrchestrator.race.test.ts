@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
   listRoles: vi.fn(),
   listGroups: vi.fn(),
   listJudges: vi.fn(),
+  listSkills: vi.fn(),
   listRagSources: vi.fn(),
   getAgentIcon: vi.fn(),
 }));
@@ -80,6 +81,7 @@ describe("refreshAll の並行競合", () => {
     h.listRoles.mockResolvedValue([]);
     h.listGroups.mockResolvedValue([]);
     h.listJudges.mockResolvedValue([]);
+    h.listSkills.mockResolvedValue([]);
     h.listRagSources.mockResolvedValue([]);
     h.getAgentIcon.mockResolvedValue(null);
 
@@ -114,6 +116,7 @@ describe("refreshAll の並行競合", () => {
     h.listRoles.mockResolvedValue([]);
     h.listGroups.mockResolvedValue([]);
     h.listJudges.mockResolvedValue([]);
+    h.listSkills.mockResolvedValue([]);
     h.listRagSources.mockResolvedValue([]);
     h.getAgentIcon.mockResolvedValue(null);
 

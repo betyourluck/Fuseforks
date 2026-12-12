@@ -260,6 +260,8 @@ async function submitNew(): Promise<void> {
     maxToolIterations: null,
     // 新規作成の保存値は null（既定に従う）。UI の全 ON 表示は null の効果。
     enabledTools: null,
+    // スキル（Spec 83）は選ばずに作る。役職の雛形の `skills` はコアが流し込む。
+    skills: [],
     hearsRoomLog: true,
     allowHandoff: true,
     // 手分け（plan）は既定で許す（Spec 81）— 既存の村と同じ。

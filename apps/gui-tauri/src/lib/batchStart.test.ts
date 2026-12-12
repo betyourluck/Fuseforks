@@ -27,6 +27,7 @@ function agent(
     workDir: null,
     maxToolIterations: null,
     enabledTools: null,
+    skills: [],
     hearsRoomLog: true,
     allowHandoff: true,
     allowPlan: true,

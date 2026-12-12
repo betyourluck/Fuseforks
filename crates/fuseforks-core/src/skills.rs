@@ -131,6 +131,48 @@ pub enum SkillProblem {
     },
 }
 
+impl SkillProblem {
+    /// モデルへ返す理由の文（AI 下書きの差し戻し — Spec 83 P3）。画面は `kind` から辞書で組むので、
+    /// これはモデルが読む経路だけで使う。
+    #[must_use]
+    pub fn describe(&self, language: Language) -> String {
+        match (self, language) {
+            (Self::MissingFile, Language::Ja) => "SKILL.md がありません".to_owned(),
+            (Self::MissingFile, Language::En) => "SKILL.md is missing".to_owned(),
+            (Self::Unreadable { message }, Language::Ja) => format!("SKILL.md を読めません: {message}"),
+            (Self::Unreadable { message }, Language::En) => format!("SKILL.md cannot be read: {message}"),
+            (Self::NoFrontmatter, Language::Ja) => "先頭に `---` で囲んだ前付けがありません".to_owned(),
+            (Self::NoFrontmatter, Language::En) => "there is no frontmatter enclosed in `---` at the top".to_owned(),
+            (Self::InvalidYaml { message }, Language::Ja) => format!("前付けが YAML として読めません: {message}"),
+            (Self::InvalidYaml { message }, Language::En) => format!("the frontmatter is not valid YAML: {message}"),
+            (Self::NotAMapping, Language::Ja) => "前付けが鍵と値の並びではありません".to_owned(),
+            (Self::NotAMapping, Language::En) => "the frontmatter is not a key-value mapping".to_owned(),
+            (Self::NameMissing, Language::Ja) => "`name` がありません".to_owned(),
+            (Self::NameMissing, Language::En) => "`name` is missing".to_owned(),
+            (Self::NameInvalid { name }, Language::Ja) => format!(
+                "`name: {name}` は規則に合いません（1〜64 字・小文字の英字と数字とハイフン・先頭と末尾のハイフンと `--` は不可）"
+            ),
+            (Self::NameInvalid { name }, Language::En) => format!(
+                "`name: {name}` breaks the rule (1-64 characters of lowercase letters, digits and hyphens; no leading, trailing or double hyphens)"
+            ),
+            (Self::NameMismatch { name, dir }, Language::Ja) => {
+                format!("`name: {name}` がフォルダ名 `{dir}` と一致しません")
+            }
+            (Self::NameMismatch { name, dir }, Language::En) => {
+                format!("`name: {name}` does not match the folder name `{dir}`")
+            }
+            (Self::DescriptionMissing, Language::Ja) => "`description` がありません（空も不可）".to_owned(),
+            (Self::DescriptionMissing, Language::En) => "`description` is missing or empty".to_owned(),
+            (Self::DescriptionTooLong { chars }, Language::Ja) => {
+                format!("`description` が {chars} 字で、上限 {DESCRIPTION_MAX_CHARS} 字を超えています")
+            }
+            (Self::DescriptionTooLong { chars }, Language::En) => {
+                format!("`description` is {chars} characters, over the {DESCRIPTION_MAX_CHARS} limit")
+            }
+        }
+    }
+}
+
 /// `name` の規則（agentskills.io）。**フォルダ名の検査にも使う** — 名前がパスに入る前の門。
 ///
 /// 1〜64 字・ASCII の小文字英字と数字とハイフン・先頭と末尾のハイフンは不可・`--` は不可。

@@ -17,6 +17,7 @@ import { openPath } from "@tauri-apps/plugin-opener";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 
 import MarkdownEditor from "./MarkdownEditor.vue";
+import SkillChecklist from "./SkillChecklist.vue";
 import McpOAuthControls from "./McpOAuthControls.vue";
 import { snapshotToSpec } from "../lib/agentSpec";
 import { planHints, servantPeerCount } from "../lib/allowPlan";
@@ -236,6 +237,8 @@ const dirty = computed(() => {
     current.workDir !== source.workDir ||
     current.maxToolIterations !== source.maxToolIterations ||
     JSON.stringify(current.enabledTools) !== JSON.stringify(source.enabledTools) ||
+    // スキルだけを変えたときも保存できること（Spec 83）。
+    current.skills.join() !== source.skills.join() ||
     current.hearsRoomLog !== source.hearsRoomLog ||
     current.allowHandoff !== source.allowHandoff ||
     current.allowPlan !== source.allowPlan ||
@@ -770,6 +773,14 @@ void loadImageGenActive();
           <p v-if="!draft.usesBlackboard" class="mt-0.5 text-[10px] text-ink-dim">
             {{ $t("agentSettings.usesBlackboardHint") }}
           </p>
+          <div class="mb-3" />
+
+          <!--
+            スキル（Spec 83）。村の skills/ のうち、この個体が使うもの。選ぶと目録（名前と説明）が
+            プロンプトの安定部に入り、skill ツールで本文を読める。入力欄の /名前 で呼べるのもここで選んだものだけ。
+          -->
+          <label class="mb-1 block text-[11px] text-ink-dim">{{ $t("agentSettings.skills") }}</label>
+          <SkillChecklist v-model="draft.skills" />
           <div class="mb-3" />
 
           <label class="mb-1 block text-[11px] text-ink-dim">{{ $t("agentSettings.context") }}</label>

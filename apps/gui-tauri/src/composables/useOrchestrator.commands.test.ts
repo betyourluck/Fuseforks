@@ -35,6 +35,7 @@ const h = vi.hoisted(() => ({
   // Spec 51。refreshAll が list_groups も引くので、無いと起動の網に掛かる（意図した網）。
   listGroups: vi.fn(async () => []),
   listJudges: vi.fn(async () => []),
+  listSkills: vi.fn(async () => []),
   listRagSources: vi.fn(async () => []),
   getAgentIcon: vi.fn(async () => null),
   listMessages: vi.fn(async () => []),

@@ -673,6 +673,7 @@ async function send(
   attachments: PendingAttachment[],
   quoteIds: string[],
   attachmentRefs: string[],
+  skill: string | null,
 ): Promise<boolean> {
   const to = state.selectedAgentId;
   if (!canSend.value || !to) return false;
@@ -686,6 +687,8 @@ async function send(
     quoteIds,
     // 渡し直す過去の添付（Spec 73 D5）。これも ID だけ。
     attachmentRefs,
+    // `/名前` で呼んだスキル（Spec 83）。名前だけ — 本文はコアが読む。
+    skill ?? undefined,
   );
   if (ok) filterAgentId.value = filterAfterSend(filterAgentId.value, to);
   return ok;
@@ -912,6 +915,16 @@ function quoteFromName(quote: QuotedMessage): string {
   if (quote.from.kind !== "agent") return "";
   const id = quote.from.id;
   return state.agents.find((a) => a.id === id)?.name ?? id;
+}
+
+// ---- スキルの表示（Spec 83） -------------------------------------------------
+
+/** 開いているスキルの写し（発話 ID）。`/名前` で添えた本文を、参照と同じく押すと開く。 */
+const openSkills = reactive(new Set<string>());
+
+function toggleSkill(messageId: string): void {
+  if (openSkills.has(messageId)) openSkills.delete(messageId);
+  else openSkills.add(messageId);
 }
 
 // ---- 添付画像の表示（Spec 23） ----------------------------------------------
@@ -1756,6 +1769,47 @@ async function newChat(): Promise<void> {
             </div>
           </template>
 
+          <!-- スキル（Spec 83）。利用者が `/名前` で添えた手順を、参照と同じチップで示す。
+               押すと送った本文の写しが開く（写しは `message.skill` に在る）。 -->
+          <template v-if="entry.row.message.skill">
+            <button
+              type="button"
+              class="mb-1 inline-flex max-w-full items-center gap-1.5 rounded-2xl bg-surface-2 px-3 py-1.5 text-left text-[11px] ring-1 ring-line transition hover:ring-accent/60"
+              :aria-expanded="openSkills.has(entry.row.message.id)"
+              :title="$t('chat.skill.toggle')"
+              data-skill-chip
+              @click="toggleSkill(entry.row.message.id)"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                class="size-3 shrink-0 text-ink-dim transition-transform"
+                :class="openSkills.has(entry.row.message.id) ? 'rotate-90' : ''"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m9 6 6 6-6 6" />
+              </svg>
+              <span class="truncate text-ink">
+                {{ $t("chat.skill.label", { name: entry.row.message.skill.name }) }}
+              </span>
+              <span class="shrink-0 text-[10px] text-ink-dim tabular-nums">
+                {{ $t("chat.toolDetail.chars", { count: formatCount(shownChars(entry.row.message.skill.text)) }) }}
+              </span>
+            </button>
+            <div
+              v-if="openSkills.has(entry.row.message.id)"
+              class="mb-1 w-full max-w-full rounded-lg bg-surface-2 p-2 text-[10px] text-ink-dim ring-1 ring-line"
+            >
+              <pre
+                class="max-h-64 overflow-auto rounded bg-surface-1 p-1.5 font-sans break-all whitespace-pre-wrap text-ink select-text"
+              >{{ entry.row.message.skill.text }}</pre>
+            </div>
+          </template>
+
           <div
             v-if="isRenderedAsMarkdown(entry.row.message)"
             class="md-body selectable min-w-0 max-w-full rounded-2xl rounded-tl-sm bg-surface-2 px-3 py-2 text-[12px] leading-relaxed wrap-anywhere text-ink"
@@ -1766,7 +1820,9 @@ async function newChat(): Promise<void> {
           <div
             v-else-if="
               entry.row.message.content ||
-              (!entry.row.message.attachments?.length && !entry.row.message.quotes?.length)
+              (!entry.row.message.attachments?.length &&
+                !entry.row.message.quotes?.length &&
+                !entry.row.message.skill)
             "
             class="selectable min-w-0 max-w-full px-3 py-2 text-[12px] leading-relaxed wrap-anywhere whitespace-pre-wrap"
             :class="

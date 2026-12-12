@@ -82,6 +82,7 @@ const EVIDENCE: Record<string, readonly Evidence[]> = {
   ],
   completePath: [{ file: "./pathComplete.ts", text: 'kind: found.length === 1 ? "file" : "message",' }],
   quoteMessage: [{ file: "./pathComplete.ts", text: 'kind: found.length === 1 ? "file" : "message",' }],
+  invokeSkill: [{ file: "./skills.ts", text: 'if (!text.startsWith("/")) return null;' }],
   pickCandidate: [
     // `.exact` なので Alt+↑↓（サーヴァントの選択）は候補を動かさない（N14）。
     { file: CHAT_INPUT, text: '@keydown.down.exact="moveSelection(1, $event)"' },

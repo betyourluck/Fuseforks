@@ -22,7 +22,11 @@ export type ModelTemplateId = string;
 export type AgentStatus = "idle" | "starting" | "running" | "stopping" | "failed";
 
 /** 設定ファイルの種別。実ファイル名の解決は Rust 側が行う。 */
-export type ConfigFileKind = "skill" | "memory" | "construct" | "mcp" | "run";
+/**
+ * 個体の設定ファイルの種別（Spec 83 で `skill` / `construct` を撤去し、2 枚を `soul` 1 枚へ畳んだ）。
+ * スキル（`{workspace}/skills/<name>/SKILL.md`）は個体のファイルではないので、ここには無い。
+ */
+export type ConfigFileKind = "soul" | "memory" | "mcp" | "run";
 
 /**
  * LLM のワイヤプロトコル。未指定なら baseUrl から自動判定される。
@@ -244,6 +248,11 @@ export interface AgentSpec {
    */
   enabledTools: string[] | null;
   /**
+   * 使うスキルの名前（Spec 83）。村の `skills/<name>/` を参照で指す（コピーではない）。
+   * 引けない名前（消したスキル）は残し、目録にも `skill` ツールにも出ない。既定は空。
+   */
+  skills: string[];
+  /**
    * 広場ログ（他エージェント同士の会話）を受け取るか。既定 true。
    * 受信側だけの設定 — false でも自分の発話は他者の広場ログに載る
    * （プライバシー機能ではなくコスト機能）。
@@ -388,7 +397,11 @@ export interface JudgeView {
 // ---- AI 下書き補助（Spec 63） ---------------------------------------------------
 
 /** 何の下書きか。 */
-export type AssistKind = "skill" | "construct" | "judge";
+/**
+ * `soul` = 個体の Soul.md / `skill` = 村のスキルの SKILL.md（`id` はスキルの名前）/ `judge` = 判断役。
+ * **`skill` の意味は Spec 83 で変わった**（旧 = 個体の SKILL.md）。
+ */
+export type AssistKind = "soul" | "skill" | "judge";
 
 /** 下書きの対象。**欄名は種類に依らず `id`**。 */
 export interface AssistTarget {
@@ -434,7 +447,7 @@ export type AssistReply =
       notes: string | null;
       /** `content` のコードポイント数。 */
       draftChars: number;
-      /** 判断役だけ。SKILL / Construct は `null`（検査しない）。 */
+      /** 判断役とスキル。Soul は `null`（検査しない）。 */
       validation: AssistValidation | null;
       attempts: number;
     };
@@ -502,14 +515,14 @@ export interface Role {
 /**
  * 役職が持つ既定値（role_contract 凍結 2 の「入れる」5 欄）。
  *
- * `AgentSpec` の 11 欄のうちここに来るのは 4 欄だけ（+ construct はファイル）。
+ * `AgentSpec` の欄のうちここに来るのは 4 欄だけ（+ soul はファイル。分類は `role_contract` が正）。
  * **入れない 5 欄**: connectedAgents（入れると役職を選んだ瞬間に線が引かれ、
  * 「線は人が引く」が崩れる）/ workDir（端末ごとに違う絶対パス）/ order /
  * batchStart / hearsRoomLog（いずれも役職ではなく運用の選択）。
  */
 export interface RoleDefaults {
-  /** `Construct.md` へ書き込む本文。役職の本体。 */
-  construct: string;
+  /** `Soul.md` へ書き込む本文。役職の本体（Spec 83 で `construct` から改名。旧い欄はコアが読み替える）。 */
+  soul: string;
   /**
    * 使用するモデルテンプレート。`null` = 役職として意見を持たない。
    * **ここだけ存在検査が掛かる**（world.json に宣言された登録簿なので）。
@@ -519,6 +532,8 @@ export interface RoleDefaults {
   enabledTools: string[] | null;
   /** 1 回の発話処理で許すツール実行の回数。`null` = 既定に従う。 */
   maxToolIterations: number | null;
+  /** 使うスキルの名前（Spec 83）。`null` = 意見なし。存在は検査しない。 */
+  skills: string[] | null;
 }
 
 /** UI へ渡るエージェントの現在像（定義 + 実行時統計）。 */
@@ -540,6 +555,8 @@ export interface AgentSnapshot {
   maxToolIterations: number | null;
   /** 提示する同梱ツール名。`null` なら既定（全提示）。 */
   enabledTools: string[] | null;
+  /** 使うスキルの名前（Spec 83）。 */
+  skills: string[];
   /** 広場ログを受け取るか。 */
   hearsRoomLog: boolean;
   /**
@@ -972,6 +989,19 @@ export interface AgentMessage {
    * 他の表示専用の欄と違い、**これはモデルへ渡っている** — コアが本文の後ろへ展開する。
    */
   quotes?: QuotedMessage[];
+  /**
+   * 利用者が `/名前` で呼んだスキルの写し（Spec 83）。**利用者発の発話にだけ付く。**
+   * `quotes` と同じく**モデルへ渡っている** — コアが本文の後ろへ展開し、履歴にも残る。
+   */
+  skill?: InvokedSkill;
+}
+
+/** `/名前` で呼んだスキルの写し（Spec 83）。 */
+export interface InvokedSkill {
+  /** スキルの名前。 */
+  name: string;
+  /** 本文（前付けを除き、`$ARGUMENTS` を差し込んだもの）。 */
+  text: string;
 }
 
 /**
@@ -1865,9 +1895,8 @@ export interface CommandPolicyView {
 /** 承認・却下の結果（Spec 20）。`NotFound` は「もう一覧に無い」。 */
 export type ApprovalOutcome = "applied" | "notFound";
 export const CONFIG_FILE_LABELS: Record<ConfigFileKind, string> = {
-  skill: "SKILL.md",
+  soul: "Soul.md",
   memory: "Memory.md",
-  construct: "Construct.md",
   /** エージェント別 MCP。保存時に JSON 検証があり、壊れた内容は保存拒否される。 */
   mcp: "mcp.json",
   /**
@@ -1911,3 +1940,40 @@ export const CONFIG_FILE_TEMPLATES: Partial<Record<ConfigFileKind, string>> = {
 }
 `,
 };
+
+// ---- スキル（Spec 83） ----------------------------------------------------------
+
+/** スキルの前付けを読んだ結果（`skills::SkillMeta`）。 */
+export interface SkillMeta {
+  name: string;
+  description: string;
+  /** 真なら目録に出さず、`/名前` でだけ使える。 */
+  disableModelInvocation: boolean;
+  /** 書かれていたが、この村では効かない欄（`allowed-tools` / `context` / `agent`）。 */
+  ignoredKeys: string[];
+  /** 本文（前付けを除く）のコードポイント数。 */
+  bodyChars: number;
+}
+
+/** 検査に落ちた理由（`skills::SkillProblem`。`skills_contract` 5）。 */
+export type SkillProblem =
+  | { kind: "missingFile" }
+  | { kind: "unreadable"; message: string }
+  | { kind: "noFrontmatter" }
+  | { kind: "invalidYaml"; message: string }
+  | { kind: "notAMapping" }
+  | { kind: "nameMissing" }
+  | { kind: "nameInvalid"; name: string }
+  | { kind: "nameMismatch"; name: string; dir: string }
+  | { kind: "descriptionMissing" }
+  | { kind: "descriptionTooLong"; chars: number };
+
+/** スキル 1 件（`skills::SkillEntry`）。`meta` と `problem` はどちらか一方だけが入る。 */
+export interface SkillEntry {
+  /** フォルダ名。 */
+  name: string;
+  /** フォルダの絶対パス（「フォルダを開く」用）。 */
+  path: string;
+  meta: SkillMeta | null;
+  problem: SkillProblem | null;
+}

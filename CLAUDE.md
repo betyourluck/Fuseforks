@@ -9047,8 +9047,10 @@ FSF の立場では派生物で逃げられず、MPL 2.0 にすれば**ファイ
   1,736 本全緑・変異 3 回）→ 同日 P2 = コアの Skills（`skills.rs` の検査と目録・`ConfigStore` のスキルの I/O・`AgentSpec.skills` と
   役職の流し込み・`skill` ツール（囲い 2 段）・`/名前` の写し（`send_user_message_with_skill`・`$ARGUMENTS`）・GUI の IPC（取り込みの
   フォルダ選択は Rust 側）・起動前検査の `SKILL_UNAVAILABLE`。依存 `yaml-rust2` を 1 本（Cargo.lock +3）。1,752 本全緑・変異 5 回）。
-  記録は Spec の「P0 契約記録」「P1 実装記録」「P2 実装記録」。**画面（P3）が入るまで画面は撤去した種別を送るので、
-  P1〜P3 は同じ版で出す**。**次は P3（画面）**。査読は開けていない）。起点は利用者 —「SKILL.md と Construct.md の区別が曖昧で、SKILL は
+  → 同日 P3 = 画面（タイトルバーの「スキル」と `SkillDialog.vue`・設定と役職で共有する `SkillChecklist.vue`・タブは Soul / Memory / mcp / run・
+  入力欄の `/` 補完（宛先が選んだ名前のときだけスキルとして送る `splitSlash`）・発話のスキルのチップ・AI 下書きのスキル（コアも。判断役と同じ
+  検証の輪）・辞書 3 言語。vitest 1,444・変異 4 回）。記録は Spec の「P0 契約記録」「P1〜P3 実装記録」。**P1〜P3 は同じ版で出す**
+  （揃った）。**次は P4（台帳）**。実機は P5。査読は開けていない）。起点は利用者 —「SKILL.md と Construct.md の区別が曖昧で、SKILL は
   一般の Skill の定義と違う。Construct.md は Muse / OpenClaw に合わせて Soul.md に。スキルはタイトルバーの役職の隣から
   ダイアログで追加」。**実際の村では SKILL.md に役割・顔ぶれ・人格、Construct.md に運用の規則が入っており、想定と逆に近い** —
   改名だけでは人格が毎ターンのプロンプトから消える。骨格 = 個体の 2 枚を `Soul.md` 1 枚に畳む（移行は Soul.md が無い個体に

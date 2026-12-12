@@ -1,8 +1,8 @@
 # Spec 83: Soul.md と Agent Skills — 人格のファイルと、必要なときに読む手順を分ける
 
-- 状態: **rev2・未決 0 → P0〜P2 完了**（2026-12-12 起票 → 同日、利用者が未決 3 つを推しのとおりに裁定 → 同日 P0 =
-  `data_contract.yaml` の `skills_contract`（不変条件 12）ほか → 同日 P1 = コアの Soul → 同日 P2 = コアの Skills。記録は末尾の
-  「P0 契約記録」「P1 実装記録」「P2 実装記録」。**画面（P3）が入るまで、画面は撤去した `"skill"` / `"construct"` を送るので、P1〜P3 は同じ版で出す**。
+- 状態: **rev2・未決 0 → P0〜P3 完了**（2026-12-12 起票 → 同日、利用者が未決 3 つを推しのとおりに裁定 → 同日 P0 =
+  `data_contract.yaml` の `skills_contract`（不変条件 12）ほか → 同日 P1 = コアの Soul → 同日 P2 = コアの Skills → 同日 P3 = 画面。記録は末尾の
+  「P0 契約記録」「P1 実装記録」「P2 実装記録」「P3 実装記録」。**画面（P3）が入るまで、画面は撤去した `"skill"` / `"construct"` を送るので、P1〜P3 は同じ版で出す**。
   査読は開けていない）
 - 起点: 利用者（2026-12-12）—「SKILL.md と Construct.md の区別が曖昧で、SKILL は最近の Skill の定義とかなり違う。
   一般の Skill の定義に合わせたい。スキルの作成はタイトルバーの役職の隣にスキルのメニューを作り、ダイアログで追加する。
@@ -186,7 +186,7 @@
       `$ARGUMENTS`・IPC・起動前検査の警告。結合: 選んでいないスキルのフォルダは読めない / `..` で外へ出られない /
       `disable-model-invocation` は目録に出ず `/` では使える / `` !`command` `` は文字のまま / スキルを選ばない個体の
       プロンプトは P1 の後と同じ
-- [ ] P3 画面 — タイトルバーの「スキル」と `SkillDialog.vue`・設定ダイアログのタブとスキルのチェック・役職ダイアログ・
+- [x] P3 画面 — タイトルバーの「スキル」と `SkillDialog.vue`・設定ダイアログのタブとスキルのチェック・役職ダイアログ・
       入力欄の `/` 補完と発話のチップ・AI で下書き・辞書 3 言語・キーボードショートカットの一覧
 - [ ] P4 台帳 — DETAIL 3 言語・README 3 言語・PRIVACY 日英（送り先は増えない。確認だけ）・CLAUDE.md。
       grep の網の外: Qiita の記事・ランディングページ・利用者の条例（SKILL.md / Construct.md を名指ししていれば利用者が直す）
@@ -294,3 +294,31 @@
   中間物を消して 33 GB 空け、**`CARGO_PROFILE_DEV_DEBUG=0` / `CARGO_PROFILE_TEST_DEBUG=0` でデバッグ情報を出さずに回した**
   （1 回の全体で 5 GB ほどに収まった）。もう 1 回はテストのリテラルの欄の不足でコンパイルが止まり、`--no-fail-fast` でも
   1 本も走らなかった — **集計が空のときは、まず `^error` の行を見る**
+
+## P3 実装記録（2026-12-12）
+
+- **型**（`types.ts`）: `ConfigFileKind = "soul" | "memory" | "mcp" | "run"` / `AgentSpec.skills` と投影 / `RoleDefaults.soul` と
+  `skills: string[] | null` / `AgentMessage.skill`（`InvokedSkill`）/ `AssistKind = "soul" | "skill" | "judge"` /
+  `SkillEntry`・`SkillMeta`・`SkillProblem`（コアの serde の形そのまま）。`snapshotToSpec` はスキルを写す（写さないと保存のたびに空へ戻る）
+- **規則は `lib/skills.ts` の純関数**: 選べるスキル（検査に通ったもの）/ 選んでいるのに使えない名前 / チェックの切り替え（並びを保つ）/
+  目録の字数（コアの 1 行と同じ数え方・`disable-model-invocation` は数えない）/ 理由の辞書の鍵 / 入力欄の先頭の `/` の検出・候補・確定 /
+  送信時の切り出し `splitSlash`（**宛先が選んでいる名前のときだけ**スキルとして送り、`/usr/bin` のようなパスで始まる依頼は本文のまま。
+  選んでいるが使えない名前もスキルとして送る — コアが理由つきで断り、入力欄が下書きを戻す）
+- **画面**: タイトルバーの「役職」の右に「スキル」と `SkillDialog.vue`（一覧・新規作成（名前と説明 → 雛形）・取り込み・SKILL.md の編集と
+  保存・フォルダを開く・ごみ箱へ・検査の理由・効かない欄・AI で下書き）/ スキルのチェック `SkillChecklist.vue` を設定ダイアログと役職ダイアログで
+  共有（使えない名前は残して「外す」を出す・目録の字数）/ 右のエディタのタブは Soul / Memory / mcp / run（AI 下書きは Soul だけ）/
+  役職の欄は「Soul.md の本文（人格）」/ 入力欄の `/` 補完と「スキル name を添えて送ります」の 1 行（送信と同じ切り出しを読む）/
+  発話のスキルのチップ（押すと送った本文の写し）/ 状態に `skills`（`refreshAll` で取り直す）/ ショートカット一覧に `/`
+- **AI 下書きのスキル（コア）**: `AssistContext::Skill`（スキルの名前・同梱ツールの名前・村の他のスキルの名前と説明）・指針（agentskills.io の形・
+  効かない欄）・**判断役と同じ検証の輪**（`skills::parse` で保存の検査 → 落ちたら理由をツール結果で返して最大 3 回）。理由の文は
+  `SkillProblem::describe`（モデルが読む経路だけ。画面は辞書）。対象は村にあるスキルだけ（作る前の名前では頼めない）
+- 辞書 3 言語（`skills.*`・`titleBar.skills*`・`chat.skill.*`・`chatInput.skillPending`・`roles.defaults.soul/skills`・`agentSettings.skills`・
+  `assist.*.soul/skill`・`errors.INVALID_SKILL`・ショートカット）。旧い `assist.*.construct` / `roles.defaults.construct` は消した
+- **テスト**: 純関数 13 本 / 走査 `skillsWiring.test.ts` 9 本（理由の鍵が Rust の `SkillProblem` の全種別ぶん 3 言語に在る・チェックの部品の共有・
+  取り込みがパスを渡さない・表示と送信が同じ切り出し・タブが 4 つ）/ 既存の走査 4 本を意図した変更に合わせて直した（入口に SkillDialog・
+  種別 soul / skill / judge・送信の引数が 1 つ増えた・統計中に塞ぐ入口が 7 つ）/ 結合 `assist_draft.rs` の「スキルの下書きは断る」を
+  「検証の輪で 2 回目に通る」と「村に無いスキルは送る前に断る」へ書き換えた。vitest 1,444・vue-tsc 0・build 緑
+- 変異 4 回（画面）: 送信の切り出しが選んだ名前を見ない → 1 本 / 投影がスキルを写さない → 3 本 / 中文の理由の鍵を 1 つ消す → **2 本**
+  （予測 1 — 既存の「鍵集合が ja と一致」を数え落とした）/ 表示が送信と別のリストを読む → 1 本。復元は退避からのコピーとハッシュで確認
+  （**`git checkout --` で戻そうとしたら、未コミットの辞書の変更ごと消すところだった** — 自動モードの判定が止めた。変異の復元は退避から）
+- **実機は未確認**（P5）

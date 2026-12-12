@@ -78,6 +78,15 @@ import {
 import { carriesFiles, droppedFiles } from "../lib/fileDrop";
 import { listWorkDirFiles, readAttachment } from "../lib/ipc";
 import { useOrchestrator } from "../composables/useOrchestrator";
+import {
+  applySlash,
+  findSlashTrigger,
+  rankSlash,
+  slashCandidates,
+  splitSlash,
+  type SlashCandidate,
+  type SlashTrigger,
+} from "../lib/skills";
 import { contextArc, contextPercent, contextRatio, contextTone } from "../lib/contextUsage";
 import type { AgentId, Attachment } from "../types";
 
@@ -125,6 +134,11 @@ const props = defineProps<{
     quoteIds: string[],
     /** 渡し直す過去の添付の ID（Spec 73 D5）。本体は送らない。 */
     attachmentRefs: string[],
+    /**
+     * 先頭の `/名前` で呼んだスキル（Spec 83）。名前だけ。`text` からは `/名前` を外してある
+     * （残りがスキルの本文の `$ARGUMENTS` へ入る）。
+     */
+    skill: string | null,
   ) => Promise<boolean>;
 }>();
 
@@ -319,14 +333,18 @@ const suggestions = computed(() =>
  * Enter が飲まれると、送信できない理由が画面から読めなくなる。
  * 「作業フォルダが無い」「打ち切り」の注記だけを出しているときも同じ。
  */
-const popupCaptures = computed(
-  () =>
-    !!trigger.value &&
-    (isQuoteTrigger.value ? quoteSuggestions.value.length > 0 : suggestions.value.length > 0),
+const popupCaptures = computed(() =>
+  slash.value
+    ? slashSuggestions.value.length > 0
+    : !!trigger.value &&
+      (isQuoteTrigger.value ? quoteSuggestions.value.length > 0 : suggestions.value.length > 0),
 );
 
 /** 枠自体を出すか（候補ゼロでも理由を出すことがある）。 */
 const popupVisible = computed(() => {
+  // スキル（`/`）。**候補が無ければ枠を出さない** — `/usr/bin` のようなパスで始まる依頼を
+  // 打っている最中に「スキルがありません」を出し続けると邪魔になる。
+  if (slash.value) return slashSuggestions.value.length > 0;
   if (!trigger.value) return false;
   // 参照: 候補が出ているか、**この会話にサーヴァントの発話がまだ 1 つも無い**とき。
   // 後者で黙ると「`@@` が壊れている」と読まれる。一致しないクエリでは閉じる
@@ -341,6 +359,45 @@ const popupVisible = computed(() => {
     candidatesFailed.value
   );
 });
+
+// ---- スキル（Spec 83） --------------------------------------------------------
+
+/**
+ * 入力欄の**先頭**の `/` のクエリ。`@` の補完とは別に持つ（入口の規則が違う — `/` は先頭だけ）。
+ * 候補は**宛先が選んだ検査済みのスキル**で、元は `state.skills` と `AgentSnapshot.skills`
+ * なので IPC は要らない。
+ */
+const slash = ref<SlashTrigger | null>(null);
+
+/** 宛先が選んでいるスキルの名前（送るときの切り出しにも使う）。 */
+const targetSkills = computed(
+  () => orchestrator.state.agents.find((a) => a.id === props.agentId)?.skills ?? [],
+);
+
+const slashSuggestions = computed<SlashCandidate[]>(() =>
+  slash.value
+    ? rankSlash(slashCandidates(targetSkills.value, orchestrator.state.skills), slash.value.query)
+    : [],
+);
+
+/**
+ * いまの本文で送るとスキルを添えるか（入力欄の下に 1 行で出す）。**送るときと同じ切り出しを使う** —
+ * 表示と送信で判定が割れると、「添えます」と出ているのに本文として送られる形が生まれる。
+ */
+const pendingSkill = computed(() => splitSlash(text.value, targetSkills.value)?.skill ?? null);
+
+/** スキルの候補を確定する。`/名前 ` を置き、続けて引数を打てるようにする。 */
+async function confirmSlash(candidate: SlashCandidate): Promise<void> {
+  const el = area.value;
+  if (!el) return;
+  const result = applySlash(text.value, el.selectionStart ?? text.value.length, candidate.name);
+  text.value = result.text;
+  closeCompletion();
+  await nextTick();
+  autoGrow();
+  el.focus();
+  el.setSelectionRange(result.caret, result.caret);
+}
 
 // ---- 会話の参照（Spec 58） ---------------------------------------------------
 
@@ -382,9 +439,15 @@ function refreshTrigger(): void {
   const el = area.value;
   if (!el || props.disabled) {
     trigger.value = null;
+    slash.value = null;
     return;
   }
-  trigger.value = findTrigger(text.value, el.selectionStart ?? 0);
+  const caret = el.selectionStart ?? 0;
+  const nextSlash = findSlashTrigger(text.value, caret);
+  // 開いた瞬間だけ反転を先頭へ戻す（打鍵のたびに戻すと ↑↓ で選んだ位置が消える）。
+  if (nextSlash && !slash.value) selectedIndex.value = 0;
+  slash.value = nextSlash;
+  trigger.value = nextSlash ? null : findTrigger(text.value, caret);
 }
 
 /**
@@ -397,6 +460,7 @@ let listingGeneration = 0;
 function closeCompletion(): void {
   listingGeneration += 1;
   trigger.value = null;
+  slash.value = null;
   candidates.value = [];
   candidatesTruncated.value = false;
   candidatesFailed.value = false;
@@ -466,13 +530,17 @@ watch(
 );
 
 // 絞り込みで件数が減ったとき、反転が範囲外に残らないようにする。
-watch([suggestions, quoteSuggestions], () => {
+watch([suggestions, quoteSuggestions, slashSuggestions], () => {
   if (selectedIndex.value >= activeCount.value) selectedIndex.value = 0;
 });
 
 /** いま出している候補の件数（種別を問わない）。 */
 const activeCount = computed(() =>
-  isQuoteTrigger.value ? quoteSuggestions.value.length : suggestions.value.length,
+  slash.value
+    ? slashSuggestions.value.length
+    : isQuoteTrigger.value
+      ? quoteSuggestions.value.length
+      : suggestions.value.length,
 );
 
 /**
@@ -496,7 +564,9 @@ async function confirmQuote(candidate: QuoteCandidate): Promise<void> {
 
 /** 反転している候補を確定する（種別で分ける）。 */
 function confirmSelected(): void {
-  if (isQuoteTrigger.value) {
+  if (slash.value) {
+    void confirmSlash(slashSuggestions.value[selectedIndex.value]);
+  } else if (isQuoteTrigger.value) {
     void confirmQuote(quoteSuggestions.value[selectedIndex.value]);
   } else {
     void confirmCandidate(suggestions.value[selectedIndex.value].candidate);
@@ -538,7 +608,7 @@ function moveSelection(delta: number, event: KeyboardEvent): void {
 
 /** Esc で閉じる。開いていなければ何もしない（他の Esc の邪魔をしない）。 */
 function onEscape(event: KeyboardEvent): void {
-  if (!trigger.value) return;
+  if (!trigger.value && !slash.value) return;
   event.preventDefault();
   closeCompletion();
 }
@@ -580,11 +650,15 @@ async function send(): Promise<void> {
   autoGrow();
 
   const { uploads, refIds } = splitForSend(failed.attachments);
+  // 先頭の `/名前`（Spec 83）。宛先が選んでいる名前のときだけスキルとして送る — それ以外の `/` で
+  // 始まる本文（パスなど）はそのまま。下書きを戻すときは `/名前` を含む元の文面へ戻す。
+  const invoked = splitSlash(failed.text, targetSkills.value);
   const ok = await props.submit(
-    failed.text,
+    invoked ? invoked.content : failed.text,
     uploads,
     failed.quotes.map((chip) => chip.id),
     refIds,
+    invoked?.skill ?? null,
   );
   if (ok) {
     // 送れた発話のサムネイルは要らない。待っている間に足したチップの分は残す（Spec 77 #20b）。
@@ -932,6 +1006,12 @@ defineExpose({ fill, addAttachmentRef });
       </p>
     </div>
 
+    <!-- スキルを添えて送ること（Spec 83）。送るときと同じ切り出しで判定するので、この行が出ていれば
+         `/名前` は本文ではなくスキルとして送られる（出ていなければ本文のまま）。 -->
+    <p v-if="pendingSkill" class="mb-1 px-1 text-[10px] text-accent" data-pending-skill>
+      {{ $t("chatInput.skillPending", { name: pendingSkill }) }}
+    </p>
+
     <!-- 会話の参照のチップ（Spec 58）。添付のチップと同じ作法で、× で外せる。
          **入力欄の文面には何も挿していない**ので、何を添えたかはこの行が唯一の表示。 -->
     <div v-if="quotes.length" class="mb-2 flex flex-wrap items-center gap-1.5 px-1" data-quote-chips>
@@ -988,8 +1068,30 @@ defineExpose({ fill, addAttachmentRef });
       v-if="popupVisible"
       class="absolute right-3 bottom-full left-3 z-20 mb-1 overflow-hidden rounded-lg bg-surface-1/80 shadow-lg ring-1 ring-line backdrop-blur-xl"
     >
+      <!-- スキル（Spec 83）。先頭の `/` のとき、宛先が選んだスキルを出す。 -->
+      <ul v-if="slash" class="max-h-72 overflow-y-auto py-0.5" data-slash-suggestions>
+        <li v-for="(item, index) in slashSuggestions" :key="item.name">
+          <button
+            type="button"
+            class="flex w-full flex-col gap-0.5 px-2.5 py-1 text-left transition"
+            :class="index === selectedIndex ? 'bg-surface-2' : ''"
+            :title="item.description"
+            @mouseenter="selectedIndex = index"
+            @mousedown.prevent
+            @click="confirmSlash(item)"
+          >
+            <span class="flex items-center gap-1.5">
+              <span class="font-mono text-[11px] text-ink">/{{ item.name }}</span>
+              <span v-if="item.manualOnly" class="text-[10px] text-ink-dim">
+                {{ $t("skills.checklist.manualOnly") }}
+              </span>
+            </span>
+            <span class="truncate text-[10px] text-ink-dim">{{ item.description }}</span>
+          </button>
+        </li>
+      </ul>
       <!-- 会話の参照（Spec 58）。`@@` のとき、ファイルの代わりにこの会話の発話を出す。 -->
-      <template v-if="isQuoteTrigger">
+      <template v-else-if="isQuoteTrigger">
         <p v-if="quotePool.length === 0" class="px-2.5 py-2 text-[11px] text-ink-dim">
           {{ $t("chatInput.quoteNone") }}
         </p>

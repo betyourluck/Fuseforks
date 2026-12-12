@@ -101,6 +101,8 @@ impl Orchestrator {
 
         // 3. 文脈（凍結 8）とメッセージ。安定部だけを `cacheable_prefix_len` に載せる。
         let context = self.assist_context(&req.target, language).await?;
+        // スキルの検査はフォルダ名（= 対象の id）との一致まで見る。
+        let target_name = req.target.id.as_str();
         let stable = compose_system(kind, language, &context);
         let stable_len = stable.chars().count();
         let mut messages = vec![ChatMessage::system(stable)];
@@ -113,10 +115,11 @@ impl Orchestrator {
         let mut appended = vec![user];
 
         let current_chars = req.current.chars().count();
-        let max_attempts = if kind == AssistKind::Judge { MAX_JUDGE_ATTEMPTS } else { 1 };
+        // 検証の輪（凍結 7）。判断役とスキル（Spec 83 P3）は保存の検査を通るまで最大 3 回。
+        let max_attempts = if kind == AssistKind::Soul { 1 } else { MAX_JUDGE_ATTEMPTS };
         let mut last: Option<LastDraft> = None;
 
-        // 4. 呼ぶ（判断役だけ検証の輪 — 凍結 7）。
+        // 4. 呼ぶ（判断役とスキルは検証の輪 — 凍結 7）。
         for attempt in 1..=max_attempts {
             let started_ms = crate::command::now_ms();
             let request = ChatRequest {
@@ -185,15 +188,20 @@ impl Orchestrator {
                 }
                 Classified::Draft { text, content, notes } => {
                     note.draft_chars = content.chars().count();
-                    if kind != AssistKind::Judge {
+                    if kind == AssistKind::Soul {
                         pair_calls(&response.tool_calls, Some(draft_shown(language).to_owned()), language, &mut messages, &mut appended);
                         note.outcome = AssistOutcome::Draft;
                         self.note_assist(&note);
                         return Ok(draft_reply(appended, text, content, notes, None, attempt));
                     }
-                    let checked = {
+                    let checked = if kind == AssistKind::Skill {
+                        // 保存の検査と同じ 1 実装（`skills::parse`）。名前はフォルダ名との一致まで見る。
+                        crate::skills::parse(target_name, &content).map(|_| ()).map_err(|problem| {
+                            CoreError::InvalidJudgeFile { location: "SKILL.md".to_owned(), message: problem.describe(language) }
+                        })
+                    } else {
                         let world = self.shared.world.read().await;
-                        check_judge_text(&world, &content)
+                        check_judge_text(&world, &content).map(|_| ())
                     };
                     match checked {
                         Ok(_) => {
@@ -232,9 +240,26 @@ impl Orchestrator {
         language: Language,
     ) -> CoreResult<AssistContext> {
         match target.kind {
-            AssistKind::Skill => Err(CoreError::InvalidAssistRequest {
-                reason: "スキルの下書きはまだ使えません".to_owned(),
-            }),
+            AssistKind::Skill => {
+                // 対象は村にある（作成済みの）スキルだけ。作る前の名前で下書きを頼む経路は作らない —
+                // ダイアログは作ってから開く形なので、名前の検査もフォルダの存在も作成が先に済ませている。
+                let entries = self.shared.store.list_skills().await?;
+                let name = target.id.to_string();
+                if !entries.iter().any(|e| e.name == name) {
+                    return Err(CoreError::InvalidAssistRequest { reason: format!("`{name}` というスキルはありません") });
+                }
+                let others = entries
+                    .into_iter()
+                    .filter(|e| e.name != name)
+                    .filter_map(|e| e.meta.map(|meta| (meta.name, meta.description)))
+                    .collect();
+                let _ = language;
+                // 名前表に入らない同梱ツール（宣言・個体の欄で提示が決まるもの）も名指しできるように足す。
+                let mut bundled_tools: Vec<String> =
+                    crate::tools::BUNDLED_TOOL_NAMES.iter().map(|n| (*n).to_owned()).collect();
+                bundled_tools.extend(["blackboard", "rag", "skill"].map(str::to_owned));
+                Ok(AssistContext::Skill { name, others, bundled_tools })
+            }
             AssistKind::Soul => {
                 let (name, spec, connected) = {
                     let world = self.shared.world.read().await;

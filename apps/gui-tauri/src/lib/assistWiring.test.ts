@@ -20,17 +20,22 @@ const read = (name: string): string => readFileSync(`${components}${name}`, "utf
 const vueFiles: string[] = (readdirSync(components) as string[]).filter((f: string) => f.endsWith(".vue"));
 
 describe("AI 下書き補助の入口（凍結 2）", () => {
-  it("パネルを開くのは MarkdownEditor と JudgeDialog だけ", () => {
+  it("パネルを開くのは MarkdownEditor と JudgeDialog と SkillDialog だけ", () => {
+    // Spec 83: スキル（村の skills/<name>/SKILL.md）の下書きは SkillDialog から開く。
     const users = vueFiles.filter((f) => read(f).includes("<AssistPanel"));
-    expect(users.sort()).toEqual(["JudgeDialog.vue", "MarkdownEditor.vue"]);
+    expect(users.sort()).toEqual(["JudgeDialog.vue", "MarkdownEditor.vue", "SkillDialog.vue"]);
     // 走査が空振りしていないことの検定（0 件なら上の比較が偶然通る形にしない）。
     expect(vueFiles.length).toBeGreaterThan(20);
   });
 
-  it("MarkdownEditor では SKILL と Construct のタブだけに出る", () => {
+  it("MarkdownEditor では Soul のタブだけに出る（Spec 83 — 個体のファイルで AI が書くのは Soul.md だけ）", () => {
     const src = read("MarkdownEditor.vue");
-    expect(src).toContain('props.editable && (kind.value === "skill" || kind.value === "construct")');
-    expect(src).toContain("v-if=\"assistOpen && (kind === 'skill' || kind === 'construct')\"");
+    expect(src).toContain('props.editable && kind.value === "soul"');
+    expect(src).toContain("v-if=\"assistOpen && kind === 'soul'\"");
+  });
+
+  it("SkillDialog は開いているスキルの名前を対象にする", () => {
+    expect(read("SkillDialog.vue")).toContain(":target=\"{ kind: 'skill', id: current.name }\"");
   });
 });
 
@@ -58,7 +63,7 @@ describe("AssistPanel", () => {
 
 describe("実行時に組み立てる辞書の鍵", () => {
   type Dict = { assist: Record<string, Record<string, string>>; errors: Record<string, string> };
-  it.each(["skill", "construct", "judge"])("assist.title / assist.placeholder の %s が ja / en に在る", (kind) => {
+  it.each(["soul", "skill", "judge"])("assist.title / assist.placeholder の %s が ja / en に在る", (kind) => {
     for (const dict of [ja, en] as unknown as Dict[]) {
       expect(typeof dict.assist.title[kind]).toBe("string");
       expect(typeof dict.assist.placeholder[kind]).toBe("string");

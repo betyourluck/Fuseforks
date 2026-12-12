@@ -37,7 +37,10 @@
     "rolesAria": "职务",
     "commandApproval": "命令",
     "commandApprovalTitle": "批准或拒绝仆从请求的命令",
-    "commandApprovalAria": "打开命令审批"
+    "commandApprovalAria": "打开命令审批",
+    "skills": "技能",
+    "skillsTitle": "管理技能（全村共享的操作手册）",
+    "skillsAria": "技能"
   },
   "settings": {
     "title": "系统设置",
@@ -187,6 +190,7 @@
         "pasteImage": "粘贴图片即可添加附件",
         "completePath": "补全工作文件夹中的文件路径",
         "quoteMessage": "把对话中某个仆从的发言作为参考附上",
+        "invokeSkill": "在输入框开头调用收件仆从所选的技能（附上正文发送）",
         "pickCandidate": "选择补全候选",
         "confirmCandidate": "确认候选",
         "closeCompletion": "关闭补全",
@@ -608,7 +612,8 @@
       "system": "Fuseforks",
       "external": "外部"
     },
-    "dropHint": "拖放到此处以添加附件"
+    "dropHint": "拖放到此处以添加附件",
+    "skillPending": "将附上技能“{name}”发送"
   },
   "bottomTabs": {
     "blackboard": "黑板",
@@ -829,6 +834,10 @@
     "quote": {
       "label": "引用 {name} 的发言",
       "toggle": "显示 / 隐藏传给仆从的副本"
+    },
+    "skill": {
+      "label": "技能 {name}",
+      "toggle": "显示 / 隐藏所附技能的正文"
     }
   },
   "editor": {
@@ -850,9 +859,9 @@
   "assist": {
     "open": "用 AI 起草",
     "title": {
-      "skill": "用 AI 起草 SKILL.md",
-      "construct": "用 AI 起草 Construct.md",
-      "judge": "用 AI 起草 judge.toml"
+      "skill": "用 AI 起草 SKILL.md（技能）",
+      "judge": "用 AI 起草 judge.toml",
+      "soul": "用 AI 起草 Soul.md"
     },
     "templateLabel": "使用的模型",
     "noTemplate": "没有使用工具的模板",
@@ -864,9 +873,9 @@
     "generator": "起草者",
     "thinking": "思考中…",
     "placeholder": {
-      "skill": "描述你希望此仆从执行的步骤（Ctrl+Enter 发送）",
-      "construct": "描述此仆从的性格与职责（Ctrl+Enter 发送）",
-      "judge": "描述你希望如何分派委托（Ctrl+Enter 发送）"
+      "skill": "描述此技能要执行的步骤以及使用场景（Ctrl+Enter 发送）",
+      "judge": "描述你希望如何分派委托（Ctrl+Enter 发送）",
+      "soul": "描述此仆从的性格与职责（Ctrl+Enter 发送）"
     },
     "sendNote": "发送后，对话内容、正在编辑的正文以及目标的部分设置会发送到所选模型的接入端点",
     "forceDraft": "现在起草",
@@ -1034,7 +1043,7 @@
     "othersEmpty": "没有其他仆从。",
     "delete": "删除",
     "deleteTitle": "删除 {name}？",
-    "deleteMessage": "其配置文件（SKILL.md、Memory.md、mcp.json、图标）也会被删除。此操作无法撤销。",
+    "deleteMessage": "其配置文件（Soul.md、Memory.md、mcp.json、图标）也会被删除。此操作无法撤销。",
     "deleteAction": "删除",
     "discardTitle": "放弃未保存的更改并关闭？",
     "discardForm": "左侧设置的更改将不会保存。",
@@ -1049,7 +1058,7 @@
     "configFiles": "配置文件",
     "role": "职务",
     "noRole": "无职务",
-    "roleHelp": "这里只更改职务标签。设置（Construct.md、模型等）是在创建时复制的，因此在这里更改职务不会改变它们。",
+    "roleHelp": "这里只更改职务标签。设置（Soul.md、模型等）是在创建时复制的，因此在这里更改职务不会改变它们。",
     "runOnWarn": "已启用命令执行。工作文件夹的限制不约束所执行的命令。只有与此仆从 run.json（在 mcp.json 标签页旁编辑）中 allow 列表匹配的调用才能运行。allow 为空时也会提供该工具，但此状态下什么都无法执行——不匹配的调用会被记录为待审批，在标题栏的“命令审批”中批准后，从下一回合起即可通过。",
     "imageInactiveWarn": "图像生成当前未启用。在“系统设置 > 外部集成 > 图像生成”中设置服务商和密钥之前，不会提供此工具。",
     "fetchOnWarn": "已允许获取网页。本机会访问模型选择的 URL，对方网站会看到本机的 IP 地址和 User-Agent（Fuseforks）。不会读取与本机处于同一网络中的页面（localhost、私有地址）以及 robots.txt 拒绝的页面。",
@@ -1064,7 +1073,8 @@
     "planReviewHint": "plan 会在分派前暂停为提案。请在工作状况标签页中编辑并分派。提出计划的回合不会收到结果。",
     "group": "分组",
     "noGroup": "未分组",
-    "groupHelp": "所属分组只影响列表的分区和仆从羁绊中的显示。委派与转交的羁绊不会改变。"
+    "groupHelp": "所属分组只影响列表的分区和仆从羁绊中的显示。委派与转交的羁绊不会改变。",
+    "skills": "技能"
   },
   "modelTemplate": {
     "title": "模型模板",
@@ -1429,7 +1439,8 @@
     "INVALID_SECRET_NAME": "机密名称中含有不可使用的字符（只能使用大写字母、数字和 _）",
     "AUTOSTART": "无法设置登录时启动",
     "SESSION_BUSY": "该对话仍有未完成的处理，无法删除",
-    "INVALID_SESSION_TITLE": "对话名称不能超过 80 个字符，且不能包含换行"
+    "INVALID_SESSION_TITLE": "对话名称不能超过 80 个字符，且不能包含换行",
+    "INVALID_SKILL": "无法接受该技能"
   },
   "orchestrator": {
     "ipcFailed": "IPC 调用失败",
@@ -1576,11 +1587,12 @@
     "defaults": {
       "heading": "用此职务创建时应用的默认值",
       "help": "这些值会应用到新仆从上。羁绊和工作文件夹被有意排除在外：羁绊由人来建立，工作文件夹因机器而异。",
-      "construct": "Construct.md 正文",
       "modelTemplate": "模型模板",
       "noOpinion": "不指定",
       "maxToolIterations": "工具调用上限",
-      "tools": "要提供的自带工具"
+      "tools": "要提供的自带工具",
+      "soul": "Soul.md 正文（性格）",
+      "skills": "技能"
     },
     "villageScope": "职务保存在村庄（world.json）中，因此分享村庄时会随之一起分发。"
   },
@@ -1867,5 +1879,50 @@
   },
   "agentRail": {
     "label": "运行中的仆从"
+  },
+  "skills": {
+    "title": "技能",
+    "close": "关闭",
+    "help": "全村共享的操作手册（Agent Skills 格式）。哪个仆从使用，在仆从的设置中勾选。被选中的仆从的提示词中只放入名称和说明这一行，正文在需要时用 skill 工具读取。在输入框开头输入“/名称”，即可附上正文发送。",
+    "new": "新建",
+    "import": "导入",
+    "importTitle": "选择含有 SKILL.md 的文件夹，复制为村里的技能（同名则拒绝）",
+    "empty": "还没有技能",
+    "broken": "检查未通过",
+    "pick": "请从左侧列表选择技能，或新建一个。",
+    "openFolder": "打开文件夹",
+    "delete": "删除",
+    "confirmDeleteTitle": "删除技能“{name}”？",
+    "confirmDeleteBody": "整个文件夹将移到回收站。",
+    "confirmDeleteUsed": "整个文件夹将移到回收站。使用它的仆从（{names}）的设置中会保留名称，用同名重新创建即可恢复。",
+    "cancel": "取消",
+    "create": "创建",
+    "problemLead": "此技能未通过检查，因此不会出现在目录和“/”中：",
+    "ignoredKeys": "有在本村不生效的字段：{keys}",
+    "fields": {
+      "name": "名称（文件夹名）",
+      "nameHelp": "1〜64 个字符。只能使用小写英文字母、数字和连字符（不可以连字符开头或结尾，不可使用“--”）",
+      "description": "说明",
+      "descriptionHelp": "写明此技能做什么、何时使用（{max} 字以内）。仆从根据这一行决定是否使用"
+    },
+    "checklist": {
+      "none": "村里没有技能。可以从标题栏的“技能”创建。",
+      "manualOnly": "（仅限 /）",
+      "unusable": "已选中但无法使用（已删除或检查未通过）。名称已保留：",
+      "remove": "移除",
+      "catalogChars": "放入提示词的目录：{chars} 字"
+    },
+    "problem": {
+      "missingFile": "没有 SKILL.md",
+      "unreadable": "无法读取 SKILL.md：{message}",
+      "noFrontmatter": "开头没有用“---”包围的前置信息",
+      "invalidYaml": "前置信息不是有效的 YAML：{message}",
+      "notAMapping": "前置信息不是键值对",
+      "nameMissing": "前置信息中没有 name",
+      "nameInvalid": "name“{name}”不符合规则",
+      "nameMismatch": "name“{name}”与文件夹名“{dir}”不一致",
+      "descriptionMissing": "前置信息中没有 description（也不可为空）",
+      "descriptionTooLong": "description 为 {chars} 字，超过上限 {max} 字"
+    }
   }
 }

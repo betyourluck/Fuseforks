@@ -14,10 +14,10 @@ describe("unsavedSummary", () => {
 
   it("右のファイルだけが未保存でも確認を出し、ファイル名を名指しする", () => {
     // 2026-10-19 まではこの形で確認が出ず、閉じると編集が消えていた。
-    const summary = unsavedSummary(false, "skill");
+    const summary = unsavedSummary(false, "soul");
     expect(summary?.messageKey).toBe("agentSettings.discardFile");
     expect(summary?.noteKey).toBe("agentSettings.unsavedFile");
-    expect(summary?.params.file).toBe("SKILL.md");
+    expect(summary?.params.file).toBe("Soul.md");
   });
 
   it("両方が未保存なら両方を名指しする", () => {

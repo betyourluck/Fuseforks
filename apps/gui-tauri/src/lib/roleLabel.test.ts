@@ -10,10 +10,11 @@ function role(id: string, name: string, color: Role["color"] = null): Role {
     description: "",
     color,
     defaults: {
-      construct: "",
+      soul: "",
       modelTemplateId: null,
       enabledTools: null,
       maxToolIterations: null,
+      skills: null,
     },
   };
 }

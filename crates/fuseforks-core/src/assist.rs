@@ -14,7 +14,8 @@
 //!
 //! **`Soul.md` は毎ターン全文がプロンプトに入る**（`compose_system_prompt`）。Spec 83 以前は
 //! 個体の SKILL.md がその役で、一般のスキルとは前提が違った。Spec 83 でスキルは一般の
-//! Agent Skills の形（目録 + 必要なときに本文）になり、その下書きの指針は P2 で書く。
+//! Agent Skills の形（目録 + 必要なときに本文）になり、その下書きは判断役と同じく保存の検査
+//! （`skills::parse`）を通す輪に乗る（P3）。
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -26,7 +27,7 @@ use crate::world::Language;
 /// 生成役に提示する唯一のツール。
 pub const SUBMIT_DRAFT: &str = "submit_draft";
 
-/// 判断役の検証の輪の上限（D8。コードの定数）。
+/// 検証の輪の上限（D8。コードの定数）。判断役とスキル（Spec 83 P3）が同じ上限を使う。
 pub const MAX_JUDGE_ATTEMPTS: u32 = 3;
 
 /// 何の下書きか。
@@ -194,6 +195,15 @@ pub enum AssistContext {
         mcp: Vec<(String, Option<Vec<String>>)>,
         /// 接続先の表示名。
         connected: Vec<String>,
+    },
+    /// 村のスキル（Spec 83）。
+    Skill {
+        /// スキルの名前（= フォルダ名。前付けの `name` はこれと一致しなければならない）。
+        name: String,
+        /// 村の他のスキル（名前と説明）。役目が重ならないように見せる。
+        others: Vec<(String, String)>,
+        /// 同梱ツールの名前（スキルは村で共有するので、個体を問わず全部）。手順の中で名指しできるもの。
+        bundled_tools: Vec<String>,
     },
     /// 判断役。
     Judge {
@@ -487,8 +497,42 @@ fn kind_guide(kind: AssistKind, language: Language) -> String {
 - **Name only the tools you were given, and never assume tools the servant does not have.** When only an MCP server name is given (not connected), describe what the server is for instead of guessing function names.
 - Do not write long procedures used only in particular situations (those belong in a skill).
 - The whole file goes into the system prompt on every turn, so keep it short. Do not write frontmatter.".to_owned(),
-        // スキルの下書きは文脈が要らない（Spec 83 P2 で書く）。今は assist_context が先に断る。
-        (AssistKind::Skill, _) => String::new(),
+        (AssistKind::Skill, Language::Ja) => "\
+# 作るもの: SKILL.md（村で共有するスキル — Agent Skills の形）
+スキルは、サーヴァントが**必要な場面でだけ**読む手順書です。プロンプトに常に入るのは前付けの `name` と `description` の 1 行だけで、\
+本文はサーヴァントが skill ツールで読んだときに初めて渡ります。**保存の検査はアプリが行います。** 落ちた下書きは理由つきで返るので、直して出し直してください。
+
+## ファイルの形
+- 先頭に `---` で囲んだ前付け（YAML）、その後ろに Markdown の本文。
+- `name`: 下の「スキルの名前」と**同じ文字列**（1〜64 字・小文字の英字と数字とハイフン）。
+- `description`: **何をするスキルか、いつ使うか**を書く（1〜1024 字）。サーヴァントはこの 1 行だけを見て使うかを決めるので、\
+使う場面が分かる語（対象・きっかけ）を入れてください。
+- 任意: `disable-model-invocation: true` — 副作用のある手順（投稿・送信・削除など）で、利用者が `/名前` で呼んだときだけ使わせたいとき。
+- 本文は 500 行未満。手順は番号つきで、判断の分かれ目と終わったときに何を返すかを書いてください。
+- 本文の `$ARGUMENTS` は、利用者が `/名前 引数` で呼んだときの引数に置き換わります。
+
+## この村で効かないもの
+- `` !`command` `` は実行されません（文字のまま渡ります）。コマンドが要る手順は、サーヴァントが run ツールで実行するように書いてください（許可は利用者が決めます）。
+- `allowed-tools` / `context` / `agent` は読みません。書かないでください。
+- 付属のファイル（scripts/ など）は、このダイアログでは作れません。本文から参照するなら、利用者が置くファイルとして notes に書いてください。".to_owned(),
+        (AssistKind::Skill, Language::En) => "\
+# What to write: SKILL.md (a skill shared by the village — the Agent Skills format)
+A skill is a procedure servants read **only when the situation calls for it**. Only one line — the frontmatter `name` and `description` — is always in the prompt; \
+the body reaches a servant only when it reads it with the skill tool. **The app checks the file before saving.** A draft that fails comes back with the reason; fix it and submit again.
+
+## File shape
+- Frontmatter (YAML) enclosed in `---` at the top, then a Markdown body.
+- `name`: **the same string** as \"the skill name\" below (1-64 characters of lowercase letters, digits and hyphens).
+- `description`: **what the skill does and when to use it** (1-1024 characters). Servants decide whether to use it from this line alone, \
+so include words that identify the situation (the subject, the trigger).
+- Optional: `disable-model-invocation: true` — for procedures with side effects (posting, sending, deleting) that should run only when the user calls `/name`.
+- Keep the body under 500 lines. Number the steps, and state the decision points and what to return when done.
+- `$ARGUMENTS` in the body is replaced with the arguments when the user calls `/name arguments`.
+
+## What does not work in this village
+- `` !`command` `` is not executed (it is passed as text). If a step needs a command, write it so the servant runs it with the run tool (the user decides what is allowed).
+- `allowed-tools` / `context` / `agent` are not read. Do not write them.
+- Bundled files (scripts/ and so on) cannot be created here. If the body refers to one, list it in the notes as a file the user must add.".to_owned(),
         (AssistKind::Judge, language) => judge_guide(language),
     }
 }
@@ -605,6 +649,24 @@ fn facts(language: Language, context: &AssistContext) -> String {
                      ## MCP tools\n{mcp_text}",
                     list(bundled_tools),
                     list(connected),
+                ),
+            }
+        }
+        (AssistContext::Skill { name, others, bundled_tools }, _) => {
+            let rows: Vec<String> = others.iter().map(|(other, description)| format!("- {other}: {description}")).collect();
+            let rows = if rows.is_empty() { none.to_owned() } else { rows.join("\n") };
+            match language {
+                Language::Ja => format!(
+                    "# 村の事実（アプリが集めたもの）\n- スキルの名前: {name}\n\
+                     - 同梱ツール（どのサーヴァントが使えるかは個体の設定しだい）: {}\n\
+                     ## 村の他のスキル（役目を重ねないでください）\n{rows}",
+                    list(bundled_tools),
+                ),
+                Language::En => format!(
+                    "# Facts about the village (collected by the app)\n- The skill name: {name}\n\
+                     - Bundled tools (which servants can use them depends on each servant's settings): {}\n\
+                     ## Other skills in the village (do not overlap their roles)\n{rows}",
+                    list(bundled_tools),
                 ),
             }
         }

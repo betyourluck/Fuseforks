@@ -206,7 +206,7 @@ describe("入口はフッターに 1 つ（Spec 39・2026-08-16 に TitleBar か
    * 「開いたつもりで見えない」か「村へ戻ってから現れる」になり、二度押しを誘う。
    * **窓操作は塞がない** — 最小化・最大化・閉じるはどの面でも要る。
    */
-  it("統計中はダイアログの入口 6 つが disabled になり、窓操作は残る", () => {
+  it("統計中はダイアログの入口 7 つが disabled になり、窓操作は残る", () => {
     // `</button>` で切る — 切らないと最後のチャンクに `<style>` が混ざり、
     // `.tb-btn:disabled` のスタイル定義を「閉じるボタンの属性」と読んでしまう。
     const buttons = titleBar
@@ -215,7 +215,7 @@ describe("入口はフッターに 1 つ（Spec 39・2026-08-16 に TitleBar か
       .map((b: string) => b.split("</button>")[0]);
     const dialogEntries = buttons.filter((b: string) => /@click="emit\('open-/.test(b));
     const windowControls = buttons.filter((b: string) => /@click="win\(/.test(b));
-    expect(dialogEntries).toHaveLength(6);
+    expect(dialogEntries).toHaveLength(7);
     expect(windowControls).toHaveLength(3);
     for (const entry of dialogEntries) {
       expect(entry).toContain(':disabled="props.statsActive"');

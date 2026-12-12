@@ -14,6 +14,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { i18n } from "../i18n";
 import type {
   AgentId,
+  SkillEntry,
   AgentMcpStatus,
   AgentMessage,
   AgentSnapshot,
@@ -399,6 +400,26 @@ export const commitAgentDrop = (
 
 /** 判断役の一覧と、有効かどうか（コアが読むたびに求める）。 */
 export const listJudges = () => call<JudgeView[]>("list_judges");
+
+// ---- スキル（Spec 83） ----------------------------------------------------------
+
+/** 村のスキル（`{workspace}/skills/`）。検査に落ちたものも理由つきで返る。 */
+export const listSkills = () => call<SkillEntry[]>("list_skills");
+/** スキルの `SKILL.md` の生の本文。 */
+export const readSkillText = (name: string) => call<string>("read_skill_text", { name });
+/** スキルの `SKILL.md` を書く。検査に落ちる本文も保存できる（理由は一覧に出る）。 */
+export const writeSkillText = (name: string, text: string) =>
+  call<void>("write_skill_text", { name, text });
+/** 新しいスキルを雛形で作る。名前が規則に合わない・既にあると拒否される。 */
+export const createSkill = (name: string, description: string) =>
+  call<void>("create_skill", { name, description });
+/** スキルを OS のごみ箱へ送る。 */
+export const deleteSkill = (name: string) => call<void>("delete_skill", { name });
+/**
+ * フォルダを選んでスキルとして取り込む。**フォルダの選択は Rust 側で開く**（画面はパスを渡さない）。
+ * 取り込んだスキルの名前。取り消したら `null`。
+ */
+export const importSkill = () => call<string | null>("import_skill");
 
 /**
  * 判断役を作る。**id は画面が導く**（`deriveId` をサーヴァントと判断役の両方の一覧で。
@@ -859,6 +880,12 @@ export const sendUserMessage = (
    * 参照を引き、ファイルの保持期間を延ばす。無い ID・消えたファイルは発話ごと拒否される。
    */
   attachmentRefs?: string[],
+  /**
+   * 入力欄の `/名前` で呼んだスキル（Spec 83）。**名前だけを送る** — 本文はコアが読み、
+   * 宛先が選んでいない・検査に落ちた名前は `INVALID_SKILL` で発話ごと拒否される。
+   * `content` は `/名前` を外した残り（スキルの本文の `$ARGUMENTS` へ入る）。
+   */
+  skill?: string,
 ) =>
   call<void>("send_user_message", {
     agentId,
@@ -867,6 +894,7 @@ export const sendUserMessage = (
     attachments,
     quoteIds,
     attachmentRefs,
+    skill,
   });
 
 /**

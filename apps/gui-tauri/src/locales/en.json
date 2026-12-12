@@ -37,7 +37,10 @@
     "rolesAria": "Roles",
     "commandApproval": "Commands",
     "commandApprovalTitle": "Approve or reject commands requested by servants",
-    "commandApprovalAria": "Open command approval"
+    "commandApprovalAria": "Open command approval",
+    "skills": "Skills",
+    "skillsTitle": "Manage skills (procedures shared by the village)",
+    "skillsAria": "Skills"
   },
   "settings": {
     "title": "System settings",
@@ -187,6 +190,7 @@
         "pasteImage": "Pasting an image attaches it",
         "completePath": "Complete a file path in the working folder",
         "quoteMessage": "Attach a servant's message from the chat as a reference",
+        "invokeSkill": "At the start of the message box, call a skill the recipient uses (its body is sent with the message)",
         "pickCandidate": "Choose a completion candidate",
         "confirmCandidate": "Confirm the candidate",
         "closeCompletion": "Close the completion",
@@ -608,7 +612,8 @@
       "system": "Fuseforks",
       "external": "External"
     },
-    "dropHint": "Drop here to attach"
+    "dropHint": "Drop here to attach",
+    "skillPending": "Sending with the skill \"{name}\""
   },
   "bottomTabs": {
     "blackboard": "Blackboard",
@@ -829,6 +834,10 @@
     "quote": {
       "label": "Quoting {name}",
       "toggle": "Show / hide the copy passed to the servant"
+    },
+    "skill": {
+      "label": "Skill {name}",
+      "toggle": "Show / hide the skill body that was sent"
     }
   },
   "editor": {
@@ -850,9 +859,9 @@
   "assist": {
     "open": "Draft with AI",
     "title": {
-      "skill": "Draft SKILL.md with AI",
-      "construct": "Draft Construct.md with AI",
-      "judge": "Draft judge.toml with AI"
+      "skill": "Draft SKILL.md (a skill) with AI",
+      "judge": "Draft judge.toml with AI",
+      "soul": "Draft Soul.md with AI"
     },
     "templateLabel": "Model to use",
     "noTemplate": "No template uses tools",
@@ -864,9 +873,9 @@
     "generator": "Drafter",
     "thinking": "Thinking…",
     "placeholder": {
-      "skill": "Describe the procedure you want this servant to follow (Ctrl+Enter to send)",
-      "construct": "Describe this servant's personality and role (Ctrl+Enter to send)",
-      "judge": "Describe how you want requests routed (Ctrl+Enter to send)"
+      "skill": "Describe the procedure this skill should follow and when to use it (Ctrl+Enter to send)",
+      "judge": "Describe how you want requests routed (Ctrl+Enter to send)",
+      "soul": "Describe this servant's personality and role (Ctrl+Enter to send)"
     },
     "sendNote": "Sending shares the conversation, the text being edited, and part of the target's settings with the chosen model's endpoint",
     "forceDraft": "Draft now",
@@ -1034,7 +1043,7 @@
     "othersEmpty": "There are no other servants.",
     "delete": "Delete",
     "deleteTitle": "Delete {name}?",
-    "deleteMessage": "Its configuration files (SKILL.md, Memory.md, mcp.json, icon) will also be removed. This cannot be undone.",
+    "deleteMessage": "Its configuration files (Soul.md, Memory.md, mcp.json, icon) will also be removed. This cannot be undone.",
     "deleteAction": "Delete",
     "discardTitle": "Discard unsaved changes and close?",
     "discardForm": "Your changes to the settings on the left will not be saved.",
@@ -1049,7 +1058,7 @@
     "configFiles": "Configuration files",
     "role": "Role",
     "noRole": "No role",
-    "roleHelp": "This changes only the role label. Settings (Construct.md, model, and so on) are copied at creation time, so changing the role here does not change them.",
+    "roleHelp": "This changes only the role label. Settings (Soul.md, model, and so on) are copied at creation time, so changing the role here does not change them.",
     "runOnWarn": "Command execution is enabled. The work-folder limit does not constrain executed commands. Only calls matching the allow list in this servant's run.json (edited next to the mcp.json tab) can run. The tool is offered even while allow is empty, but nothing can be executed in that state — non-matching calls are recorded as pending, so approving one from \"Command approval\" in the title bar lets it pass from the next turn.",
     "imageInactiveWarn": "Image generation is not active. This tool is not offered until a provider and key are set in System settings > Integration > Image generation.",
     "fetchOnWarn": "Web fetching is enabled. This computer fetches the URLs the model chooses, and the site sees this computer's IP address and the User-Agent (Fuseforks). Pages on this computer's network (localhost, private addresses) and pages that robots.txt refuses are not read.",
@@ -1064,7 +1073,8 @@
     "planReviewHint": "plan pauses as a proposal before dispatching. Edit and dispatch it from the activity tab. The proposing turn does not receive results.",
     "group": "Group",
     "noGroup": "Ungrouped",
-    "groupHelp": "Membership only affects the list sections and what Kizuna shows. Delegation and handoff ties are unchanged."
+    "groupHelp": "Membership only affects the list sections and what Kizuna shows. Delegation and handoff ties are unchanged.",
+    "skills": "Skills"
   },
   "modelTemplate": {
     "title": "Model templates",
@@ -1429,7 +1439,8 @@
     "INVALID_SECRET_NAME": "The secret name has characters that cannot be used (upper-case letters, digits and _ only)",
     "AUTOSTART": "Could not set launch at sign-in",
     "SESSION_BUSY": "The conversation still has work in progress, so it cannot be deleted",
-    "INVALID_SESSION_TITLE": "A conversation name must be at most 80 characters with no line breaks"
+    "INVALID_SESSION_TITLE": "A conversation name must be at most 80 characters with no line breaks",
+    "INVALID_SKILL": "The skill could not be accepted"
   },
   "orchestrator": {
     "ipcFailed": "IPC call failed",
@@ -1576,11 +1587,12 @@
     "defaults": {
       "heading": "Defaults applied when creating with this role",
       "help": "These values are applied to a new servant. Ties and the work folder are deliberately excluded: ties are formed by people, and the work folder differs per machine.",
-      "construct": "Construct.md body",
       "modelTemplate": "Model template",
       "noOpinion": "Not specified",
       "maxToolIterations": "Tool call limit",
-      "tools": "Built-in tools to offer"
+      "tools": "Built-in tools to offer",
+      "soul": "Soul.md body (personality)",
+      "skills": "Skills"
     },
     "villageScope": "Roles are stored in the village (world.json), so they travel with it when shared."
   },
@@ -1867,5 +1879,50 @@
   },
   "agentRail": {
     "label": "Running servants"
+  },
+  "skills": {
+    "title": "Skills",
+    "close": "Close",
+    "help": "Procedures shared by the village, in the Agent Skills format. Choose which servants use them in each servant's settings. A servant's prompt carries only one line per skill (name and description); it reads the body with the skill tool when needed. Type \"/name\" at the start of the message box to send a skill's body with your message.",
+    "new": "New",
+    "import": "Import",
+    "importTitle": "Pick a folder containing SKILL.md and copy it into the village (refused if the name exists)",
+    "empty": "No skills yet",
+    "broken": "check failed",
+    "pick": "Pick a skill on the left, or create one.",
+    "openFolder": "Open folder",
+    "delete": "Delete",
+    "confirmDeleteTitle": "Delete the skill \"{name}\"?",
+    "confirmDeleteBody": "The folder goes to the trash.",
+    "confirmDeleteUsed": "The folder goes to the trash. Servants using it ({names}) keep the name in their settings; recreating a skill with the same name restores it.",
+    "cancel": "Cancel",
+    "create": "Create",
+    "problemLead": "This skill fails the check, so it is neither in the catalog nor available with \"/\":",
+    "ignoredKeys": "Some fields have no effect in this village: {keys}",
+    "fields": {
+      "name": "Name (folder name)",
+      "nameHelp": "1-64 characters: lowercase letters, digits and hyphens only (no leading, trailing or double hyphens)",
+      "description": "Description",
+      "descriptionHelp": "Say what the skill does and when to use it (up to {max} characters). Servants decide whether to use it from this line"
+    },
+    "checklist": {
+      "none": "The village has no skills. Create one from \"Skills\" in the title bar.",
+      "manualOnly": "(/ only)",
+      "unusable": "Selected but unusable (deleted or failing the check). The names are kept:",
+      "remove": "Remove",
+      "catalogChars": "Catalog in the prompt: {chars} characters"
+    },
+    "problem": {
+      "missingFile": "SKILL.md is missing",
+      "unreadable": "SKILL.md cannot be read: {message}",
+      "noFrontmatter": "There is no frontmatter enclosed in \"---\" at the top",
+      "invalidYaml": "The frontmatter is not valid YAML: {message}",
+      "notAMapping": "The frontmatter is not a key-value mapping",
+      "nameMissing": "The frontmatter has no name",
+      "nameInvalid": "The name \"{name}\" breaks the naming rule",
+      "nameMismatch": "The name \"{name}\" does not match the folder name \"{dir}\"",
+      "descriptionMissing": "The frontmatter has no description (empty is not allowed)",
+      "descriptionTooLong": "The description is {chars} characters, over the {max} limit"
+    }
   }
 }

@@ -91,6 +91,7 @@ export const SHORTCUT_SECTIONS: readonly ShortcutSection[] = [
       { id: "pasteImage", keys: [["Mod", "V"]] },
       { id: "completePath", keys: [["@"]] },
       { id: "quoteMessage", keys: [["@@"]] },
+      { id: "invokeSkill", keys: [["/"]] },
       { id: "pickCandidate", keys: [["UpDown"]] },
       { id: "confirmCandidate", keys: [["Enter"], ["Tab"]] },
       { id: "closeCompletion", keys: [["Esc"]] },

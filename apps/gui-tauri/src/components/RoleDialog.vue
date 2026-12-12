@@ -27,6 +27,7 @@ import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 
 import CodeEditor from "./CodeEditor.vue";
+import SkillChecklist from "./SkillChecklist.vue";
 
 import * as ipc from "../lib/ipc";
 import { formatError } from "../lib/errorText";
@@ -90,10 +91,11 @@ function blank(): Role {
     description: "",
     color: null,
     defaults: {
-      construct: "",
+      soul: "",
       modelTemplateId: null,
       enabledTools: null,
       maxToolIterations: null,
+      skills: null,
     },
   };
 }
@@ -135,6 +137,18 @@ function setTool(tool: string, checked: boolean): void {
     ? [...new Set([...current, tool])]
     : current.filter((name) => name !== tool);
 }
+
+/**
+ * スキルのチェック（Spec 83）。役職の `skills` は `null` = 意見なし。**空にしたら `null` へ戻す** —
+ * 流し込み先の個体の既定も空なので、`[]` と `null` は作られる個体で同じになり、意見を持たない形で持つ。
+ */
+const roleSkills = computed({
+  get: () => draft.value?.defaults.skills ?? [],
+  set: (value: string[]) => {
+    if (!draft.value) return;
+    draft.value.defaults.skills = value.length === 0 ? null : value;
+  },
+});
 
 /** `Ctrl+S`。押せないときは何もしない（ボタンが `disabled` のときと同じ）。 */
 function saveFromEditor(): void {
@@ -343,10 +357,10 @@ async function remove(role: Role): Promise<void> {
           <p class="mb-2 text-ink-dim">{{ $t("roles.defaults.help") }}</p>
 
           <div class="mb-2">
-            <span class="mb-0.5 block text-ink-dim">{{ $t("roles.defaults.construct") }}</span>
+            <span class="mb-0.5 block text-ink-dim">{{ $t("roles.defaults.soul") }}</span>
             <div class="h-48 overflow-hidden rounded border border-line">
               <CodeEditor
-                v-model="draft.defaults.construct"
+                v-model="draft.defaults.soul"
                 class="h-full"
                 language="markdown"
                 @save="saveFromEditor"
@@ -389,6 +403,11 @@ async function remove(role: Role): Promise<void> {
               />
               <span class="font-mono">{{ tool }}</span>
             </label>
+          </div>
+
+          <p class="mb-1 mt-3 text-ink-dim">{{ $t("roles.defaults.skills") }}</p>
+          <div class="mb-2">
+            <SkillChecklist v-model="roleSkills" />
           </div>
 
           <!-- 参照 RAG は雛形に入れない（Spec 18 D10）。フォルダの絶対パスは

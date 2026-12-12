@@ -46,6 +46,7 @@ import type {
   StartupSettings,
   ModelTemplate,
   Role,
+  SkillEntry,
   PlanTaskInput,
   PlanWaveRecord,
   SessionSummary,
@@ -89,6 +90,11 @@ interface OrchestratorState {
    * 「どの雛形を選ぶか」を決める人だけなので、投影も画面のためだけに持つ。
    */
   roles: Role[];
+  /**
+   * 村のスキル（Spec 83）。検査に落ちたものも理由つきで並ぶ。**目録はコアが組む** —
+   * ここは設定ダイアログのチェック・スキルのダイアログ・入力欄の `/` 補完のための投影。
+   */
+  skills: SkillEntry[];
   /** グループ（Spec 51）。村の配列順 = 見出しの並び。 */
   groups: AgentGroup[];
   /**
@@ -256,6 +262,7 @@ const state = reactive<OrchestratorState>({
   messages: [],
   templates: [],
   roles: [],
+  skills: [],
   groups: [],
   judges: [],
   workspace: "",
@@ -511,7 +518,7 @@ function refreshAll(): Promise<void> {
 
 /** 取り直しの実体。呼び出しは [`refreshAll`] 経由に限る（直列化の内側）。 */
 async function fetchAndAssign(): Promise<void> {
-  const [agents, edges, topologyPositions, templates, roles, groups, judges] = await Promise.all([
+  const [agents, edges, topologyPositions, templates, roles, groups, judges, skills] = await Promise.all([
     ipc.listAgents(),
     ipc.listTopology(),
     ipc.listTopologyPositions(),
@@ -519,6 +526,7 @@ async function fetchAndAssign(): Promise<void> {
     ipc.listRoles(),
     ipc.listGroups(),
     ipc.listJudges(),
+    ipc.listSkills(),
   ]);
   state.agents = agents;
   // 会話の送信先と左右ペインの強調表示を必ず同じ選択状態にする。
@@ -529,6 +537,7 @@ async function fetchAndAssign(): Promise<void> {
   state.topologyPositions = topologyPositions;
   state.templates = templates;
   state.roles = roles;
+  state.skills = skills;
   state.groups = groups;
   state.judges = [...judges].sort((a, b) => a.order - b.order);
   await refreshIcons();
@@ -1709,6 +1718,8 @@ export function useOrchestrator() {
       attachments?: AttachmentPayload[],
       quoteIds?: string[],
       attachmentRefs?: string[],
+      /** `/名前` で呼んだスキル（Spec 83）。名前だけ。 */
+      skill?: string,
     ): Promise<boolean> {
       // 発話は MessageSent イベントで届くので、ここでの再同期は
       // 送信が拒否された場合に一覧を正しく戻すために効く。
@@ -1717,7 +1728,7 @@ export function useOrchestrator() {
       // 文面・添付・参照を戻すには、呼び手が成否を知る必要がある。`mutate` は例外を
       // 飲んでトーストを出すので、ここで見るのは戻り値。
       const done = await mutate("orchestrator.op.send", () =>
-        ipc.sendUserMessage(agentId, content, undefined, attachments, quoteIds, attachmentRefs),
+        ipc.sendUserMessage(agentId, content, undefined, attachments, quoteIds, attachmentRefs, skill),
       );
       return succeeded(done);
     },

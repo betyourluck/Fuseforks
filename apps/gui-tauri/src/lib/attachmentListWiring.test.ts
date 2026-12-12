@@ -52,16 +52,18 @@ describe("上限の値がコアと同じ", () => {
 describe("IPC", () => {
   it("引数の綴りが Rust と TS で揃っている", () => {
     expect(read("src-tauri/src/commands.rs")).toMatch(/attachment_refs: Option<Vec<String>>/);
-    expect(read("src/lib/ipc.ts")).toMatch(/quoteIds,\s*attachmentRefs,\s*\}\);/);
+    // Spec 83 で `skill` が後ろに 1 つ足された（再添付の ID の列はその前のまま）。
+    expect(read("src/lib/ipc.ts")).toMatch(/quoteIds,\s*attachmentRefs,\s*skill,\s*\}\);/);
   });
 
   it("入力欄 → 会話ペイン → orchestrator まで ID の列が通る", () => {
     // 入力欄は再添付を ID だけに割って 4 つ目の引数で渡す。
     expect(input).toMatch(/const \{ uploads, refIds \} = splitForSend\(failed\.attachments\)/);
-    expect(input).toMatch(/props\.submit\(\s*failed\.text,\s*uploads,[\s\S]*?refIds,\s*\)/);
-    expect(panel).toMatch(/quoteIds,\s*attachmentRefs,\s*\);/);
+    // Spec 83: 1 つ目は `/名前` を外した本文（スキルでなければ元の文面）、5 つ目がスキルの名前。
+    expect(input).toMatch(/props\.submit\(\s*invoked \? invoked\.content : failed\.text,\s*uploads,[\s\S]*?refIds,\s*invoked\?\.skill \?\? null,\s*\)/);
+    expect(panel).toMatch(/quoteIds,\s*attachmentRefs,\s*skill \?\? undefined,\s*\);/);
     expect(read("src/composables/useOrchestrator.ts")).toMatch(
-      /ipc\.sendUserMessage\(agentId, content, undefined, attachments, quoteIds, attachmentRefs\)/,
+      /ipc\.sendUserMessage\(agentId, content, undefined, attachments, quoteIds, attachmentRefs, skill\)/,
     );
   });
 });
