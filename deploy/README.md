@@ -40,7 +40,7 @@ target\release\fuseforks-cli.exe bake --data-dir "$env:APPDATA\jp.outcasts.fusef
   pre-checks. The longest prefix wins. If any absolute path is left unmapped, nothing is written and it exits 3
 - A plaintext key in the `headers` of an `mcp.json` stops it with 10. Rewrite it as
   `Authorization: Bearer ${secret:NAME}` (the value goes in `.env` as `FUSEFORKS_SECRET_MCP_NAME`)
-- Windows paths left in the text of `Construct.md` / `SKILL.md` or in `run.json`'s allowed commands are
+- Windows paths left in the text of `Soul.md` or a skill's `SKILL.md` or in `run.json`'s allowed commands are
   named as warnings (the copy is still written)
 - What was written is printed. You need `sourceTimeZone` from `deploy/village/bake.json` in the next steps
 
@@ -104,7 +104,7 @@ Servants with "batch start" turned on are started (`--start batch`). Schedules f
 
 ## When you change the village (re-`bake`)
 
-After editing `Construct.md` or settings in the GUI, rebuild the copy.
+After editing `Soul.md`, skills or settings in the GUI, rebuild the copy.
 
 ```powershell
 docker compose -f deploy\compose.yaml stop
@@ -116,7 +116,7 @@ docker compose -f deploy\compose.yaml up -d
   Desktop the lock does not cross a bind mount between Windows and the container** (measured: with the
   container holding the village, a Windows process opened the same village too; not checked on a Linux
   server). Whether or not the lock holds, rebuilding without stopping replaces files underneath a running village
-- Only design files are replaced (`world.json`, the ordinance, `Construct.md`, `SKILL.md`, `mcp.json`, …).
+- Only design files are replaced (`world.json`, the ordinance, `Soul.md`, `skills/`, `mcp.json`, …).
   **Conversations, `Memory.md`, consumed schedule records and pending command approvals stay as the container left them**
 - Lines that "auto-approve and allow" added to `run.json`'s `allow` inside the container disappear on re-`bake`
   (the GUI owns `allow`). They are named on stderr; copy them into the GUI's village if you want to keep them

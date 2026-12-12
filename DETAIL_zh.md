@@ -28,7 +28,7 @@ Fuseforks/
 │       │   ├── error.rs             CoreError 以及传递给 UI 的 ErrorPayload
 │       │   ├── event.rs             CoreEvent（通过 broadcast 推送状态变化）
 │       │   ├── world.rs             注册簿。同步的纯数据结构（不持有锁）
-│       │   ├── config_store.rs      SKILL.md / Memory.md / Construct.md / icon.webp / Ordinance.md 与 world.json 的输入输出
+│       │   ├── config_store.rs      Soul.md / Memory.md / icon.webp / Ordinance.md / skills/ 与 world.json 的输入输出（含迁移到 Soul.md）
 │       │   ├── orchestrator/        ★ 生命周期与消息分发（Tokio）
 │       │   │   ├── mod.rs           类型·Shared·分发骨架（agent_loop / deliver）
 │       │   │   ├── bootstrap.rs     启动与恢复（不自动启动）
@@ -66,6 +66,8 @@ Fuseforks/
 │       │   ├── tools/file.rs        内置工具: file（创建·移动·复制·回收站。新建仅在此处）
 │       │   ├── tools/rag.rs         内置工具: rag（已声明资料目录的标题索引。只读）
 │       │   ├── tools/blackboard.rs  内置工具: blackboard（黑板的便签。只能编写自己的便签）
+│       │   ├── skills.rs            技能的纯机制（SKILL.md 前置信息的检查・目录・`$ARGUMENTS`。[Spec 83](specs/83_soul-and-skills.md)）
+│       │   ├── tools/skill.rs       内置工具: skill（读取所选技能的正文与附属文件。只能读该技能的文件夹内。Spec 83）
 │       │   ├── tools/image.rs       内置工具: image（生成图像。默认关闭，发往整个应用统一选择的图像生成 API。Spec 76）
 │       │   ├── tools/fetch/         内置工具: fetch（读取网页。默认关闭。mod.rs = HTTP・重定向・框架・日志 / address.rs = 地址判定 /
 │       │   │                        charset.rs = 字符编码 / extract.rs = 正文提取 / robots.rs = robots.txt。Spec 78）
@@ -171,10 +173,11 @@ Fuseforks/
                 ├── ImageGenSettingsPage.vue / ImagePreview.vue   系统设置 > 外部集成 > 图像生成 / 点击会话中的图像放大查看（Spec 76）
                 ├── FirstRunTour.vue                   初次启动引导（9 步。仅在空村庄出现。设置 ＞ 用户界面 ＞ 引导中可重新调用）
                 ├── RoleDialog.vue                     模态框: 职务（Servant 的雏形）
+                ├── SkillDialog.vue / SkillChecklist.vue   模态框: 技能（新建・导入・编辑・删除）/ 设置与职务中的技能勾选（Spec 83）
                 ├── GroupDialog.vue                    模态框: 创建·重命名·删除组（[Spec 51](specs/51_agent-groups.md)）
                 ├── CommandApprovalDialog.vue          模态框: 命令批准（等待判断的 pending）
                 ├── StatsView.vue                      全屏: 统计（将 3 分栏整体替换。Spec 39）
-                ├── TitleBar.vue                       自定义标题栏（条例·职务·MCP·命令批准·定时任务·系统设置）
+                ├── TitleBar.vue                       自定义标题栏（条例·职务·技能·MCP·命令批准·定时任务·系统设置）
                 ├── StatusBar.vue                      最下段: MCP 服务器监听・**跳过计划确认开关**・**统计入口**・日期与时间（与诊断日志格式相同）·版本号
                 └── PaneSplitter.vue / PaneToggle.vue / ErrorBoundary.vue / ToastHost.vue / ConfirmHost.vue
 ```
@@ -418,17 +421,18 @@ Anthropic 官方 / OpenAI 官方 / Gemini 互换 / xAI / さくら互換（Qwen3
 
 ### 用 AI 起草（[Spec 63](specs/63_ai-draft-assist.md)）
 
-**只写一行想做的事**，AI 就会边提问边起草 SKILL.md、Construct.md 或判断者的 `judge.toml`。入口是仆从设置的
-SKILL / Construct 标签与判断者编辑对话框中的“用 AI 创建”。
+**只写一行想做的事**，AI 就会边提问边起草仆从的 Soul.md、技能的 SKILL.md 或判断者的 `judge.toml`。入口是仆从设置的
+Soul.md 标签、技能对话框与判断者编辑对话框中的“用 AI 创建”（Spec 83 之前的对象是个体的 SKILL.md / Construct.md）。
 
 - **草稿只填入正在编辑的正文，不会保存。** 用原画面的保存按钮保存（写入路径没有增加）。应用前显示字数与增删的行数，
   应用后可用“撤销应用”恢复 1 次
 - **在面板中选择使用的模型**（本机记住上次的选择）。不使用工具的模板无法选择（草稿以工具调用 `submit_draft` 返回）。
   **模板的搜索等固有技能会被关闭**
-- **起草模型没有人格和会话历史。** 只传递按类型的写作指南和应用收集的事实（对象名称、可用工具、连接对象、成对的文件；
-  判断者则为可选仆从的 ID・显示名・职位）。**不发送 Memory、条例和会话日志**
-- **本村的 SKILL.md 每个回合都会全文进入提示词**（不是按需加载的技能），因此不写“何时使用”与前置信息，并写得简短
-- **判断者的草稿通过与保存相同的检查**，失败则返回理由并重写，最多 3 次
+- **起草模型没有人格和会话历史。** 只传递按类型的写作指南和应用收集的事实（Soul.md 为对象名称、可用工具、连接对象；
+  技能为技能名、内置工具名、村里其他技能的名称与说明；判断者则为可选仆从的 ID・显示名・职位）。**不发送 Memory、条例和会话日志**
+- **Soul.md 每个回合都会全文进入提示词**，因此写得简短。**技能按 Agent Skills 的形式写**（前置信息的 `name` 与说明做什么、何时使用的
+  `description`，再加正文），不使用本村无效的写法（`` !`command` ``・`allowed-tools` 等）
+- **技能与判断者的草稿通过与保存相同的检查**，失败则返回理由并重写，最多 3 次
 - **会话不保存**（关闭即消失）。支付的 Token 计入统计画面的“AI 起草辅助”表与 `≈ $`，诊断日志中出现 `assist:` 行（不写正文）。
   **不计入村庄预算和卡片累计**。发送的内容以 [`PRIVACY.md`](PRIVACY.md) 的 4-1 为准
 - **v0.3.7 及以前的版本无法读取 `assist` 记录**：应用不会崩溃，但该会话以空的会话窗格、未恢复的历史开始，统计画面的“全部会话”整体失败。记录不会被删除，用新版本重新打开即可读取
@@ -754,6 +758,23 @@ MCP 工具返回图像（`type: "image"`）时，仆从会看到该图像并据�
 
 村庄条例（Ordinance）是整个村庄的共同约束规则，所有エージェント在执行任务时均需遵守。条例存放在专属文件中，可在对应的管理界面进行查阅和更新。
 
+### 人格（Soul.md）与技能（[Spec 83](specs/83_soul-and-skills.md)）
+
+- **仆从的人格写在 `Soul.md` 1 个文件里**，每个回合全文进入系统提示词的稳定部分（`## Soul`）。名称参照 Muse 与 OpenClaw 的 SOUL.md。
+  以前是 `Construct.md` 与 `SKILL.md` 2 个文件；更新后首次启动时，没有 `Soul.md` 的个体会写入 **Construct.md 正文 + 空行 + SKILL.md 正文**
+  （与旧提示词顺序相同）。发给模型的内容只是标题由 2 个变为 1 个，**所有个体的输入缓存会重写 1 次**。旧的 2 个文件保留不删，新版本不读
+- **技能采用通用的 Agent Skills（agentskills.io）形式，由村庄共享。** 1 个技能 = `{workspace}/skills/<name>/` 的 1 个文件夹，`SKILL.md`
+  （前置信息的 `name` 与 `description` + 正文）为必需。**进入提示词的只有名称与说明的目录（`## Skills`），正文在使用时读取**
+- 入口是标题栏的“技能”（“职务”右侧）：新建 / 从文件夹导入（Claude Code 的技能文件夹可直接导入）/ 编辑 / 打开文件夹 / 删除（移到回收站）/ 用 AI 起草。
+  只检查 agentskills.io 的必需规则（YAML 前置信息 / `name` 为 1〜64 个小写字母・数字・连字符且与文件夹名一致 / `description` 1〜1024 字），
+  未通过的技能不进入目录，对话框中显示理由
+- **每个仆从各自选择使用的技能**（设置对话框左侧的勾选）；职务的雏形也可带技能，新建时写入
+- 模型看到目录后用内置工具 **`skill`** 读取正文，**只能读该仆从所选技能的文件夹内**。用户在输入栏**开头**输入 `/名称`，
+  界面只传名称，**正文由核心读取并附在发言上**（`/名称` 后面的文字替换正文中的 `$ARGUMENTS`）。附上的正文与 `@@` 引用一样**留在历史中**
+- 接受的 Claude Code 扩展只有 `disable-model-invocation`（不进目录，只能用 `/`）与 `$ARGUMENTS`。**`` !`command` `` 不执行**（按文字传递），
+  `allowed-tools` 不视为许可。`scripts/` 可读但不能执行——执行只经由 `run` 的许可列表与批准
+- `bake` 会整体复制 `skills/`。无界面的启动前检查在所选技能不存在或未通过检查时给出 `SKILL_UNAVAILABLE` 警告
+
 ### 职务（角色）
 
 职务（Role）是サーヴァント的雏形模板。通过默认的职务，可以快速创建具备特定职责、性格或工具集的新エージェント。可在标题栏的“役職”中进行增删改查（[Spec 14](specs/14_role-label.md)）。
@@ -816,7 +837,7 @@ Fuseforks 提供了一个内建的 HTTP 服务器网关（配合合键认证）�
 - `bake`：在 GUI 的终端、关闭 GUI 后运行，从 GUI 的村庄制作副本。只改写 3 个字段（`workDir` / `ragSources` / 前判定・后判定的 `cwd`，`--map` 取最长前缀）；有未改写的绝对路径则一个字节也不写并退出 3；`headers` 中有明文密钥则退出 10（改成 `${secret:…}` 即可通过；stdio 的 `env` 中像密钥的名字也退出 10 — `env` 不展开引用，删除该值即可通过）
 - **OAuth 的 MCP（`"auth": "oauth"`）在容器中不能运行**：启用的条目进入副本时，`bake` 以警告 `MCP_OAUTH_IN_COPY` 点名（仍会制作副本）；用 `--secrets env` 启动副本时启动前检查以 `MCP_OAUTH_HEADLESS` 停止。`--env-out` 也不写出授权记录。不用的条目请设为 `enabled: false`
 - `bake --env-out <path>`：把凭据存储中村庄需要的密钥写成容器用的 `.env`（[Spec 66](specs/66_bake-env-out.md)）。只能写在副本之外；值用单引号包裹；含 `'` `\` 换行的值与存储中没有的密钥以 `# bake:` 注释只留名字；为容器新建大门密钥（不沿用 GUI 的）；已有的 `.env` 不覆盖（`--update` 只补缺少的名字）；值不输出到任何地方
-- `bake --update` 只替换设计文件（`world.json`・条例・Construct・SKILL・`mcp.json`・图标），**会话・`Memory.md`・计划的消化记录・待批准的命令保留容器一侧**。**重建前先停止容器** — Docker Desktop 的 bind mount 上，村庄锁不跨越 Windows 与容器（实测）
+- `bake --update` 只替换设计文件（`world.json`・条例・Soul・`skills/`・`mcp.json`・图标），**会话・`Memory.md`・计划的消化记录・待批准的命令保留容器一侧**。**重建前先停止容器** — Docker Desktop 的 bind mount 上，村庄锁不跨越 Windows 与容器（实测）
 - 镜像：Debian slim + glibc + tini，UID 10001。默认不设置 `TZ`（在 `.env` 中写 `bake.json` 的 `sourceTimeZone`）。compose 的 `stop_grace_period` 为 40 秒（默认 10 秒会用 SIGKILL 切断进行中的轮次，`turn:` 行丢失）
 
 ## 有意未实现的部分

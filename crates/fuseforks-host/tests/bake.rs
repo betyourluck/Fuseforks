@@ -681,3 +681,45 @@ async fn legacy_soul_files_are_carried_when_the_source_has_no_soul_yet() {
     assert_eq!(std::fs::read_to_string(copied.join("SKILL.md")).unwrap(), "旧い人格");
     assert!(!copied.join("Soul.md").exists(), "元に無いものは作らない（作るのは写しの起動時の移行）");
 }
+
+/// Spec 83 D9: `skills/` は丸ごと写る（付属ファイルも）。`--update` では直したものが置き換わり、
+/// 元で消したものは写しからも消える。SKILL.md の中の Windows のパスは警告で名指しする（書き換えない）。
+#[tokio::test]
+async fn skills_are_mirrored_whole_and_follow_the_source_on_update() {
+    let src = TempDir::new("src-skills");
+    make_source(&src.0).await;
+    let skills = HostPaths::new(&src.0).workspace().join("skills");
+    std::fs::create_dir_all(skills.join("pdf/references")).unwrap();
+    std::fs::write(
+        skills.join("pdf/SKILL.md"),
+        "---\nname: pdf\ndescription: PDF を読むとき\n---\nD:\\Tools\\pdf.exe を使う\n",
+    )
+    .unwrap();
+    std::fs::write(skills.join("pdf/references/a.md"), "付属").unwrap();
+    let out_dir = TempDir::new("out-skills");
+    let out = out_dir.0.join("copy");
+
+    let report = bake(&request(&src.0, &out, maps(), false), &InMemorySecretStore::new()).await.unwrap();
+    let copied = HostPaths::new(&out).workspace().join("skills");
+    assert!(std::fs::read_to_string(copied.join("pdf/SKILL.md")).unwrap().contains("name: pdf"));
+    assert_eq!(std::fs::read_to_string(copied.join("pdf/references/a.md")).unwrap(), "付属");
+    assert!(
+        report
+            .warnings
+            .iter()
+            .any(|w| w.code == "FREE_TEXT_WINDOWS_PATH" && w.message.contains("skills/pdf/SKILL.md")),
+        "{:?}",
+        report.warnings
+    );
+
+    // GUI の側で: pdf を直し、付属を消し、新しいスキルを足す。
+    std::fs::write(skills.join("pdf/SKILL.md"), "---\nname: pdf\ndescription: v2\n---\n本文\n").unwrap();
+    std::fs::remove_file(skills.join("pdf/references/a.md")).unwrap();
+    std::fs::create_dir_all(skills.join("csv")).unwrap();
+    std::fs::write(skills.join("csv/SKILL.md"), "---\nname: csv\ndescription: CSV\n---\n").unwrap();
+
+    bake(&request(&src.0, &out, Vec::new(), true), &InMemorySecretStore::new()).await.unwrap();
+    assert!(std::fs::read_to_string(copied.join("pdf/SKILL.md")).unwrap().contains("v2"));
+    assert!(!copied.join("pdf/references/a.md").exists(), "元で消したものは写しからも消える");
+    assert!(copied.join("csv/SKILL.md").is_file());
+}

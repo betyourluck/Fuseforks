@@ -40,7 +40,7 @@ target\release\fuseforks-cli.exe bake --data-dir "$env:APPDATA\jp.outcasts.fusef
   最長の前方一致が勝ちます。置き換え漏れが 1 つでもあれば、写しを書かずに 3 で止まります
 - `mcp.json` の `headers` に平文の鍵があると 10 で止まります。`Authorization: Bearer ${secret:NAME}` の形に直してください
   （値は `.env` の `FUSEFORKS_SECRET_MCP_NAME`）
-- `Construct.md` や `SKILL.md` の本文、`run.json` の許可コマンドに Windows のパスが残っていれば警告で名指しします（写しは作ります）
+- `Soul.md` やスキルの `SKILL.md` の本文、`run.json` の許可コマンドに Windows のパスが残っていれば警告で名指しします（写しは作ります）
 - 書いたものは標準出力に出ます。`deploy/village/bake.json` の `sourceTimeZone` を次の手順で使います
 
 ### 3. 作業フォルダを用意する
@@ -102,7 +102,7 @@ docker compose logs -f
 
 ## 村を直したとき（再 `bake`）
 
-GUI で `Construct.md` や設定を直したら、写しを作り直します。
+GUI で `Soul.md`・スキル・設定を直したら、写しを作り直します。
 
 ```powershell
 docker compose -f deploy\compose.yaml stop
@@ -114,7 +114,7 @@ docker compose -f deploy\compose.yaml up -d
   **Docker Desktop の bind mount ではロックが Windows とコンテナの間を越えません**（実測。コンテナが村を
   開いたまま、Windows の側からも同じ村を開けた。Linux のサーバーでは確かめていません）。
   ロックが効いても効かなくても、止めずに作り直すと、走っている村の下でファイルが置き換わります
-- 置き換わるのは設計のファイル（`world.json`・条例・`Construct.md`・`SKILL.md`・`mcp.json` など）だけです。
+- 置き換わるのは設計のファイル（`world.json`・条例・`Soul.md`・`skills/`・`mcp.json` など）だけです。
   **会話・`Memory.md`・予定の消化の記録・承認待ちのコマンドはコンテナの側が残ります**
 - コンテナの「自動承認して許可」が `run.json` の `allow` に書き足した行は、再 `bake` で消えます（GUI が `allow` の持ち主）。
   消える行は標準エラーに名指しされます。残したければ GUI の村へ写してください

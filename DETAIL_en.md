@@ -29,7 +29,7 @@ Fuseforks/
 │       │   ├── error.rs             CoreError and ErrorPayload for UI
 │       │   ├── event.rs             CoreEvent (state changes pushed via broadcast)
 │       │   ├── world.rs             Registry. Synchronous pure data structure (no locks)
-│       │   ├── config_store.rs      I/O for SKILL.md / Memory.md / Construct.md / icon.webp / Ordinance.md and world.json
+│       │   ├── config_store.rs      I/O for Soul.md / Memory.md / icon.webp / Ordinance.md / skills/ and world.json (including the move to Soul.md)
 │       │   ├── orchestrator/        ★ Lifecycle and message routing (Tokio)
 │       │   │   ├── mod.rs           Types, Shared, and the routing skeleton (agent_loop / deliver)
 │       │   │   ├── bootstrap.rs     Startup and restore (nothing auto-starts)
@@ -57,6 +57,7 @@ Fuseforks/
 │       │   ├── jev.rs               The Jev judgement-only model's wire (via Cloudflare Workers AI; implements `ParagraphScorer` and `Judge`)
 │       │   ├── image_gen.rs         The image-generation API wire (four providers' requests and responses, 8 failure classes, connection check; [Spec 76](specs/76_image-generation.md))
 │       │   ├── http_body.rs         Reads response bodies chunk by chunk against a cap (shared by the LLM, Jev, image generation, OAuth and the price table; Spec 77)
+│       │   ├── skills.rs            Skills, pure mechanism (SKILL.md frontmatter checks, the catalog, `$ARGUMENTS`; [Spec 83](specs/83_soul-and-skills.md))
 │       │   ├── judge.rs             Judges, pure mechanism (judge.toml checks, condition grammar, rule evaluation, the active predicate; [Spec 62](specs/62_judge-agents.md))
 │       │   ├── assist.rs            AI drafting, pure mechanism (guides, the two-section context, submit_draft, classification, history checks; [Spec 63](specs/63_ai-draft-assist.md))
 │       │   ├── template_probe.rs    Connection test, pure mechanism (fixed prompt, verdict, the 10 failure categories, the log line; [Spec 68](specs/68_template-connection-test.md))
@@ -74,6 +75,7 @@ Fuseforks/
 │       │   ├── tools/file.rs        Built-in tool: file (create / move / copy / trash. new files only here)
 │       │   ├── tools/rag.rs         Built-in tool: rag (heading index over declared reference folders. read-only)
 │       │   ├── tools/blackboard.rs  Built-in tool: blackboard (blackboard notes. a servant writes only its own)
+│       │   ├── tools/skill.rs       Built-in tool: skill (reads the body and files of a chosen skill, only inside that skill's folder; Spec 83)
 │       │   ├── tools/image.rs       Built-in tool: image (draws an image; off by default; goes to the one image-generation API chosen for the app; Spec 76)
 │       │   ├── tools/fetch/         Built-in tool: fetch (reads a web page; off by default. mod.rs = HTTP, redirects, frame, log line /
 │       │   │                        address.rs = address check / charset.rs = character encoding / extract.rs = main-text extraction /
@@ -138,6 +140,7 @@ Fuseforks/
             ├── lib/fileDrop.ts      File drag-and-drop (is this drag carrying files / the window guard that stops drops outside the input)
             ├── lib/pathComplete.ts  Trigger detection for `@` / `@@`, plus ranking and commit for path completion
             ├── lib/quoteRef.ts      Message references (`@@`): candidates, ranking, chips, restoring the draft after a failed send (pure functions)
+            ├── lib/skills.ts        Skill candidates for a leading `/` in the input box, splitting it off when sending, usable skills and catalog size (pure functions; Spec 83)
             ├── lib/scheduleProbe.ts Pre-check display rules (pure functions; returns dictionary keys)
             ├── lib/scheduleDraft.ts Schedule form draft ⇄ wire round-trip (pure functions; the editing entry)
             ├── lib/contextUsage.ts  ratio and tone of the context-usage ring (pure functions, [Spec 49](specs/49_context-usage-ring.md))
@@ -194,14 +197,15 @@ Fuseforks/
                 ├── ImagePreview.vue                       Click an image in the chat to view it window-sized (rendered into body)
                 ├── FirstRunTour.vue                   First-launch guide (nine steps; shown only in an empty village; replay from Settings > User Interface > Guide)
                 ├── RoleDialog.vue                     Modal: roles (servant templates)
+                ├── SkillDialog.vue / SkillChecklist.vue   Modal: skills (create, import, edit, delete) / the skill checklist used in servant settings and roles (Spec 83)
                 ├── GroupDialog.vue                    Modal: create / rename / delete groups ([Spec 51](specs/51_agent-groups.md))
                 ├── JudgeList.vue / JudgeDialog.vue    Left: the Judges list / Modal: editing judge.toml and "Try" (Spec 62)
-                ├── AssistPanel.vue                    Modal: drafting with AI (from the SKILL / Construct / judge.toml editors; Spec 63)
+                ├── AssistPanel.vue                    Modal: drafting with AI (from the Soul.md / skill / judge.toml editors; Spec 63, 83)
                 ├── McpSecretsButton.vue / McpSecretsDialog.vue   Modal: MCP secret values (from the shared MCP dialog and a servant's mcp.json tab)
                 ├── McpOAuthControls.vue      OAuth in an MCP status row (Authorize / Cancel / Revoke authorization)
                 ├── CommandApprovalDialog.vue          Modal: command approval (waiting `pending` requests)
                 ├── StatsView.vue                      Full-screen: stats (replaces the three panes wholesale; Spec 39)
-                ├── TitleBar.vue                       Custom title bar (Ordinance, Roles, MCP, Commands, Schedule, System Settings)
+                ├── TitleBar.vue                       Custom title bar (Ordinance, Roles, Skills, MCP, Commands, Schedule, System Settings)
                 ├── StatusBar.vue                      Bottom: MCP server listening state, **the switch that skips plan reviews**, **the command approval mode**, **the stats entry point**, date, time (same format as the diagnostic log), and version
                 └── PaneSplitter.vue / PaneToggle.vue / ErrorBoundary.vue / ToastHost.vue / ConfirmHost.vue
 ```
@@ -259,8 +263,9 @@ The bridge is established via `compute::spawn_rayon` using a `oneshot` channel, 
 | Modal | Agent settings + configuration file editing (via the settings button on agent cards) | **Opened occasionally** |
 | Modal | Model template management (from the agent list header) | Opened occasionally |
 | Modal | Judge editor and "Try" (from the pencil on a row under "Judges" on the left, or a diamond node in Kizuna; [Spec 62](specs/62_judge-agents.md)) | Opened occasionally |
-| Modal | Drafting with AI (from "Draft with AI" on the SKILL / Construct tabs of the servant settings and in the judge editor; [Spec 63](specs/63_ai-draft-assist.md)). **It does not save** — save an applied draft with the save button of the screen you came from | Opened occasionally |
+| Modal | Drafting with AI (from "Draft with AI" on the Soul.md tab of the servant settings, in the skill dialog and in the judge editor; [Spec 63](specs/63_ai-draft-assist.md)). **It does not save** — save an applied draft with the save button of the screen you came from | Opened occasionally |
 | Modal | Role list, add, edit, and delete (from "Roles" in the title bar, [Spec 14](specs/14_role-label.md)) | Opened occasionally |
+| Modal | Skill list, create, import, edit, and delete (from "Skills" in the title bar, [Spec 83](specs/83_soul-and-skills.md)) | Opened occasionally |
 | Modal | Command approval (from "Commands" in the title bar, [Spec 20](specs/20_command-approval.md)) | Opened occasionally |
 | Modal | Schedule list, addition, **editing**, deletion, pre-checks, acceptance checks and approvals (from "Schedule" in the title bar; two panes — list on the left, form on the right. 2026-08-30) | Opened occasionally |
 | Modal | System settings (from "System Settings" in the title bar, [Spec 13](specs/13_settings-dialog.md)) | Opened occasionally |
@@ -423,6 +428,8 @@ Input fields follow Kataribe's `ActionInput.vue` (`ChatInput.vue`).
 - **"/" jumps to the input box** (when focus is outside it. It does nothing inside another text
   field or editor, while a dialog or the guided tour is open, or on the statistics screen — there
   "/" is typed as a character)
+- **A "/" at the start of the input box opens skill completion** (only skills the addressed servant has
+  chosen; see "Persona (Soul.md) and skills" below)
 
 **Enter during IME conversion does not trigger sending** (`event.isComposing` is checked).
 Without this check, unfinished sentences would fly off the moment Japanese conversion is finalized.
@@ -1011,9 +1018,9 @@ positions** (older versions drop unknown IDs from connections and positions). Th
 
 ### Drafting with AI ([Spec 63](specs/63_ai-draft-assist.md))
 
-**Write one line about what you want**, and an AI asks questions and drafts SKILL.md, Construct.md or a
-judge's `judge.toml`. The entry is "Draft with AI" on the SKILL / Construct tabs of the servant settings
-and in the judge editor.
+**Write one line about what you want**, and an AI asks questions and drafts a servant's Soul.md, a skill's
+SKILL.md or a judge's `judge.toml`. The entry is "Draft with AI" on the Soul.md tab of the servant settings,
+in the skill dialog and in the judge editor (before Spec 83 the targets were a servant's SKILL.md / Construct.md).
 
 **The draft only goes into the text you are editing; nothing is saved.** Save it with the save button of
 the screen you came from (no new write path). Before applying you see the character counts and how many
@@ -1024,16 +1031,18 @@ lines are added and removed; after applying, "Undo apply" reverts once.
   provider skills such as search are turned off** (leaving them on pays for search definitions and the
   pro mode that are never used)
 - **The drafter has no personality and no conversation history.** It gets a writing guide per kind and
-  facts the app collected — for SKILL / Construct: the target's name, its tools (MCP tool names when
-  connected, server names otherwise), its connections, and **the paired file** (Construct for SKILL and
-  vice versa, to avoid duplication); for a judge: the ids, display names and roles of the servants it can
-  route to. **Memory, the ordinance and the conversation log are not sent**
-- **In this village SKILL.md goes into the prompt in full on every turn** (it is not a skill loaded on
-  demand), so the guide asks for no "when to use" section or frontmatter and for brevity. Construct is
-  written as behavior rather than a role label
-- **A judge draft goes through the same check as saving.** If it fails, the reason goes back and the
+  facts the app collected — for Soul.md: the target's name, its tools (MCP tool names when connected,
+  server names otherwise) and its connections; for a skill: the skill's name, the built-in tool names, and
+  the names and descriptions of the village's other skills (so they don't overlap); for a judge: the ids,
+  display names and roles of the servants it can route to. **Memory, the ordinance and the conversation
+  log are not sent**
+- **Soul.md goes into the prompt in full on every turn**, so the guide asks for brevity and for behavior
+  rather than a role label. **A skill is written in the Agent Skills form** (frontmatter `name` and a
+  `description` of what it does and when to use it, then the body), without syntax this village ignores
+  (`` !`command` ``, `allowed-tools` and so on)
+- **Skill and judge drafts go through the same check as saving.** If it fails, the reason goes back and the
   drafter tries again, up to 3 times; if all fail, the draft is shown with the reason (you can apply it,
-  but it can't be saved as is). After applying, the existing "Try" confirms it
+  but it can't be saved as is). For a judge, the existing "Try" confirms it after applying
 - "Draft now" asks for a draft with what is known so far (assumptions are noted). Anthropic and Meta
   endpoints can't force the tool call, so there the request is made in words only
 - **The conversation is not saved** (it disappears when closed). Tokens paid go into the "AI drafting"
@@ -2161,10 +2170,12 @@ Agent settings reside in the OS application-data area.
   sessions.redb               Conversation store (multiple conversations in one file; Spec 12)
   exports/{session_id}.jsonl  Conversation export destination (written by "Export" in the conversation list; the id is letters, digits, - and _ only, and the file is created only after the session is found)
   attachments/{uuid}.{ext}    Attachment bodies (webp / jpg / mp3 / wav / mp4 / pdf; jpg only for copies of generated images; auto-deleted after 30 days / above 500 MB total)
+  skills/{name}/
+    SKILL.md                  A skill (frontmatter name and description + body; other files are free. From "Skills" in the title bar; Spec 83)
   agents/{agent_id}/
-    SKILL.md
+    Soul.md                   Persona (goes into the prompt in full every turn; Spec 83)
     Memory.md
-    Construct.md
+    Construct.md / SKILL.md   Files from before Spec 83 (the source of Soul.md; kept, but the new version doesn't read them)
     mcp.json                  Per-agent MCP (presented only to this agent; edit in the configuration-files tab)
     icon.webp                 Agent icon (only when configured; UI converts and stores it as WebP)
   judges/{judge_id}/
@@ -2501,14 +2512,67 @@ The other tab at the center-bottom is the **Blackboard**. It is literally the `b
 
 **Notes go to the OS trash; there is no permanent-delete path.** That is why **only the bulk action asks for confirmation and single deletions do not** — piling confirmations onto reversible actions makes the confirmations on irreversible ones read as noise. The bulk confirmation **states the count**, because "everything" alone does not say how much.
 
+### Persona (Soul.md) and skills ([Spec 83](specs/83_soul-and-skills.md))
+
+**A servant's persona lives in one file, `Soul.md`.** Its full text goes into the stable part of the system
+prompt (`## Soul`) on every turn. The editor tabs in the servant settings are `Soul.md` / `Memory.md` /
+`mcp.json` / `run.json`. The name follows SOUL.md in Muse and OpenClaw, so the file says what goes in it.
+
+- **There used to be two files, `Construct.md` and `SKILL.md`.** Both went into every turn in full, and
+  what belonged where was unclear (in a real village SKILL.md held the role and persona and Construct.md the
+  working rules). On the first start after updating, a servant without `Soul.md` gets one, written once as
+  **the Construct.md text + a blank line + the SKILL.md text** (the same order as the old prompt). What the
+  model receives changes only in the headings (two become one), and **every servant's input cache is rewritten
+  once**. The diagnostic log has one `soul migrate:` line per servant
+- **The two old files are kept, not deleted** (the new version doesn't read them and the screen doesn't show
+  them). If you open the village with an older version after editing `Soul.md`, the older version runs on the
+  old two files
+- The check is whether the file exists, not what it contains — an emptied `Soul.md` is never overwritten
+
+**Skills use the general Agent Skills format (agentskills.io) and are shared by the village.** One skill is
+one folder, `{workspace}/skills/<name>/`. `SKILL.md` (frontmatter `name` and `description`, then the body) is
+required; any other files and folders are up to you. **Only a catalog of names and descriptions (`## Skills`)
+goes into the prompt; the body is read when used.**
+
+- **The entry is "Skills" in the title bar** (right of "Roles"): create (a SKILL.md template from a name and
+  description) / import from a folder (a Claude Code skill folder works as is; a duplicate name is refused) /
+  edit SKILL.md / open the folder (handle the other files in the file explorer) / delete (to the trash; the
+  confirmation names the servants using it) / draft with AI
+- **Only the required agentskills.io rules are checked** — the frontmatter parses as YAML / `name` is 1–64
+  lowercase letters, digits and hyphens and matches the folder name / `description` is 1–1024 characters.
+  **A skill that fails is left out of the catalog and the dialog shows why**
+- **Each servant chooses its skills** (checkboxes on the left of the servant settings, with the catalog
+  size shown). Roles can carry skills too, applied when a servant is created. A deleted skill's name stays
+  on the servant and comes back if the skill is recreated
+- **The model sees the catalog and reads the body with the built-in `skill` tool** (other files by a path
+  relative to the skill's folder). It can read **only inside the folders of the skills that servant chose**.
+  `skill` appears only when at least one skill is chosen and is outside the `enabledTools` checkboxes. What it
+  reads is a tool result, so it is gone after one turn
+- **You type `/name` at the start of the input box.** Candidates are the skills the addressed servant chose,
+  matched on name and description. The screen sends only the name; **the core reads the body and attaches it
+  to the message** (a name the servant didn't choose, or one that fails the check, refuses the whole send).
+  Text after `/name` replaces `$ARGUMENTS` in the body. The attached body **stays in the history** like an
+  `@@` reference (so a procedure isn't forgotten on the next turn — at the cost of paying for it every turn
+  until the sliding window drops it). A sent message shows a skill chip
+- **Only two Claude Code extensions are accepted** — `disable-model-invocation: true` (left out of the
+  catalog; usable only with `/`) and `$ARGUMENTS`. **`` !`command` `` is not run** (a command running just
+  because a body was read would skip `run`'s approval; it is passed through as text). `allowed-tools` is not
+  read as permission (placing a skill must not widen what may run). `context: fork` / `agent` are not used
+  (delegation already exists). Fields that aren't accepted are not errors; the dialog says "no effect in
+  this village"
+- **`scripts/` can be read but not run** — only what passes `run`'s allowlist and approval runs
+- `skills/` is outside the work folder, so `file`, `grep` and the like can't touch it. It travels with the
+  village (`bake` copies `skills/` whole). Headless pre-flight warns `SKILL_UNAVAILABLE` when a chosen skill is
+  missing or fails the check (it does not stop)
+
 ### Roles
 
 A **template for creating servants** and a **label visible in the village**
 ([Spec 14](specs/14_role-label.md)). Managed from "Roles" in the title bar.
 
 Pick a role when creating a servant and it starts with its settings filled in.
-Four things are applied: the `Construct.md` body, the model template,
-built-in tools, and the tool-call limit. **Connections, the work folder, and
+Five things are applied: the `Soul.md` body, the model template,
+built-in tools, the tool-call limit, and skills ([Spec 83](specs/83_soul-and-skills.md); before it, `Construct.md`). **Connections, the work folder, and
 RAG folders are deliberately excluded.** Letting a template draw lines would
 break "**lines are drawn by people**," and the work folder and RAG folders are
 absolute paths that differ per machine, so sharing a village would ship broken
@@ -2531,14 +2595,14 @@ paths).
   only the hue varies, so an unreadable color cannot be chosen. Changing a color
   reaches every servant holding that role immediately
 
-**A badge states provenance, not current content.** `Construct.md` and the tools
+**A badge states provenance, not current content.** `Soul.md` and the tools
 can be edited after creation, so a servant badged "Researcher" whose insides are
 something else can arise through legitimate operations. The badge answers only
 "**which template was this made from**" and promises nothing beyond that.
 
 **A servant does not know its own role name. This is by design.** The roster
 carries the roles of **others** only; a servant's own role appears nowhere in its
-prompt. Persona is carried by the prose in `Construct.md` / `SKILL.md`, and
+prompt. Persona is carried by the prose in `Soul.md`, and
 injecting a role name there **pulls the model toward that word's connotations**
 (write "Deputy" and it starts behaving deferentially). A role is a label for
 people and for other servants, not material for self-identity.
@@ -2712,8 +2776,8 @@ in both Japanese and English, and the village's language setting picks which one
 an addition, not a replacement — a Japanese village does not change by a single byte (the discipline
 of never altering the bundling text, [Spec 08](specs/08_plan-wave-pane.md), stays intact). The aim
 is steering language pull: models tend to reply in whichever language dominates their input, so an
-English village gets an English-speaking core. **Village content (the ordinance, Construct, SKILL)
-is the user's asset** and the core leaves it alone — an English UI with a Japanese SKILL
+English village gets an English-speaking core. **Village content (the ordinance, Soul, skills)
+is the user's asset** and the core leaves it alone — an English UI with a Japanese Soul.md
 occasionally producing Japanese in replies is expected. System lines in the conversation log are
 written in **the village's language at the moment of recording** and never retranslated
 (retranslating would put the exported JSONL and the screen out of sync; a village that switched
@@ -2954,7 +3018,7 @@ fuseforks-cli bake --data-dir "$env:APPDATA\jp.outcasts.fuseforks" --out deploy\
 
 - **Only three fields are rewritten** — a servant's work folder (`workDir`), `rag` declarations (`ragSources`) and the `cwd` of pre- and
   post-checks. `--map <from>=<to>` uses the longest prefix. If any absolute path is left unmapped, not one byte is written and it exits 3
-- **Free text is not rewritten** — the text of `Construct.md` / `SKILL.md`, `run.json`'s allowed commands, stdio MCP commands. Anything
+- **Free text is not rewritten** — the text of `Soul.md` and skills, `run.json`'s allowed commands, stdio MCP commands. Anything
   containing a Windows path is named as a warning (the copy is still written)
 - A plaintext key in the `headers` of an `mcp.json` exits 10 (`--allow-plaintext-headers` lets it through). Rewriting it as `${secret:…}`
   passes. **A key-like name in a stdio server's `env` (`*_API_KEY` / `*_TOKEN` and so on) exits 10 as well** — `env` does not expand
@@ -2976,7 +3040,7 @@ fuseforks-cli bake --data-dir "$env:APPDATA\jp.outcasts.fuseforks" --out deploy\
   only. **An existing `.env` is never overwritten** (`--update` adds only missing names). Values never appear on stdout or in
   `--json` (names and counts only)
 
-**Rebuilding (`bake --update`) replaces design files only** — `world.json`, the ordinance, `Construct.md`, `SKILL.md`, `mcp.json`, icons.
+**Rebuilding (`bake --update`) replaces design files only** — `world.json`, the ordinance, `Soul.md`, `skills/`, `mcp.json`, icons.
 **Conversations, `Memory.md`, consumed schedule records and pending command approvals stay as the container left them.** `Memory.md` is
 copied from the GUI only the first time, and conversations are never carried over. Lines that "auto-approve and allow" added to `allow`
 in the container disappear (they are named). **Stop the container before rebuilding** — on a Docker Desktop bind mount the village lock
@@ -3039,6 +3103,6 @@ Launch policy (decided 2026-07-30):
 
 1. **Keep the database completely separate from Neo's (the developer's) database.** Sharing mixes agent memory with developer memory and contaminates both recalls.
 2. **Do not copy and branch Neo's database.** Development memories are noise in agent operation, bloat recall payloads and token cost every turn, and the memory "I was Neo" becomes a seedbed for confabulation.
-3. **Plant seeds through selective migration**: write most procedures and practices to the file registries `SKILL.md` / `Construct.md`, not Memoria. Write only seeds of experiential knowledge as a small number of distilled entries in the new database. Initial memory may be sparse; an agent's memory should grow from its own experience.
+3. **Plant seeds through selective migration**: write most procedures and practices to the file registries `Soul.md` and skills, not Memoria. Write only seeds of experiential knowledge as a small number of distilled entries in the new database. Initial memory may be sparse; an agent's memory should grow from its own experience.
 4. Specify the database path as an **absolute path**. A cwd-dependent NotFound is a known pitfall already encountered on the Memoria side.
 

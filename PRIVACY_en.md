@@ -1,6 +1,6 @@
 # Privacy Policy — Outcasts Fuseforks
 
-**Last updated: 2026-11-22**
+**Last updated: 2026-12-13**
 
 日本語版: [PRIVACY.md](PRIVACY.md)
 
@@ -59,6 +59,7 @@ is transmitted anywhere.
 | `schedules.json` | Time-triggered request settings |
 | `mcp.json` | Declarations of MCP servers to connect to |
 | `agents/<id>/` | Per-agent persona, memory, icon, and the list of commands you allowed |
+| `skills/<name>/` | Skills you created or imported (procedure text and accompanying files) |
 | `judges/<id>/judge.toml` | The questions and rules you wrote for a judge (see 4-4) |
 | `user/icon.webp`, `external/icon.webp` | Icons you set (only if set) |
 | `attachments/*` | Images, audio, video, and PDFs attached to conversations, and copies of images agents generated (see 4-5) (**auto-deleted after 30 days or 500MB total**; re-sending one restarts its clock) |
@@ -174,6 +175,8 @@ When you register a model, the following is sent to that provider:
 - The requests you type
 - Conversation history (a recent window)
 - Rules, personas, and memory text you wrote
+- Skill names and descriptions (only skills chosen for that agent). A skill's body and accompanying files
+  are sent when the agent reads them, or when you attach the skill to a request with `/name` in the input box
 - Results of tools the agent ran (which may include file contents and search results)
 - Images, audio, video, and PDFs attached to conversations
 - Images an MCP server returned as a tool result (including images of the real world, such as a camera's; see 4-3)
@@ -200,10 +203,10 @@ sends nothing.
 
 - What you type in the panel, and the questions and drafts exchanged within it
 - The text you are editing (including unsaved changes)
-- Part of the target's settings — for a SKILL.md / Construct.md draft: the target agent's name,
-  its tool names (tool names of connected MCP servers included), the names of the agents it is
-  connected to, and the paired file (Construct.md for SKILL.md and vice versa); for a judge draft:
-  the IDs, names and roles of the agents it can route to
+- Part of the target's settings — for a persona (Soul.md) draft: the target agent's name, its tool
+  names (tool names of connected MCP servers included), and the names of the agents it is connected to;
+  for a skill draft: the skill's name, the built-in tool names, and the names and descriptions of the
+  other skills; for a judge draft: the IDs, names and roles of the agents it can route to
 
 **Not sent:** memory (Memory.md), the shared rules (ordinance), and the conversation history.
 The exchange in the panel is not saved and disappears when you close it (only the token counts

@@ -33,6 +33,7 @@ use fuseforks_core::orchestrator::ProbeApprovals;
 use fuseforks_core::schedule::ScheduledTask;
 use fuseforks_core::schedule_probe::ScheduleProbe;
 use fuseforks_core::secret::{env_secret_name, secret_name_collisions, SecretStore};
+use fuseforks_core::skills::{SKILLS_DIR, SKILL_FILE};
 use fuseforks_core::world::PersistedWorld;
 use fuseforks_core::ConfigStore;
 use serde::{Deserialize, Serialize};
@@ -446,6 +447,8 @@ pub async fn bake(req: &BakeRequest, secrets: &dyn SecretStore) -> Result<BakeRe
         let rel = Path::new(JUDGES_DIR).join(judge.id.as_str()).join(JUDGE_FILE);
         mirror(&mut plan, &source_ws.join(&rel), ws_rel.join(&rel))?;
     }
+    // スキル（Spec 83 D9）: 村で共有する設計なので丸ごと写す。付属ファイルも。
+    mirror_tree(&mut plan, &source_ws.join(SKILLS_DIR), &out_ws.join(SKILLS_DIR), &ws_rel.join(SKILLS_DIR))?;
     for id in &agent_ids {
         let rel = Path::new(AGENTS_DIR).join(id.as_str());
         for name in agent_design_files() {
@@ -931,6 +934,21 @@ fn free_text_warnings(
             }
         }
     }
+    // スキルの SKILL.md（Spec 83）。付属ファイルは名指ししない（中身の形を知らない）。
+    if let Ok(entries) = std::fs::read_dir(source_ws.join(SKILLS_DIR)) {
+        let mut names: Vec<String> = entries
+            .flatten()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        for name in names {
+            let path = source_ws.join(SKILLS_DIR).join(&name).join(SKILL_FILE);
+            if std::fs::read_to_string(&path).is_ok_and(|text| has_windows_path(&text)) {
+                places.push(format!("{SKILLS_DIR}/{name}/{SKILL_FILE}"));
+            }
+        }
+    }
     for (label, config) in mcp_files {
         for (server, entry) in &config.servers {
             let McpServerConfig::Stdio(stdio) = entry else {
@@ -1038,6 +1056,53 @@ fn mirror(plan: &mut Plan, source: &Path, rel: PathBuf) -> Result<(), BakeError>
         plan.insert(rel, None);
     }
     Ok(())
+}
+
+/// フォルダを丸ごと写す（Spec 83 D9 の `skills/`）。元のふつうのファイルはすべて写し、写し先にだけ
+/// あるファイルは消す（[`mirror`] と同じく、GUI で消えたものは写しでも消える）。**リンクは辿らず写さない**
+/// — 元の村の外を写しへ持ち込まない（黒板がリンクを断るのと同じ規律）。空になったフォルダは残る。
+fn mirror_tree(plan: &mut Plan, source_root: &Path, out_root: &Path, rel_root: &Path) -> Result<(), BakeError> {
+    let mut seen: BTreeSet<PathBuf> = BTreeSet::new();
+    for rel in regular_files(source_root)? {
+        plan.insert(rel_root.join(&rel), Some(read(&source_root.join(&rel))?));
+        seen.insert(rel);
+    }
+    if out_root.is_dir() {
+        for rel in regular_files(out_root)? {
+            if !seen.contains(&rel) {
+                plan.insert(rel_root.join(rel), None);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `root` の下のふつうのファイルを、`root` からの相対パスで並べる（無ければ空）。リンクは数えない。
+fn regular_files(root: &Path) -> Result<Vec<PathBuf>, BakeError> {
+    let mut out = Vec::new();
+    let mut stack = vec![PathBuf::new()];
+    while let Some(rel) = stack.pop() {
+        let dir = root.join(&rel);
+        let entries = match std::fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound && rel.as_os_str().is_empty() => return Ok(out),
+            Err(err) => return Err(BakeError::Io(format!("{} が読めません: {err}", dir.display()))),
+        };
+        for entry in entries {
+            let entry = entry.map_err(|err| BakeError::Io(format!("{} が読めません: {err}", dir.display())))?;
+            let kind = entry
+                .file_type()
+                .map_err(|err| BakeError::Io(format!("{} が読めません: {err}", entry.path().display())))?;
+            let child = rel.join(entry.file_name());
+            if kind.is_dir() {
+                stack.push(child);
+            } else if kind.is_file() {
+                out.push(child);
+            }
+        }
+    }
+    out.sort();
+    Ok(out)
 }
 
 fn is_empty_dir(path: &Path) -> bool {

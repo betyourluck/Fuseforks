@@ -61,7 +61,7 @@ const errorTitle = computed(() => {
  * （`role_contract` 凍結 5 — `[不明]` とは書かない）。
  *
  * **このバッジは由来であって、現在の中身を保証しない**（機構 8）。作成後に
- * `Construct.md` も道具も手で変えられるので、「調査役」のまま中身が別の個体は
+ * `Soul.md` も道具も手で変えられるので、「調査役」のまま中身が別の個体は
  * 正当な操作で生まれる。`title` にもそう書く — 画面の言葉と仕様の言葉を分けない。
  */
 const role = computed(() => roleBadge(props.agent.roleId, state.roles));
