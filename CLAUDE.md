@@ -9042,7 +9042,10 @@ FSF の立場では派生物で逃げられず、MPL 2.0 にすれば**ファイ
 - [Spec 83](specs/83_soul-and-skills.md)（Soul.md と Agent Skills — 人格のファイルと、必要なときに読む手順を分ける）:
   **rev2・未決 0 → P0 完了**（2026-12-12 起票 → 同日、利用者が未決 3 つを推しのとおりに裁定 = 役職の雛形にスキルを入れる /
   `/名前` の本文は `@@` と同じく履歴に残す / 目録に上限を置かない → 同日 P0 = `data_contract.yaml` の `skills_contract`
-  （不変条件 12）ほか 9 箇所。記録は Spec の「P0 契約記録」。**次は P1（コアの Soul）**。査読は開けていない）。起点は利用者 —「SKILL.md と Construct.md の区別が曖昧で、SKILL は
+  （不変条件 12）ほか 9 箇所 → 同日 P1 = コアの Soul（`ConfigFileKind::Soul`・`## Soul`・`migrate_soul`・役職の欄は
+  `serde(from)` で旧い欄も読む・`bake` は旧 2 枚も写す。alias が `duplicate field` で落ちることを最初に赤で確かめた。
+  1,736 本全緑・変異 3 回）。記録は Spec の「P0 契約記録」「P1 実装記録」。**画面（P3）が入るまで画面は撤去した種別を送るので、
+  P1〜P3 は同じ版で出す**。**次は P2（コアの Skills）**。査読は開けていない）。起点は利用者 —「SKILL.md と Construct.md の区別が曖昧で、SKILL は
   一般の Skill の定義と違う。Construct.md は Muse / OpenClaw に合わせて Soul.md に。スキルはタイトルバーの役職の隣から
   ダイアログで追加」。**実際の村では SKILL.md に役割・顔ぶれ・人格、Construct.md に運用の規則が入っており、想定と逆に近い** —
   改名だけでは人格が毎ターンのプロンプトから消える。骨格 = 個体の 2 枚を `Soul.md` 1 枚に畳む（移行は Soul.md が無い個体に

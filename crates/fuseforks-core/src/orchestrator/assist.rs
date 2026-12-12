@@ -14,7 +14,7 @@ use crate::assist::{
 };
 use crate::error::{CoreError, CoreResult};
 use crate::llm::{ChatMessage, ChatRequest, LlmError, ToolCall, ToolChoice, Usage};
-use crate::model::{ConfigFileKind, ModelTemplate};
+use crate::model::ModelTemplate;
 use crate::note;
 use crate::session_store::{AssistRecord, Record as SessionRecord};
 use crate::world::Language;
@@ -232,7 +232,10 @@ impl Orchestrator {
         language: Language,
     ) -> CoreResult<AssistContext> {
         match target.kind {
-            AssistKind::Skill | AssistKind::Construct => {
+            AssistKind::Skill => Err(CoreError::InvalidAssistRequest {
+                reason: "スキルの下書きはまだ使えません".to_owned(),
+            }),
+            AssistKind::Soul => {
                 let (name, spec, connected) = {
                     let world = self.shared.world.read().await;
                     let record = world.agent(&target.id)?;
@@ -259,14 +262,8 @@ impl Orchestrator {
                     bundled_tools.push("rag".to_owned());
                 }
                 let mcp = self.assist_mcp(&target.id).await;
-                let pair_kind = match target.kind {
-                    AssistKind::Skill => ConfigFileKind::Construct,
-                    _ => ConfigFileKind::Skill,
-                };
-                let pair = self.shared.store.read_config(&target.id, pair_kind).await?;
-                let pair = (!pair.trim().is_empty()).then_some(pair);
                 let _ = language;
-                Ok(AssistContext::Servant { name, bundled_tools, mcp, connected, pair })
+                Ok(AssistContext::Servant { name, bundled_tools, mcp, connected })
             }
             AssistKind::Judge => {
                 let world = self.shared.world.read().await;

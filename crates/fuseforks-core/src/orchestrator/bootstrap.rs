@@ -72,6 +72,20 @@ impl Orchestrator {
             store.save_world(&normalized).await?;
         }
 
+        // 個体の旧 2 枚（Construct.md / SKILL.md）を Soul.md へ畳む（Spec 83 D2）。Soul.md が
+        // ある個体には何もしない（1 回だけ）。失敗しても起動は止めない — その個体の人格が
+        // 空で始まるだけで、旧ファイルは残っているので次の起動でまた試せる。
+        for snapshot in world.snapshots() {
+            match store.migrate_soul(&snapshot.id).await {
+                Ok(crate::config_store::SoulMigration::Written { construct_chars, skill_chars }) => note!(
+                    "soul migrate: agent={} construct_chars={construct_chars} skill_chars={skill_chars} outcome=written",
+                    snapshot.id
+                ),
+                Ok(crate::config_store::SoulMigration::Skipped) => {}
+                Err(err) => note!("WARN soul migrate: agent={} outcome=error {err}", snapshot.id),
+            }
+        }
+
         // 天井なしの村は起動のたびに WARN で可視化する（安全装置は opt-in でも、
         // 危険な状態を警告で見せれば実質 opt-out に近づく）。次の道を書く —
         // 警告だけ出して直し方を言わないのは #44 で払った代償の再演になる。

@@ -341,7 +341,7 @@ pub enum RoleColor {
 /// 役職（Spec 14）。**雛形**と**ラベル**の 2 役を兼ねる。
 ///
 /// 兼ねるが、混ぜない — [`AgentRoleDefaults`] は**新規作成のときだけ**効き
-/// （そこで `AgentSpec` と `Construct.md` へ**コピー**される）、
+/// （そこで `AgentSpec` と `Soul.md` へ**コピー**される）、
 /// [`AgentRole::name`] は**動いている間ずっと**効く（`role_id` から**参照**で引かれる）。
 ///
 /// この非対称が Spec 14 の核。中身を参照にすると「後から直すと全員に効く共有
@@ -357,7 +357,7 @@ pub struct AgentRole {
     ///
     /// 読み手は「どの雛形を選ぶか」を決める人だけ。顔ぶれは毎ターン・全員ぶんを
     /// 素の値段で払うので、名前（3〜5 トークン）ではなく説明（50〜200）を
-    /// 載せると固定費になる。自分の役職の説明は `Construct.md` に全文入っており、
+    /// 載せると固定費になる。自分の役職の説明は `Soul.md` に全文入っており、
     /// そちらは安定部なのでキャッシュが効く。
     #[serde(default)]
     pub description: String,
@@ -381,8 +381,11 @@ pub struct AgentRole {
 
 /// 役職が持つ既定値（Spec 14。`role_contract` 凍結 2 の「入れる」4 欄）。
 ///
-/// **`AgentSpec` の全 11 欄のうち、ここに来るのは 3 欄だけ**（+ `construct` は
-/// ファイルなので `AgentSpec` の欄ではない）。入れない 6 欄と、その理由:
+/// **`AgentSpec` の全 17 欄のうち、ここに来るのは 3 欄だけ**（+ `soul` は
+/// ファイルなので `AgentSpec` の欄ではない）。入れない 12 欄のうち、理由を書いてあるもの
+/// （残りの `allow_handoff` / `plan_review` / `allow_plan` / `role_id` / `group_id` は
+/// `role_contract` 凍結 2 の表が正。欄数の検算はテストの `NEVER_APPLIED` が
+/// `AgentSpec` のワイヤの鍵の数から取る）:
 ///
 /// - `connected_agents` — 入れると**役職を選んだ瞬間に線が引かれる**。
 ///   「線は人が引く」（AdaptOrch を採らなかった根拠）が崩れる
@@ -396,13 +399,20 @@ pub struct AgentRole {
 /// - `hears_room_log` — コスト設定（Spec 03）。村の懐事情で決まる
 /// - `uses_blackboard` — 黒板ツールの提示（Spec 55）。個体の運用の選択
 ///
-/// `id` / `name` は個体固有なので対象外。**11 = 対象外 2 + 入れる 3 + 入れない 6。**
+/// `id` / `name` は個体固有なので対象外。**17 = 対象外 2 + 入れる 3 + 入れない 12**
+/// （この doc は Spec 55 と 81 で欄が増えたときに「11 = 2 + 3 + 6」のまま取り残されていた。
+/// Spec 83 P1 で数え直した）。
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", from = "RawRoleDefaults")]
 pub struct AgentRoleDefaults {
-    /// `Construct.md` へ書き込む本文。役職の本体。
+    /// `Soul.md` へ書き込む本文。役職の本体（Spec 83。旧欄名 `construct`）。
+    ///
+    /// **読みは [`RawRoleDefaults`] を通す** — 旧い欄 `construct` も読み、書くのは `soul` だけ。
+    /// serde の alias にしないのは、旧版（`UnknownFields` を持つ v0.2.4 以降）が `soul` を
+    /// 未知の欄として保持して `construct` と並べて書き戻すため（alias だと重複の欄として
+    /// `world.json` ごと読めなくなる。`an_alias_rejects_the_form_an_old_version_writes_back`）。
     #[serde(default)]
-    pub construct: String,
+    pub soul: String,
     /// 使用するモデルテンプレート。`None` = 役職として意見を持たない。
     ///
     /// **ここだけ存在検査が掛かる**（`role_contract` 凍結 2）。`world.json` に
@@ -431,6 +441,47 @@ pub struct AgentRoleDefaults {
     pub unknown: UnknownFields,
 }
 
+/// [`AgentRoleDefaults`] の読みの形（Spec 83・skills_contract 3）。
+///
+/// 旧い欄 `construct`（Spec 83 以前の役職の本体）を別の欄として読み、`soul` が空（空白だけを含む）なら
+/// そちらを採る。旧い欄は [`AgentRoleDefaults`] に写さないので、書き戻すと消える。
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawRoleDefaults {
+    #[serde(default)]
+    soul: String,
+    #[serde(rename = "construct", default)]
+    retired_construct: String,
+    #[serde(default)]
+    model_template_id: Option<ModelTemplateId>,
+    #[serde(default)]
+    enabled_tools: Option<Vec<String>>,
+    #[serde(default)]
+    max_tool_iterations: Option<u8>,
+    #[serde(rename = "ragSources", default, deserialize_with = "discard_retired")]
+    retired_rag_sources: (),
+    #[serde(flatten)]
+    unknown: UnknownFields,
+}
+
+impl From<RawRoleDefaults> for AgentRoleDefaults {
+    fn from(raw: RawRoleDefaults) -> Self {
+        let soul = if raw.soul.trim().is_empty() && !raw.retired_construct.trim().is_empty() {
+            raw.retired_construct
+        } else {
+            raw.soul
+        };
+        Self {
+            soul,
+            model_template_id: raw.model_template_id,
+            enabled_tools: raw.enabled_tools,
+            max_tool_iterations: raw.max_tool_iterations,
+            retired_rag_sources: raw.retired_rag_sources,
+            unknown: raw.unknown,
+        }
+    }
+}
+
 impl AgentRoleDefaults {
     /// 既定値を `AgentSpec` へ流し込む（**新規作成のときだけ呼ぶ**）。
     ///
@@ -448,7 +499,7 @@ impl AgentRoleDefaults {
     /// WARN を 1 行出す。**黙って落とさない** — `World::from_persisted` が
     /// 未登録先への接続を黙って落とすのは復元の場面で、こちらは人が今まさに
     /// 操作している最中なので、黙ると「入れたはずの設定が入っていない」が
-    /// 見えない。`Construct.md` へ書く本文は [`Self::construct`] を直接読む
+    /// 見えない。`Soul.md` へ書く本文は [`Self::soul`] を直接読む
     /// （戻り値に同じものを載せると、2 つの真実ができる）。
     #[must_use = "落とした欄を捨てると「入れたはずの設定が入っていない」が見えなくなる"]
     pub fn apply_to(
@@ -616,7 +667,7 @@ pub struct AgentSpec {
     /// このサーヴァントの動作は 1 ミリも変わらない**（バッジが消えるだけ）。
     ///
     /// **バッジは由来であって現在の中身を保証しない。** 作成後に
-    /// `Construct.md` も `enabled_tools` も手で変えられるため、`role_id` が
+    /// `Soul.md` も `enabled_tools` も手で変えられるため、`role_id` が
     /// 「調査役」のまま中身が別、という個体が正当な操作で生まれる。これは
     /// コピー方式の必然で、**実装しても落ちないのでテストでは出ない** —
     /// ゆえに言葉のほうを実態に合わせてある（`role_contract` 凍結の外）。
@@ -1414,15 +1465,19 @@ pub struct AgentSnapshot {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConfigFileKind {
-    /// エージェントの能力・振る舞いの定義。
-    Skill,
+    /// 個体の人格（Spec 83）。毎ターン全文がシステムプロンプトの安定部に入る。
+    ///
+    /// Spec 83 以前は `SKILL.md`（`skill`）と `Construct.md`（`construct`）の 2 枚だった。
+    /// どちらも毎ターン全文が入る常時ファイルで、書き分けが曖昧だった（実際の村では
+    /// SKILL.md に役割・人格、Construct.md に運用の規則）。旧 2 枚は起動時に 1 回だけ
+    /// `Soul.md` へ連結される（[`crate::config_store::ConfigStore::migrate_soul`]）。
+    /// スキル（Agent Skills）は個体のフォルダではなく村の `skills/` に置く。
+    Soul,
     /// 長期記憶。
     Memory,
-    /// 構成・制約の宣言。
-    Construct,
     /// エージェント別の MCP サーバー宣言（Spec 02）。
     ///
-    /// 他の 3 つと違い自由テキストではない — 書き込み時に JSON パース検証が
+    /// `soul` / `memory` と違い自由テキストではない — 書き込み時に JSON パース検証が
     /// あり、失敗すると保存拒否（mcp_contract の失敗二分類 (1)）。
     /// プロンプト素材ではないため `compose_system_prompt` には入らない。
     Mcp,
@@ -1444,9 +1499,8 @@ impl ConfigFileKind {
     /// 実ファイル名を返す。
     pub fn file_name(self) -> &'static str {
         match self {
-            Self::Skill => "SKILL.md",
+            Self::Soul => "Soul.md",
             Self::Memory => "Memory.md",
-            Self::Construct => "Construct.md",
             Self::Mcp => "mcp.json",
             Self::Run => "run.json",
         }
@@ -1458,14 +1512,8 @@ impl ConfigFileKind {
     /// 種別を足したらここの長さも直すこと。**`[Self; N]` の `N` は、足した
     /// バリアント名で grep しても引っかからない**（Spec 15 で `Run` を足した
     /// とき、ここが 4 のまま取り残された）。
-    pub fn all() -> [Self; 5] {
-        [
-            Self::Skill,
-            Self::Memory,
-            Self::Construct,
-            Self::Mcp,
-            Self::Run,
-        ]
+    pub fn all() -> [Self; 4] {
+        [Self::Soul, Self::Memory, Self::Mcp, Self::Run]
     }
 }
 
@@ -1706,13 +1754,7 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            vec![
-                "SKILL.md",
-                "Memory.md",
-                "Construct.md",
-                "mcp.json",
-                "run.json",
-            ]
+            vec!["Soul.md", "Memory.md", "mcp.json", "run.json"]
         );
     }
 
@@ -1749,7 +1791,7 @@ mod tests {
 
     fn full_defaults() -> AgentRoleDefaults {
         AgentRoleDefaults {
-            construct: "あなたは調査役です。".into(),
+            soul: "あなたは調査役です。".into(),
             model_template_id: Some("tpl".into()),
             enabled_tools: Some(vec!["grep".into()]),
             max_tool_iterations: Some(24),
@@ -1832,6 +1874,51 @@ mod tests {
     /// 実データには空配列しか存在しない（索引に入れる経路が無かった）ので
     /// 移行は不要だが、「欄が消えても旧 JSON が読める」ことは serde の
     /// 挙動であって契約ではない — ここで契約へ昇格させて留める。
+    /// **旧い欄名を serde の alias で読むと、旧版が書き戻した形で落ちる**（Spec 83・skills_contract 3）。
+    ///
+    /// 旧版（`UnknownFields` を持つ v0.2.4 以降）は新しい欄 `soul` を未知の欄として保持し、自分の欄
+    /// `construct` と並べて書き戻す。この形を alias で読もうとすると重複の欄として拒まれ、
+    /// `world.json` ごと読めなくなる。だから役職の雛形は alias を使わず、旧い欄を別に読む。
+    #[test]
+    fn an_alias_rejects_the_form_an_old_version_writes_back() {
+        #[derive(Debug, Deserialize)]
+        struct WithAlias {
+            #[serde(default, alias = "construct")]
+            #[allow(dead_code)]
+            soul: String,
+            #[serde(flatten)]
+            #[allow(dead_code)]
+            unknown: UnknownFields,
+        }
+        let json = r#"{ "soul": "新しい本文", "construct": "旧版が書き戻した本文" }"#;
+        let err = serde_json::from_str::<WithAlias>(json).expect_err("alias は 2 つの欄を同じ欄として数える");
+        assert!(err.to_string().contains("duplicate field"), "{err}");
+    }
+
+    /// **役職の雛形は旧い欄 `construct` も読み、書くのは `soul` だけ**（Spec 83・skills_contract 3）。
+    ///
+    /// 旧版が書き戻した形（両方が並ぶ）は `soul` を採る。`soul` が空なら旧い欄を採る。
+    /// 書き戻すと旧い欄は消える（旧版の読み手は `construct` を空で読む — 利用者が負う条件）。
+    #[test]
+    fn role_defaults_read_the_old_construct_field_and_write_only_soul() {
+        let both: AgentRoleDefaults =
+            serde_json::from_str(r#"{ "soul": "新しい本文", "construct": "旧版の本文" }"#).expect("両方が並んでも読める");
+        let both = serde_json::to_value(&both).unwrap();
+        assert_eq!(both["soul"], "新しい本文", "soul が空でなければ soul を採る");
+        assert!(both.get("construct").is_none(), "旧い欄は書き戻さない: {both}");
+
+        let old: AgentRoleDefaults =
+            serde_json::from_str(r#"{ "construct": "旧版の本文", "enabledTools": ["grep"] }"#).unwrap();
+        let old = serde_json::to_value(&old).unwrap();
+        assert_eq!(old["soul"], "旧版の本文", "soul が無ければ旧い欄を採る");
+        assert_eq!(old["enabledTools"], serde_json::json!(["grep"]));
+        assert!(old.get("construct").is_none(), "{old}");
+
+        let blank: AgentRoleDefaults =
+            serde_json::from_str(r#"{ "soul": "  ", "construct": "旧版の本文" }"#).unwrap();
+        assert_eq!(serde_json::to_value(&blank).unwrap()["soul"], "旧版の本文", "空白だけの soul は空として扱う");
+    }
+
     #[test]
     fn legacy_rag_sources_in_role_defaults_are_ignored() {
         let json = r#"{ "construct": "", "ragSources": [], "enabledTools": null }"#;

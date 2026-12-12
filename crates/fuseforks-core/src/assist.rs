@@ -1,6 +1,7 @@
 //! AI による下書き補助（Spec 63）— **純機構**。I/O も時計も持たない。
 //!
-//! SKILL.md / Construct.md / `judge.toml` の下書きを、利用者が選んだテンプレート（生成役）との
+//! `Soul.md` / スキルの `SKILL.md` / `judge.toml` の下書きを（Spec 83 以前は個体の SKILL.md /
+//! Construct.md / `judge.toml`）、利用者が選んだテンプレート（生成役）との
 //! ヒアリングで作る。ここに置くのは:
 //!
 //! - 指針（生成役のシステムプロンプト）— 種類 × 言語
@@ -11,9 +12,9 @@
 //!
 //! 呼び出し・検証の輪・記録は `orchestrator/assist.rs`。
 //!
-//! **この村の SKILL.md は毎ターン全文がプロンプトに入る**（`compose_system_prompt`）。
-//! 発火条件で読み込まれる一般のスキルとは前提が違うので、skill-creator の手順は借りても
-//! 書き方の指南は写さない（Spec 63 の「前提の実測」）。
+//! **`Soul.md` は毎ターン全文がプロンプトに入る**（`compose_system_prompt`）。Spec 83 以前は
+//! 個体の SKILL.md がその役で、一般のスキルとは前提が違った。Spec 83 でスキルは一般の
+//! Agent Skills の形（目録 + 必要なときに本文）になり、その下書きの指針は P2 で書く。
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -32,10 +33,13 @@ pub const MAX_JUDGE_ATTEMPTS: u32 = 3;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AssistKind {
-    /// `agents/<id>/SKILL.md`。
+    /// `agents/<id>/Soul.md`（Spec 83）。保存済みの旧い値 `"construct"` もこれとして読む
+    /// （`Record::Assist.draftKind` は統計のラベルにしか使わない）。
+    #[serde(alias = "construct")]
+    Soul,
+    /// 村の `skills/<name>/SKILL.md`（Spec 83）。**Spec 83 以前は個体の SKILL.md を指した** —
+    /// 保存済みの旧い `"skill"` は新しい意味のまま読む（統計の行の名前が変わるだけ）。
     Skill,
-    /// `agents/<id>/Construct.md`。
-    Construct,
     /// `judges/<id>/judge.toml`。
     Judge,
 }
@@ -45,8 +49,8 @@ impl AssistKind {
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
+            Self::Soul => "soul",
             Self::Skill => "skill",
-            Self::Construct => "construct",
             Self::Judge => "judge",
         }
     }
@@ -137,9 +141,9 @@ pub enum AssistReply {
         notes: Option<String>,
         /// `content` のコードポイント数。
         draft_chars: u32,
-        /// 判断役だけ。SKILL / Construct は `None`（検査しない）。
+        /// 判断役だけ。Soul は `None`（検査しない）。
         validation: Option<AssistValidation>,
-        /// 検証の輪の回数（SKILL / Construct は 1）。
+        /// 検証の輪の回数（Soul は 1）。
         attempts: u32,
     },
 }
@@ -180,7 +184,7 @@ impl AssistOutcome {
 /// 生成役に渡す「村の事実」（D7。コアが対象の id から集める）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AssistContext {
-    /// SKILL / Construct。
+    /// Soul（Spec 83。以前は SKILL / Construct）。
     Servant {
         /// 個体の表示名。
         name: String,
@@ -190,8 +194,6 @@ pub enum AssistContext {
         mcp: Vec<(String, Option<Vec<String>>)>,
         /// 接続先の表示名。
         connected: Vec<String>,
-        /// 対になるファイルの保存済み本文（SKILL なら Construct、逆も）。空なら `None`。
-        pair: Option<String>,
     },
     /// 判断役。
     Judge {
@@ -432,8 +434,8 @@ pub fn current_block(kind: AssistKind, language: Language, current: &str) -> Opt
 
 fn file_name(kind: AssistKind) -> &'static str {
     match kind {
+        AssistKind::Soul => "Soul.md",
         AssistKind::Skill => "SKILL.md",
-        AssistKind::Construct => "Construct.md",
         AssistKind::Judge => "judge.toml",
     }
 }
@@ -469,36 +471,24 @@ by interviewing them. The user reads your draft before saving it. You never save
 
 fn kind_guide(kind: AssistKind, language: Language) -> String {
     match (kind, language) {
-        (AssistKind::Skill, Language::Ja) => "\
-# 作るもの: SKILL.md（サーヴァントの手順）
-- **この村の SKILL.md は、毎ターン全文がサーヴァントのシステムプロンプトに入ります。** 必要なときだけ読み込まれる仕組みではありません。
-  - 「いつ使うか」の説明・description・前付け（frontmatter）は書かないでください。
-  - 長さはそのまま毎ターンの費用になります。必要なことだけを短く書いてください。
-- 手順は命令形で書いてください。
-- **名前が渡されたツールだけを名指しし、持っていないツールを前提にしないでください。** MCP サーバーの名前だけが渡されている（未接続の）ときは、関数名を推測せず、そのサーバーの用途として書いてください。
-- 人格や口調は書かないでください（Construct.md の役割）。「対になるファイル」と重複させないでください。".to_owned(),
-        (AssistKind::Skill, Language::En) => "\
-# What to write: SKILL.md (the servant's procedures)
-- **In this village, the whole SKILL.md goes into the servant's system prompt on every turn.** It is not loaded on demand.
-  - Do not write \"when to use\" sections, a description, or frontmatter.
-  - Its length is paid on every turn. Keep it to what is needed.
-- Write procedures in the imperative.
-- **Name only the tools you were given, and never assume tools the servant does not have.** When only an MCP server name is given (not connected), describe what the server is for instead of guessing function names.
-- Do not write personality or tone (that belongs to Construct.md). Do not duplicate \"the paired file\".".to_owned(),
-        (AssistKind::Construct, Language::Ja) => "\
-# 作るもの: Construct.md（サーヴァントの人格と役割）
-- 人格・口調・役割の範囲・してはいけないことを書いてください。
+        (AssistKind::Soul, Language::Ja) => "\
+# 作るもの: Soul.md（サーヴァントの人格）
+- 人格・口調・役割の範囲・してはいけないこと・この個体だけの運用の規則を書いてください。
 - **役職のラベル（「あなたは調査役です」など）に寄せず、振る舞いで書いてください。** ラベルの含意に人格が引きずられます。
 - 「他のエージェントの発言を代筆しない」はアプリが既に伝えているので繰り返さないでください。
-- 手順は書かないでください（SKILL.md の役割）。「対になるファイル」と重複させないでください。
-- 毎ターン全文がシステムプロンプトに入るので、短く書いてください。".to_owned(),
-        (AssistKind::Construct, Language::En) => "\
-# What to write: Construct.md (the servant's personality and role)
-- Write personality, tone, the scope of the role, and what the servant must not do.
+- **名前が渡されたツールだけを名指しし、持っていないツールを前提にしないでください。** MCP サーバーの名前だけが渡されている（未接続の）ときは、関数名を推測せず、そのサーバーの用途として書いてください。
+- 特定の場面でだけ使う長い手順は書かないでください（スキルとして別に置くものです）。
+- 毎ターン全文がシステムプロンプトに入るので、短く書いてください。前付け（frontmatter）は書かないでください。".to_owned(),
+        (AssistKind::Soul, Language::En) => "\
+# What to write: Soul.md (the servant's personality)
+- Write personality, tone, the scope of the role, what the servant must not do, and operating rules that apply only to this servant.
 - **Describe behavior instead of a role label (\"You are the researcher\").** A label drags the personality toward its connotations.
 - The app already tells servants not to write other agents' lines; do not repeat it.
-- Do not write procedures (that belongs to SKILL.md). Do not duplicate \"the paired file\".
-- The whole file goes into the system prompt on every turn, so keep it short.".to_owned(),
+- **Name only the tools you were given, and never assume tools the servant does not have.** When only an MCP server name is given (not connected), describe what the server is for instead of guessing function names.
+- Do not write long procedures used only in particular situations (those belong in a skill).
+- The whole file goes into the system prompt on every turn, so keep it short. Do not write frontmatter.".to_owned(),
+        // スキルの下書きは文脈が要らない（Spec 83 P2 で書く）。今は assist_context が先に断る。
+        (AssistKind::Skill, _) => String::new(),
         (AssistKind::Judge, language) => judge_guide(language),
     }
 }
@@ -581,7 +571,7 @@ fn facts(language: Language, context: &AssistContext) -> String {
     };
     match (context, language) {
         (
-            AssistContext::Servant { name, bundled_tools, mcp, connected, pair },
+            AssistContext::Servant { name, bundled_tools, mcp, connected },
             _,
         ) => {
             let mcp_lines: Vec<String> = mcp
@@ -597,15 +587,13 @@ fn facts(language: Language, context: &AssistContext) -> String {
             } else {
                 mcp_lines.join("\n")
             };
-            let pair_text = pair.as_deref().unwrap_or(none);
             match language {
                 Language::Ja => format!(
                     "# 村の事実（アプリが集めたもの）\n\
                      - 対象のサーヴァント: {name}\n\
                      - 使える同梱ツール: {}\n\
                      - 接続している相手（頼める相手）: {}\n\
-                     ## MCP のツール\n{mcp_text}\n\
-                     ## 対になるファイル（保存済み。重複させない）\n{pair_text}",
+                     ## MCP のツール\n{mcp_text}",
                     list(bundled_tools),
                     list(connected),
                 ),
@@ -614,8 +602,7 @@ fn facts(language: Language, context: &AssistContext) -> String {
                      - Target servant: {name}\n\
                      - Bundled tools it can use: {}\n\
                      - Servants it is connected to (can ask): {}\n\
-                     ## MCP tools\n{mcp_text}\n\
-                     ## The paired file (saved; do not duplicate)\n{pair_text}",
+                     ## MCP tools\n{mcp_text}",
                     list(bundled_tools),
                     list(connected),
                 ),
@@ -798,9 +785,8 @@ mod tests {
             bundled_tools: vec!["file".into(), "grep".into()],
             mcp: vec![("fetch".into(), Some(vec!["fetch__get".into()])), ("github".into(), None)],
             connected: vec!["ジェミー".into()],
-            pair: None,
         };
-        let system = compose_system(AssistKind::Skill, Language::Ja, &context);
+        let system = compose_system(AssistKind::Soul, Language::Ja, &context);
         assert!(system.contains("- fetch: fetch__get"));
         assert!(system.contains("- github（未接続のためツール名は不明）"));
         assert!(system.contains("# 村の事実"));
@@ -809,10 +795,10 @@ mod tests {
 
     #[test]
     fn the_current_block_is_the_user_section_and_absent_when_empty() {
-        assert_eq!(current_block(AssistKind::Skill, Language::Ja, "  \n"), None);
-        let block = current_block(AssistKind::Construct, Language::En, "be kind").unwrap();
+        assert_eq!(current_block(AssistKind::Soul, Language::Ja, "  \n"), None);
+        let block = current_block(AssistKind::Soul, Language::En, "be kind").unwrap();
         assert!(block.starts_with("# Written by the user"));
-        assert!(block.contains("Construct.md"));
+        assert!(block.contains("Soul.md"));
     }
 
     /// 判断役の指針は雛形を載せる。**雛形はパーサーを通る**（`judge.rs` のテストが留めている）

@@ -1,7 +1,9 @@
 # Spec 83: Soul.md と Agent Skills — 人格のファイルと、必要なときに読む手順を分ける
 
-- 状態: **rev2・未決 0 → P0 完了**（2026-12-12 起票 → 同日、利用者が未決 3 つを推しのとおりに裁定 → 同日 P0 =
-  `data_contract.yaml` の `skills_contract`（不変条件 12）ほか。記録は末尾の「P0 契約記録」。査読は開けていない）
+- 状態: **rev2・未決 0 → P0〜P1 完了**（2026-12-12 起票 → 同日、利用者が未決 3 つを推しのとおりに裁定 → 同日 P0 =
+  `data_contract.yaml` の `skills_contract`（不変条件 12）ほか → 同日 P1 = コアの Soul。記録は末尾の「P0 契約記録」
+  「P1 実装記録」。**画面（P3）が入るまで、画面は撤去した `"skill"` / `"construct"` を送るので、P1〜P3 は同じ版で出す**。
+  査読は開けていない）
 - 起点: 利用者（2026-12-12）—「SKILL.md と Construct.md の区別が曖昧で、SKILL は最近の Skill の定義とかなり違う。
   一般の Skill の定義に合わせたい。スキルの作成はタイトルバーの役職の隣にスキルのメニューを作り、ダイアログで追加する。
   Construct.md は Muse や OpenClaw に合わせて Soul.md という名前にして、人格を書くのだと分かる名前にしたい」
@@ -69,7 +71,8 @@
 - 旧ファイルは残す。新しい版は読まない。画面にも出さない（DETAIL に「旧ファイルは残してある」と書く）
 - **旧版で村を開くと、旧版は旧ファイルを読む** — 人格は旧ファイルのまま残る。ただし新しい版で Soul.md を書き換えた後に
   旧版で開くと、旧版は古い中身で動く（#112 の形。利用者が負う条件）
-- 計器: `soul migrate: agent=… construct_chars=… skill_chars=… outcome=written|skipped|error` を 1 行
+- 計器: 書いたときだけ `soul migrate: agent=… construct_chars=… skill_chars=… outcome=written` を 1 行、失敗は
+  `WARN soul migrate: … outcome=error`（起動は止めない）。何もしなかった個体には行を出さない（P1 で決めた）
 
 ### D3. 役職の雛形の欄を `soul` へ。旧い欄 `construct` も読む
 
@@ -173,7 +176,7 @@
 - [x] P0 契約 — `data_contract.yaml` に `skills_contract`（置き場・検査・目録・`skill` ツールの囲い・`/` の経路・受け入れる拡張）と
       `ConfigFileKind` / `prompt_cache`（安定部の節）/ `role_contract`（`soul`・旧い欄の読み方）/ `assist_contract` の書き換え。
       Spec 14 D6・Spec 63 への覆しの行
-- [ ] P1 コア（Soul）— `ConfigFileKind::Soul`・プロンプトの `## Soul`・移行（D2）と計器・役職の欄（D3）・`bake`。
+- [x] P1 コア（Soul）— `ConfigFileKind::Soul`・プロンプトの `## Soul`・移行（D2）と計器・役職の欄（D3）・`bake`。
       golden を書き直す。結合: 旧 2 枚 → Soul.md の連結 / Soul.md がある村では移行しない / 空の Soul.md を上書きしない /
       旧い欄 `construct` と新しい欄 `soul` が並んだ `world.json` を読める
 - [ ] P2 コア（Skills）— `skills/` の読み込みと検査・`AgentSpec.skills` と投影・役職の雛形の `skills` と流し込み・
@@ -214,3 +217,35 @@
   P1 で直す
 - 決めずに P1 へ送ったもの: 役職の旧い欄を serde の alias で読んだときに実際に落ちるか（不変条件 3 は「落ちるはず」と書いた。
   P1 の最初の手で赤を確かめる）
+
+## P1 実装記録（2026-12-12）
+
+- **最初の手で alias が落ちることを赤で確かめた** — `soul` に `alias = "construct"` と `UnknownFields` の flatten を持つ形へ
+  `{"soul": …, "construct": …}` を読ませると `duplicate field` で拒まれる（予測どおり）。理由の記録としてテストを残した
+  （`model.rs` の `an_alias_rejects_the_form_an_old_version_writes_back`）
+- 役職の雛形は `#[serde(from = "RawRoleDefaults")]`。読みの形だけが旧い欄 `construct` を持ち、`soul` が空白だけなら旧い欄を採る。
+  書くのは `soul` だけ（旧い欄は写さないので書き戻すと消える）
+- `ConfigFileKind` は `soul` / `memory` / `mcp` / `run` の 4 つ。旧ファイル名は `config_store.rs` の
+  `LEGACY_CONSTRUCT_FILE` / `LEGACY_SKILL_FILE`（移行と `bake` だけが読む）
+- 移行は `ConfigStore::migrate_soul`（`SoulMigration::{Written, Skipped}`）を `bootstrap` が world の正規化の直後に
+  全個体へ呼ぶ。**計器の文面を契約から変えた** — 何もしなかった個体には行を出さない（毎回の起動で全個体ぶん並ぶため）。
+  契約（`skills_contract` 2）と D2 を同じコミットで直した
+- プロンプトは `## Soul` の 1 節。golden の固定物は移行が作る形（`制約A\n\n能力B`）に替え、安定境界は 807 → 793
+  （見出し 22 字 → 8 字）。最小形の golden は不変
+- AI 下書き: `AssistKind` は `soul`（`alias = "construct"` — 1 つの値なので重複は起きない）/ `skill` / `judge`。
+  `skill` は P2 まで送る前に `INVALID_ASSIST_REQUEST` で断る。「対になるファイル」を文脈から外した。Soul の指針は旧 Construct の指針に
+  「この個体だけの運用の規則」と「特定の場面でだけ使う長い手順はスキルへ」を足した形
+- `bake` は `Soul.md` に加えて旧 2 枚も写す（あれば）— 新しい版で一度も開いていない村を CLI から bake すると元に `Soul.md` が無い。
+  写しの起動時の移行が同じ規則で作る。Windows パスの警告も 3 枚を見る
+- `model.rs` の役職の分類の doc を「17 = 2 + 3 + 12」へ直した（「11 = 2 + 3 + 6」のまま古かった）
+- テスト: 新設 `tests/soul_migration.rs` 5 本（連結の順・片方だけ・空の Soul.md を上書きしない・1 回だけ・プロンプト）を
+  実装の前に赤で確かめた（4 本が赤。「上書きしない」は移行が無い間は当然緑）/ `model.rs` 単体 2 本 / `bake.rs` に 1 本 /
+  `assist_draft.rs` に 1 本（`skill` を断る）・文脈のテストを「保存済みの Soul.md は渡さない」へ / `ipc_contract.rs` に
+  `ConfigFileKind` のワイヤ値の凍結。既存の旧名は `orchestrator.rs` / `approval_stops_turn.rs` / `prompt_golden.rs` /
+  `config_store.rs` / `world.rs`（UI からの更新で未知の欄が残るテストの入力を `soul` へ）
+- 変異 3 回とも予測どおり — 移行が Soul.md の有無を見ない → 2 本 / 旧い欄を優先する → 1 本 / `bake` が旧ファイルを写さない → 1 本。
+  復元はハッシュで確認
+- 全体: コアとホスト 96 バイナリ・1,707 本 + CLI 29 本 = 1,736 本全緑・clippy 0・`cargo check -p fuseforks` 緑
+- 踏んだ形: D: の空きが 38 MB で `link.exe` が 1180 / 1140 / 1108 で落ちた（#132 の形）。`target/debug/incremental`（16 GB）と
+  `deps/*.pdb` を消して 39 GB 空け、`CARGO_INCREMENTAL=0` と `-j 4` で回した。1 回目の集計は `head` で切って全体の数を
+  読み損ねた（失敗 1 本は行で見えた）ので、2 回目は awk で合計した

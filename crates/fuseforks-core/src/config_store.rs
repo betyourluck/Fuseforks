@@ -9,9 +9,10 @@
 //!   Ordinance.md            村の条例（全エージェント共通の規則。プロンプト最上段に入る）
 //!   mcp.json                共通 MCP サーバー宣言（全エージェントに提示）
 //!   agents/{agent_id}/
-//!     SKILL.md              能力・振る舞いの定義
+//!     Soul.md               人格（Spec 83。毎ターン全文がプロンプトの安定部に入る）
 //!     Memory.md             長期記憶
-//!     Construct.md          構成・制約の宣言
+//!     Construct.md          Spec 83 以前の旧ファイル（移行の元。新しい版は読まない）
+//!     SKILL.md              同上
 //!     mcp.json              エージェント別 MCP（このエージェントにだけ提示。Spec 02）
 //!     icon.webp             アイコン（設定時のみ。UI が WebP へ変換して送る）
 //! ```
@@ -93,9 +94,29 @@ const ICON_MAX_BYTES: usize = 512 * 1024;
 ///
 /// エージェント個別ではなく**場**に属するので、`agents/` の外に置く。
 /// 規則の序列は「ベンダーの憲法（モデル側） > 村の条例 > 各エージェントの
-/// 個別設定（Construct / SKILL / Memory）」。序列はそのままプロンプトの
+/// 個別設定（Soul / Memory。Spec 83 以前は Construct / SKILL / Memory）」。序列はそのままプロンプトの
 /// 物理的な順序（条例が最上段）として表現される。
 pub const ORDINANCE_FILE: &str = "Ordinance.md";
+
+/// Spec 83 以前の個体の旧ファイル（運用の規則が多く入っていた側）。移行の元としてだけ読む。
+pub const LEGACY_CONSTRUCT_FILE: &str = "Construct.md";
+
+/// Spec 83 以前の個体の旧ファイル（役割・人格が多く入っていた側）。移行の元としてだけ読む。
+pub const LEGACY_SKILL_FILE: &str = "SKILL.md";
+
+/// [`ConfigStore::migrate_soul`] の結末。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SoulMigration {
+    /// 旧ファイルを連結して `Soul.md` を書いた。字数はコードポイント。
+    Written {
+        /// 旧 `Construct.md` の字数（無ければ 0）。
+        construct_chars: usize,
+        /// 旧 `SKILL.md` の字数（無ければ 0）。
+        skill_chars: usize,
+    },
+    /// `Soul.md` が既にある、または旧ファイルが両方無い。何もしていない。
+    Skipped,
+}
 
 /// 判断役の問いと規則のファイル名（Spec 62）。
 pub const JUDGE_FILE: &str = "judge.toml";
@@ -199,6 +220,54 @@ impl ConfigStore {
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
             Err(err) => Err(Self::io_err(&path, err)),
         }
+    }
+
+    /// 旧 2 枚（`Construct.md` と `SKILL.md`）を `Soul.md` へ連結する移行（Spec 83 D2・skills_contract 2）。
+    ///
+    /// **`Soul.md` が存在すれば何もしない** — 判定はファイルの有無で、中身の空かどうかでは見ない
+    /// （利用者が空にした `Soul.md` を戻さない）。旧ファイルが両方無ければ何もしない。
+    /// 連結の順は Spec 83 以前のプロンプトと同じ（Construct → SKILL）で、空でない方を空行 1 つで
+    /// つなぐ。**旧ファイルは消さない**（旧版で村を開いたとき、旧版はそちらを読む）。
+    ///
+    /// # Errors
+    /// 個体のフォルダや旧ファイルを読めない / `Soul.md` を書けない。
+    pub async fn migrate_soul(&self, id: &AgentId) -> CoreResult<SoulMigration> {
+        let dir = self.agent_dir(id)?;
+        let soul = dir.join(ConfigFileKind::Soul.file_name());
+        match tokio::fs::try_exists(&soul).await {
+            Ok(true) => return Ok(SoulMigration::Skipped),
+            Ok(false) => {}
+            Err(err) => return Err(Self::io_err(&soul, err)),
+        }
+        let read_legacy = |file: &'static str| {
+            let path = dir.join(file);
+            async move {
+                match tokio::fs::read_to_string(&path).await {
+                    Ok(text) => Ok(Some(text)),
+                    Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                    Err(err) => Err(Self::io_err(&path, err)),
+                }
+            }
+        };
+        let construct = read_legacy(LEGACY_CONSTRUCT_FILE).await?;
+        let skill = read_legacy(LEGACY_SKILL_FILE).await?;
+        if construct.is_none() && skill.is_none() {
+            return Ok(SoulMigration::Skipped);
+        }
+        let construct = construct.unwrap_or_default();
+        let skill = skill.unwrap_or_default();
+        let body = [construct.as_str(), skill.as_str()]
+            .into_iter()
+            .filter(|part| !part.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        tokio::fs::write(&soul, body)
+            .await
+            .map_err(|e| Self::io_err(&soul, e))?;
+        Ok(SoulMigration::Written {
+            construct_chars: construct.chars().count(),
+            skill_chars: skill.chars().count(),
+        })
     }
 
     /// 設定ファイルを書く。親ディレクトリは必要に応じて作る。
@@ -572,8 +641,7 @@ impl ConfigStore {
         language: Language,
     ) -> CoreResult<(String, usize)> {
         let ordinance = self.read_ordinance().await?;
-        let construct = self.read_config(&spec.id, ConfigFileKind::Construct).await?;
-        let skill = self.read_config(&spec.id, ConfigFileKind::Skill).await?;
+        let soul = self.read_config(&spec.id, ConfigFileKind::Soul).await?;
         let memory = self.read_config(&spec.id, ConfigFileKind::Memory).await?;
 
         let mut prompt = String::new();
@@ -659,7 +727,7 @@ impl ConfigStore {
         // （2026-07-29。半分が本物であることが、残り半分に信憑性を貸す）。
         //
         // これは作業フォルダの実パス開示と同じ形の処方で、上の節と同じ理由で
-        // ここに置いている。人格ではなくワイヤ経路の性質なので、SKILL.md では
+        // ここに置いている。人格ではなくワイヤ経路の性質なので、Soul.md では
         // なく実装側から入れる（接地を有効にした全員に等しく効く）。
         //
         // **2026-11-28 に告知の中身を書き換えた。** 「URL は手元に来ない」は
@@ -713,20 +781,16 @@ impl ConfigStore {
             });
         }
 
-        if !construct.is_empty() {
-            prompt.push_str("## Construct\n");
-            prompt.push_str(&construct);
-            prompt.push_str("\n\n");
-        }
-        if !skill.is_empty() {
-            prompt.push_str("## Skill\n");
-            prompt.push_str(&skill);
+        // 個体の人格（Spec 83）。Spec 83 以前はここが `## Construct` と `## Skill` の 2 節だった。
+        if !soul.is_empty() {
+            prompt.push_str("## Soul\n");
+            prompt.push_str(&soul);
             prompt.push_str("\n\n");
         }
 
-        // キャッシュの安定境界は**安定素材（条例〜Skill）の末尾**。
+        // キャッシュの安定境界は**安定素材（条例〜Soul）の末尾**。
         //
-        // 旧定義は「Memory の直前」だったが、それが「Skill の末尾」と同じ点を
+        // 旧定義は「Memory の直前」だったが、それが「Skill（現 Soul）の末尾」と同じ点を
         // 指せていたのは間に何も無かった間だけ（Spec 06 rev4 指摘 1）。
         // 顔ぶれを挟む今、境界は**先に**確定させる — 後で数えると顔ぶれが
         // 安定部分に入り、状態が変わるたびに全エージェントのキャッシュが割れる。
@@ -1024,7 +1088,7 @@ mod tests {
         let store = ConfigStore::new(&dir.0);
 
         let text = store
-            .read_config(&"agent_01".into(), ConfigFileKind::Skill)
+            .read_config(&"agent_01".into(), ConfigFileKind::Soul)
             .await
             .unwrap();
         assert_eq!(text, "");
@@ -1037,13 +1101,13 @@ mod tests {
         let id = AgentId::from("agent_01");
 
         store
-            .write_config(&id, ConfigFileKind::Skill, "# 能力\n計画を立てる")
+            .write_config(&id, ConfigFileKind::Soul, "# 能力\n計画を立てる")
             .await
             .unwrap();
 
-        let text = store.read_config(&id, ConfigFileKind::Skill).await.unwrap();
+        let text = store.read_config(&id, ConfigFileKind::Soul).await.unwrap();
         assert_eq!(text, "# 能力\n計画を立てる");
-        assert!(dir.0.join("agents/agent_01/SKILL.md").exists());
+        assert!(dir.0.join("agents/agent_01/Soul.md").exists());
     }
 
     #[tokio::test]
@@ -1052,7 +1116,7 @@ mod tests {
         let store = ConfigStore::new(&dir.0);
 
         let err = store
-            .write_config(&"../../evil".into(), ConfigFileKind::Skill, "x")
+            .write_config(&"../../evil".into(), ConfigFileKind::Soul, "x")
             .await
             .unwrap_err();
 
@@ -1066,11 +1130,7 @@ mod tests {
         let id = AgentId::from("agent_01");
 
         store
-            .write_config(&id, ConfigFileKind::Construct, "制約A")
-            .await
-            .unwrap();
-        store
-            .write_config(&id, ConfigFileKind::Skill, "能力B")
+            .write_config(&id, ConfigFileKind::Soul, "制約A\n\n能力B")
             .await
             .unwrap();
         store
@@ -1098,7 +1158,7 @@ mod tests {
         let store = ConfigStore::new(&dir.0);
         let id = AgentId::from("agent_01");
         store
-            .write_config(&id, ConfigFileKind::Skill, "能力B")
+            .write_config(&id, ConfigFileKind::Soul, "能力B")
             .await
             .unwrap();
         let spec = AgentSpec::new(id, "Planner", "tpl");

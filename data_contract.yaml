@@ -7293,8 +7293,9 @@ conversation_termination:
          どちらかが存在すれば、Soul.md = Construct.md の本文 + 空行 + SKILL.md の本文 (今のプロンプトと
          同じ順。片方が無ければもう片方だけ) を書く。**旧ファイルは消さない・新しい版は読まない**。
          送る中身は見出しが 2 つから 1 つに変わるだけで、全個体の入力キャッシュが 1 回書き直しになる。
-         計器 `soul migrate: agent=… construct_chars=… skill_chars=… outcome=written|skipped|error` を 1 行
-         (skipped = Soul.md が既にある / 旧ファイルが両方無い)
+         計器は書いたときだけ `soul migrate: agent=… construct_chars=… skill_chars=… outcome=written` を 1 行、
+         失敗は `WARN soul migrate: agent=… outcome=error …` (起動は止めない)。何もしなかった個体
+         (Soul.md が既にある / 旧ファイルが両方無い) には行を出さない — 毎回の起動で全個体ぶん並ぶため
       3. **役職の雛形の欄は soul** (旧 construct)。書くのは soul だけ。読み方は「soul が空でなければ soul、
          空なら旧い欄 construct」の 1 実装。**serde の alias にしない** — 旧版 (v0.2.4 以降) は未知の欄を
          保持して書き戻すので、旧版で開いて保存した world.json は soul と construct が同じオブジェクトに

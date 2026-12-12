@@ -2325,7 +2325,7 @@ mod tests {
         template.max_retries = 5;
         world.upsert_template(template);
         let role: AgentRole = serde_json::from_value(serde_json::json!({
-            "id": "role", "name": "調査役改", "defaults": {"construct": "調べる"}
+            "id": "role", "name": "調査役改", "defaults": {"soul": "調べる"}
         }))
         .unwrap();
         world.upsert_role(role);
@@ -2338,7 +2338,7 @@ mod tests {
         // 知っている欄は画面が送った値で差し替わっている（引き継ぐのは未知の欄だけ）。
         assert_eq!(saved["agents"][0]["name"], "ザリ改");
         assert_eq!(saved["modelTemplates"][0]["maxRetries"], 5);
-        assert_eq!(saved["roles"][0]["defaults"]["construct"], "調べる");
+        assert_eq!(saved["roles"][0]["defaults"]["soul"], "調べる");
         assert_eq!(saved["groups"][0]["name"], "調査改");
     }
 

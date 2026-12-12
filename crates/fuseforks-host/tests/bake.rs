@@ -122,7 +122,7 @@ async fn make_source(dir: &Path) -> String {
 
     let agent = id("agent_1");
     store
-        .write_config(&agent, ConfigFileKind::Construct, "# 窓口\n作業は D:\\Github\\Outcasts-MathLab で行う")
+        .write_config(&agent, ConfigFileKind::Soul, "# 窓口\n作業は D:\\Github\\Outcasts-MathLab で行う")
         .await
         .unwrap();
     store
@@ -242,14 +242,14 @@ async fn an_initial_bake_maps_paths_carries_approvals_and_skips_the_door() {
     assert_eq!(manifest.source_time_zone, "Asia/Tokyo");
     assert_eq!(manifest.source_village_id, village_id);
     assert_eq!(manifest.maps, maps());
-    // Construct.md の Windows パスは書き換えず、警告で名指しする。
+    // Soul.md の Windows パスは書き換えず、警告で名指しする。
     let construct = std::fs::read_to_string(
-        HostPaths::new(&out).workspace().join("agents/agent_1/Construct.md"),
+        HostPaths::new(&out).workspace().join("agents/agent_1/Soul.md"),
     )
     .unwrap();
     assert!(construct.contains(WORK));
     assert!(
-        report.warnings.iter().any(|w| w.code == "FREE_TEXT_WINDOWS_PATH" && w.message.contains("Construct.md")),
+        report.warnings.iter().any(|w| w.code == "FREE_TEXT_WINDOWS_PATH" && w.message.contains("Soul.md")),
         "{:?}",
         report.warnings
     );
@@ -426,9 +426,9 @@ async fn an_update_replaces_design_and_keeps_what_grew_in_the_container() {
         .await
         .unwrap();
 
-    // GUI の側で直したもの: Construct・予定を 1 件消す。
+    // GUI の側で直したもの: Soul・予定を 1 件消す。
     let src_store = ConfigStore::new(HostPaths::new(&src.0).workspace());
-    src_store.write_config(&agent, ConfigFileKind::Construct, "# 窓口 v2").await.unwrap();
+    src_store.write_config(&agent, ConfigFileKind::Soul, "# 窓口 v2").await.unwrap();
     src_store.save_schedules(&[task("t-plain", None)]).await.unwrap();
 
     let report = bake(&request(&src.0, &out, Vec::new(), true), &InMemorySecretStore::new()).await.unwrap();
@@ -436,7 +436,7 @@ async fn an_update_replaces_design_and_keeps_what_grew_in_the_container() {
     assert_eq!(report.maps, maps(), "--map を省けば前回のものを引き継ぐ");
 
     assert_eq!(
-        std::fs::read_to_string(out_ws.join("agents/agent_1/Construct.md")).unwrap(),
+        std::fs::read_to_string(out_ws.join("agents/agent_1/Soul.md")).unwrap(),
         "# 窓口 v2",
         "設計は置き換える"
     );
@@ -659,4 +659,25 @@ async fn an_unreadable_store_stops_before_writing_anything() {
     let err = bake(&with_env(&src.0, &out, &env, false), &Broken).await.unwrap_err();
     assert!(matches!(err, BakeError::Io(ref m) if m.contains("資格情報ストア")), "{err}");
     assert!(!out.exists() && !env.exists());
+}
+
+/// Spec 83: 新しい版で一度も開いていない村（元に Soul.md が無く旧 2 枚だけ）を bake すると、
+/// 旧ファイルも写る — 写しの起動時の移行が同じ規則で Soul.md を作れる。
+#[tokio::test]
+async fn legacy_soul_files_are_carried_when_the_source_has_no_soul_yet() {
+    let src = TempDir::new("src-legacy");
+    make_source(&src.0).await;
+    let agent_dir = HostPaths::new(&src.0).workspace().join("agents/agent_1");
+    std::fs::remove_file(agent_dir.join("Soul.md")).unwrap();
+    std::fs::write(agent_dir.join("Construct.md"), "旧い運用").unwrap();
+    std::fs::write(agent_dir.join("SKILL.md"), "旧い人格").unwrap();
+    let out_dir = TempDir::new("out-legacy");
+    let out = out_dir.0.join("copy");
+
+    bake(&request(&src.0, &out, maps(), false), &InMemorySecretStore::new()).await.unwrap();
+
+    let copied = HostPaths::new(&out).workspace().join("agents/agent_1");
+    assert_eq!(std::fs::read_to_string(copied.join("Construct.md")).unwrap(), "旧い運用");
+    assert_eq!(std::fs::read_to_string(copied.join("SKILL.md")).unwrap(), "旧い人格");
+    assert!(!copied.join("Soul.md").exists(), "元に無いものは作らない（作るのは写しの起動時の移行）");
 }

@@ -747,12 +747,12 @@ async fn a_new_message_clears_the_mark_even_when_the_turn_fails_at_stage_one() {
     let _ = drain_until_quiet(&mut rx, Duration::from_millis(500)).await;
     assert!(stopped_flag(&orchestrator, &agent).await);
 
-    // 段 2（システムプロンプトの組み立て）で落ちる形を作る — `Construct.md` を**フォルダ**にすると、
+    // 段 2（システムプロンプトの組み立て）で落ちる形を作る — `Soul.md` を**フォルダ**にすると、
     // 読みが「無い」（空として扱う）ではなく I/O エラーで返る。
     // （段 1 のテンプレートは参照中で消せない。段 1 でも段 2 でも `run_turn` の前で抜けるのは同じ）
-    let construct = dir.0.join("agents").join("agent_01").join("Construct.md");
-    let _ = std::fs::remove_file(&construct);
-    std::fs::create_dir_all(&construct).unwrap();
+    let soul = dir.0.join("agents").join("agent_01").join("Soul.md");
+    let _ = std::fs::remove_file(&soul);
+    std::fs::create_dir_all(&soul).unwrap();
     orchestrator.send_user_message(&agent, "もう一度").await.unwrap();
     let events = drain_until_quiet(&mut rx, Duration::from_millis(500)).await;
 

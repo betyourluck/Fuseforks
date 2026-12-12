@@ -2740,7 +2740,7 @@ async fn the_ordinance_prefixes_every_agents_system_prompt() {
         .await
         .unwrap();
     orchestrator
-        .write_config(&id, ConfigFileKind::Construct, "私は挨拶担当です。")
+        .write_config(&id, ConfigFileKind::Soul, "私は挨拶担当です。")
         .await
         .unwrap();
     orchestrator
@@ -2761,9 +2761,9 @@ async fn the_ordinance_prefixes_every_agents_system_prompt() {
         .expect("システムプロンプトがあること");
 
     let ordinance_at = system.content.find("Outcasts 村です").expect("条例が入ること");
-    let construct_at = system.content.find("挨拶担当です").expect("個別設定が入ること");
+    let soul_at = system.content.find("挨拶担当です").expect("個別設定が入ること");
     assert!(
-        ordinance_at < construct_at,
+        ordinance_at < soul_at,
         "条例は個別設定より上に置く（序列がプロンプトの物理順になる）: {}",
         system.content
     );
@@ -6871,9 +6871,9 @@ fn a_role(id: &str, name: &str, defaults: fuseforks_core::AgentRoleDefaults) -> 
 
 /// S1: 役職を選んで作ると**設定が入った状態で始まる**。
 ///
-/// 触るのは 4 欄と `Construct.md` だけで、**入れない 5 欄は既定のまま**。
+/// 触るのは 4 欄と `Soul.md` だけで、**入れない 5 欄は既定のまま**。
 #[tokio::test]
-async fn creating_with_a_role_fills_the_settings_and_writes_construct() {
+async fn creating_with_a_role_fills_the_settings_and_writes_soul() {
     let dir = TempDir::new("role-create");
     let orchestrator = setup(&dir, OrchestratorConfig::default()).await;
 
@@ -6886,7 +6886,7 @@ async fn creating_with_a_role_fills_the_settings_and_writes_construct() {
             "researcher",
             "調査役",
             fuseforks_core::AgentRoleDefaults {
-                construct: "あなたは調査役です。".into(),
+                soul: "あなたは調査役です。".into(),
                 model_template_id: Some("fast".into()),
                 enabled_tools: Some(vec!["grep".into()]),
                 max_tool_iterations: Some(24),
@@ -6917,12 +6917,12 @@ async fn creating_with_a_role_fills_the_settings_and_writes_construct() {
     assert_eq!(created.batch_start, baseline.batch_start);
     assert_eq!(created.hears_room_log, baseline.hears_room_log);
 
-    // Construct.md は AgentSpec の欄ではないので、ここでしか書けない。
-    let construct = orchestrator
-        .read_config(&"agent_1".into(), ConfigFileKind::Construct)
+    // Soul.md は AgentSpec の欄ではないので、ここでしか書けない。
+    let soul = orchestrator
+        .read_config(&"agent_1".into(), ConfigFileKind::Soul)
         .await
         .unwrap();
-    assert_eq!(construct, "あなたは調査役です。");
+    assert_eq!(soul, "あなたは調査役です。");
 }
 
 /// 凍結 4: **コピーの発火点は新規作成ただ 1 つ。**
@@ -6941,7 +6941,7 @@ async fn editing_a_role_never_touches_existing_agents() {
             "researcher",
             "調査役",
             fuseforks_core::AgentRoleDefaults {
-                construct: "初版".into(),
+                soul: "初版".into(),
                 max_tool_iterations: Some(24),
                 ..Default::default()
             },
@@ -6959,7 +6959,7 @@ async fn editing_a_role_never_touches_existing_agents() {
             "researcher",
             "調査役",
             fuseforks_core::AgentRoleDefaults {
-                construct: "二版".into(),
+                soul: "二版".into(),
                 model_template_id: Some("fast".into()),
                 max_tool_iterations: Some(99),
                 ..Default::default()
@@ -6971,11 +6971,11 @@ async fn editing_a_role_never_touches_existing_agents() {
     let after = orchestrator.snapshot(&"agent_1".into()).await.unwrap();
     assert_eq!(after.max_tool_iterations, Some(24), "既存の個体は変わらない");
     assert_eq!(after.model_template_id, "tpl".into());
-    let construct = orchestrator
-        .read_config(&"agent_1".into(), ConfigFileKind::Construct)
+    let soul = orchestrator
+        .read_config(&"agent_1".into(), ConfigFileKind::Soul)
         .await
         .unwrap();
-    assert_eq!(construct, "初版", "Construct.md も書き換わらない");
+    assert_eq!(soul, "初版", "Soul.md も書き換わらない");
 }
 
 /// 凍結 5: **役職を削除しても個体の動作は変わらない。**
@@ -6990,7 +6990,7 @@ async fn deleting_a_role_in_use_leaves_the_agent_working() {
             "researcher",
             "調査役",
             fuseforks_core::AgentRoleDefaults {
-                construct: "本文".into(),
+                soul: "本文".into(),
                 max_tool_iterations: Some(24),
                 ..Default::default()
             },
@@ -7008,11 +7008,11 @@ async fn deleting_a_role_in_use_leaves_the_agent_working() {
     assert_eq!(after.max_tool_iterations, Some(24), "設定は無傷");
     assert_eq!(after.role_id, Some("researcher".into()), "id は残る");
     assert!(orchestrator.list_roles().await.is_empty());
-    let construct = orchestrator
-        .read_config(&"agent_1".into(), ConfigFileKind::Construct)
+    let soul = orchestrator
+        .read_config(&"agent_1".into(), ConfigFileKind::Soul)
         .await
         .unwrap();
-    assert_eq!(construct, "本文", "Construct.md も残る");
+    assert_eq!(soul, "本文", "Soul.md も残る");
 }
 
 /// 参照先の欠落は**その欄だけ落として作成は通す**。
@@ -7073,11 +7073,11 @@ async fn creating_without_a_role_is_unchanged() {
         .unwrap();
 
     assert_eq!(created.role_id, None);
-    let construct = orchestrator
-        .read_config(&"agent_1".into(), ConfigFileKind::Construct)
+    let soul = orchestrator
+        .read_config(&"agent_1".into(), ConfigFileKind::Soul)
         .await
         .unwrap();
-    assert!(construct.is_empty(), "役職が無ければ Construct.md は書かない");
+    assert!(soul.is_empty(), "役職が無ければ Soul.md は書かない");
 }
 
 /// 役職は `world.json` を往復する（村の共有物）。
@@ -7239,7 +7239,7 @@ async fn adding_a_role_does_not_move_the_stable_prefix() {
             description: String::new(),
             color: None,
             defaults: fuseforks_core::AgentRoleDefaults {
-                construct: "この本文は既存の個体へ入ってはいけない".into(),
+                soul: "この本文は既存の個体へ入ってはいけない".into(),
                 max_tool_iterations: Some(99),
                 ..Default::default()
             },
@@ -7257,11 +7257,11 @@ async fn adding_a_role_does_not_move_the_stable_prefix() {
     // 既存の個体には流し込まれていない（凍結 4 の結合版）。
     let after = orchestrator.snapshot(&worker).await.unwrap();
     assert_eq!(after.max_tool_iterations, None, "既存の個体は設定が変わらない");
-    let construct = orchestrator
-        .read_config(&worker, ConfigFileKind::Construct)
+    let soul = orchestrator
+        .read_config(&worker, ConfigFileKind::Soul)
         .await
         .unwrap();
-    assert!(construct.is_empty(), "Construct.md も書かれない");
+    assert!(soul.is_empty(), "Soul.md も書かれない");
 
     let systems = backend.systems.lock().unwrap();
     assert_eq!(systems.len(), 2, "2 ターン分の記録があること");
@@ -7523,7 +7523,7 @@ async fn an_update_that_keeps_the_role_stays_silent() {
 ///
 /// # なぜ入れないか
 ///
-/// **ペルソナが役職名に引きずられる**ため。人格は `Construct.md` / `SKILL.md` に
+/// **ペルソナが役職名に引きずられる**ため。人格は `Soul.md`（Spec 83 以前は `Construct.md` / `SKILL.md`） に
 /// 書かれた文章が担っており、そこへ「あなたは助役です」と label を差し込むと、
 /// モデルは語のもつ含意（従属的・補佐的）へ寄る。**役職は人が読む飾りであり、
 /// 雛形の名前**であって、本人の自己認識の材料ではない。

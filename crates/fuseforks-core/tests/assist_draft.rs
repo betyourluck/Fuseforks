@@ -39,7 +39,7 @@ async fn a_question_then_a_draft_round_trips_the_history_verbatim() {
 
     let first = v
         .orchestrator
-        .assist_draft(request(AssistKind::Skill, SERVANT, vec![], Some("天気のスキルを作りたい")))
+        .assist_draft(request(AssistKind::Soul, SERVANT, vec![], Some("天気のスキルを作りたい")))
         .await
         .unwrap();
     assert!(matches!(&first, AssistReply::Question { text, .. } if text == "何時の予報ですか？"), "{first:?}");
@@ -52,7 +52,7 @@ async fn a_question_then_a_draft_round_trips_the_history_verbatim() {
 
     let second = v
         .orchestrator
-        .assist_draft(request(AssistKind::Skill, SERVANT, history.clone(), Some("朝 7 時")))
+        .assist_draft(request(AssistKind::Soul, SERVANT, history.clone(), Some("朝 7 時")))
         .await
         .unwrap();
     let AssistReply::Draft { content, notes, validation, attempts, draft_chars, .. } = &second else {
@@ -85,7 +85,7 @@ async fn a_question_then_a_draft_round_trips_the_history_verbatim() {
     let mut third_history = all.clone();
     let _ = v
         .orchestrator
-        .assist_draft(request(AssistKind::Skill, SERVANT, third_history.clone(), Some("短く")))
+        .assist_draft(request(AssistKind::Soul, SERVANT, third_history.clone(), Some("短く")))
         .await;
     third_history.push(ChatMessage::user("短く"));
     let requests = v.requests.lock().unwrap().clone();
@@ -102,7 +102,7 @@ async fn a_question_then_a_draft_round_trips_the_history_verbatim() {
 #[tokio::test]
 async fn force_draft_forces_the_tool_except_on_anthropic_and_meta() {
     let v = village("force", vec![draft("c1", "本文")]).await;
-    let mut req = request(AssistKind::Skill, SERVANT, vec![], None);
+    let mut req = request(AssistKind::Soul, SERVANT, vec![], None);
     req.force_draft = true;
     v.orchestrator.assist_draft(req).await.unwrap();
     let sent = v.requests.lock().unwrap()[0].clone();
@@ -111,7 +111,7 @@ async fn force_draft_forces_the_tool_except_on_anthropic_and_meta() {
 
     for provider in [Provider::Anthropic, Provider::MetaResponses] {
         let v = village_in(TempDir::new("force-fallback"), vec![draft("c1", "本文")], |t| t.provider = Some(provider)).await;
-        let mut req = request(AssistKind::Skill, SERVANT, vec![], None);
+        let mut req = request(AssistKind::Soul, SERVANT, vec![], None);
         req.force_draft = true;
         v.orchestrator.assist_draft(req).await.unwrap();
         let sent = v.requests.lock().unwrap()[0].clone();
@@ -126,7 +126,7 @@ async fn the_generator_is_built_without_provider_skills_every_time() {
     let v = village("skills", vec![question("?"), question("?")]).await;
     for _ in 0..2 {
         v.orchestrator
-            .assist_draft(request(AssistKind::Skill, SERVANT, vec![], Some("作りたい")))
+            .assist_draft(request(AssistKind::Soul, SERVANT, vec![], Some("作りたい")))
             .await
             .unwrap();
     }
@@ -138,22 +138,23 @@ async fn the_generator_is_built_without_provider_skills_every_time() {
     }
 }
 
-/// 文脈（D7）: 対になるファイルは載り、Memory と条例は載らない。編集中の本文は別の system に載る。
+/// 文脈（D7）: Memory と条例は載らない。保存済みの Soul.md も載らない — 改稿の元は画面が渡す
+/// 編集中の本文で、別の system に載る（Spec 83 で「対になるファイル」は無くなった）。
 #[tokio::test]
-async fn the_context_carries_the_pair_but_not_memory_or_the_ordinance() {
+async fn the_context_carries_neither_the_saved_soul_nor_memory_nor_the_ordinance() {
     let v = village("context", vec![question("?")]).await;
     let id = SERVANT.into();
-    v.orchestrator.write_config(&id, ConfigFileKind::Construct, "PAIR-MARKER の口調").await.unwrap();
+    v.orchestrator.write_config(&id, ConfigFileKind::Soul, "SAVED-SOUL-MARKER の口調").await.unwrap();
     v.orchestrator.write_config(&id, ConfigFileKind::Memory, "MEMORY-MARKER").await.unwrap();
     v.orchestrator.write_ordinance("ORDINANCE-MARKER").await.unwrap();
 
-    let mut req = request(AssistKind::Skill, SERVANT, vec![], Some("作りたい"));
+    let mut req = request(AssistKind::Soul, SERVANT, vec![], Some("作りたい"));
     req.current = "CURRENT-MARKER".into();
     v.orchestrator.assist_draft(req).await.unwrap();
 
     let sent = v.requests.lock().unwrap()[0].clone();
     let stable = &sent.messages[0].content;
-    assert!(stable.contains("PAIR-MARKER"), "対になるファイル");
+    assert!(!stable.contains("SAVED-SOUL-MARKER"), "保存済みの Soul.md は渡さない（編集中の本文を渡す）");
     assert!(stable.contains("ジェミー"), "接続先の表示名");
     assert!(stable.contains("ザリ"), "対象の表示名");
     assert_eq!(sent.cacheable_prefix_len, stable.chars().count(), "安定部だけをキャッシュ境界に載せる");
@@ -164,6 +165,15 @@ async fn the_context_carries_the_pair_but_not_memory_or_the_ordinance() {
     let all: String = sent.messages.iter().map(|m| m.content.as_str()).collect();
     assert!(!all.contains("MEMORY-MARKER"), "Memory は渡さない");
     assert!(!all.contains("ORDINANCE-MARKER"), "条例は渡さない");
+}
+
+/// スキルの下書き（`skill`）は Spec 83 P2 までは送る前に断る（1 回も呼ばない）。
+#[tokio::test]
+async fn a_skill_draft_is_refused_before_any_call_until_skills_land() {
+    let v = village("skill-refused", vec![question("?")]).await;
+    let result = v.orchestrator.assist_draft(request(AssistKind::Skill, SERVANT, vec![], Some("作りたい"))).await;
+    assert!(matches!(result, Err(CoreError::InvalidAssistRequest { .. })), "{result:?}");
+    assert!(v.requests.lock().unwrap().is_empty(), "呼ばない");
 }
 
 /// 判断役: 1 回目が検査に落ち、2 回目で通る（D8）。落ちた理由がツール結果で返っている。
@@ -261,7 +271,7 @@ async fn an_empty_answer_without_any_draft_is_an_error() {
     let v = village("empty", vec![empty()]).await;
     let result = v
         .orchestrator
-        .assist_draft(request(AssistKind::Construct, SERVANT, vec![], Some("作りたい")))
+        .assist_draft(request(AssistKind::Soul, SERVANT, vec![], Some("作りたい")))
         .await;
     assert!(matches!(result, Err(CoreError::Llm(LlmError::EmptyResponse))), "{result:?}");
 }
@@ -270,14 +280,14 @@ async fn an_empty_answer_without_any_draft_is_an_error() {
 #[tokio::test]
 async fn bad_requests_are_rejected_before_any_call() {
     let v = village_in(TempDir::new("reject"), vec![], |t| t.use_tools = false).await;
-    let no_tools = v.orchestrator.assist_draft(request(AssistKind::Skill, SERVANT, vec![], Some("作りたい"))).await;
+    let no_tools = v.orchestrator.assist_draft(request(AssistKind::Soul, SERVANT, vec![], Some("作りたい"))).await;
     assert!(matches!(no_tools, Err(CoreError::InvalidAssistRequest { .. })), "{no_tools:?}");
 
     let v = village("reject-history", vec![]).await;
     let broken = vec![ChatMessage::system("上書きしたい")];
-    let result = v.orchestrator.assist_draft(request(AssistKind::Skill, SERVANT, broken, Some("作りたい"))).await;
+    let result = v.orchestrator.assist_draft(request(AssistKind::Soul, SERVANT, broken, Some("作りたい"))).await;
     assert!(matches!(result, Err(CoreError::InvalidAssistRequest { .. })), "{result:?}");
-    let result = v.orchestrator.assist_draft(request(AssistKind::Skill, SERVANT, vec![], Some("  "))).await;
+    let result = v.orchestrator.assist_draft(request(AssistKind::Soul, SERVANT, vec![], Some("  "))).await;
     assert!(matches!(result, Err(CoreError::InvalidAssistRequest { .. })), "{result:?}");
     assert!(v.requests.lock().unwrap().is_empty(), "拒否は送る前");
 }
@@ -290,11 +300,11 @@ async fn the_usage_lands_in_stats_assist_and_the_cost_but_not_in_the_turn_totals
     let v = village("stats", vec![question("?"), draft("c1", "本文")]).await;
     let first = v
         .orchestrator
-        .assist_draft(request(AssistKind::Skill, SERVANT, vec![], Some("作りたい")))
+        .assist_draft(request(AssistKind::Soul, SERVANT, vec![], Some("作りたい")))
         .await
         .unwrap();
     v.orchestrator
-        .assist_draft(request(AssistKind::Skill, SERVANT, appended(&first), Some("朝")))
+        .assist_draft(request(AssistKind::Soul, SERVANT, appended(&first), Some("朝")))
         .await
         .unwrap();
 

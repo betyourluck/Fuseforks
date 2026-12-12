@@ -23,7 +23,8 @@ use std::path::{Component, Path, PathBuf};
 
 use fuseforks_core::command::CommandPolicy;
 use fuseforks_core::config_store::{
-    AGENTS_DIR, EXTERNAL_DIR, ICON_FILE, JUDGES_DIR, JUDGE_FILE, MCP_FILE, ORDINANCE_FILE,
+    AGENTS_DIR, EXTERNAL_DIR, ICON_FILE, JUDGES_DIR, JUDGE_FILE, LEGACY_CONSTRUCT_FILE, LEGACY_SKILL_FILE,
+    MCP_FILE, ORDINANCE_FILE,
     SCHEDULES_FILE, USER_DIR, VILLAGE_ID_FILE, WORLD_FILE,
 };
 use fuseforks_core::mcp::{mcp_secret_key, McpConfig, McpServerConfig};
@@ -60,10 +61,15 @@ const SHELF_COPIED: [&str; 3] = [
 const WORKSPACE_DESIGN: [&str; 3] = [ORDINANCE_FILE, VILLAGE_ID_FILE, MCP_FILE];
 
 /// 個体のフォルダの設計のファイル（D1）。`run.json` は同居、`Memory.md` は実行なので別に組む。
-fn agent_design_files() -> [&'static str; 4] {
+///
+/// **Spec 83 以前の旧 2 枚（`Construct.md` / `SKILL.md`）もあれば写す** — 新しい版で一度も開いて
+/// いない村を CLI から bake すると、元にはまだ `Soul.md` が無い。旧ファイルを写しておけば、
+/// コンテナの起動時の移行（`migrate_soul`）が同じ規則で `Soul.md` を作る。
+fn agent_design_files() -> [&'static str; 5] {
     [
-        ConfigFileKind::Construct.file_name(),
-        ConfigFileKind::Skill.file_name(),
+        ConfigFileKind::Soul.file_name(),
+        LEGACY_CONSTRUCT_FILE,
+        LEGACY_SKILL_FILE,
         ConfigFileKind::Mcp.file_name(),
         ICON_FILE,
     ]
@@ -918,10 +924,10 @@ fn free_text_warnings(
 ) {
     let mut places: Vec<String> = Vec::new();
     for id in agent_ids {
-        for kind in [ConfigFileKind::Construct, ConfigFileKind::Skill] {
-            let path = agent_dir(source_ws, id).join(kind.file_name());
+        for file in [ConfigFileKind::Soul.file_name(), LEGACY_CONSTRUCT_FILE, LEGACY_SKILL_FILE] {
+            let path = agent_dir(source_ws, id).join(file);
             if std::fs::read_to_string(&path).is_ok_and(|text| has_windows_path(&text)) {
-                places.push(format!("{AGENTS_DIR}/{id}/{}", kind.file_name()));
+                places.push(format!("{AGENTS_DIR}/{id}/{file}"));
             }
         }
     }

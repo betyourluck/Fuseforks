@@ -46,7 +46,7 @@ impl Orchestrator {
                             dropped.join(" / ")
                         );
                     }
-                    role.defaults.construct.clone()
+                    role.defaults.soul.clone()
                 }
                 None => String::new(),
             }
@@ -57,7 +57,7 @@ impl Orchestrator {
             world.register_agent(spec)?;
         }
 
-        // Construct.md は `AgentSpec` の欄ではないので、ここでしか書けない。
+        // Soul.md は `AgentSpec` の欄ではないので、ここでしか書けない。
         // **登録の後**に書くのは、id の検査を通った後でないとディレクトリを
         // 作る先が確定しないため。書き込みの失敗で登録を巻き戻さない —
         // 個体は既に村に居り、本文は設定ダイアログから書き直せる。
@@ -65,10 +65,10 @@ impl Orchestrator {
             && let Err(err) = self
                 .shared
                 .store
-                .write_config(&id, ConfigFileKind::Construct, &construct)
+                .write_config(&id, ConfigFileKind::Soul, &construct)
                 .await
         {
-            crate::note!("role apply: Construct.md を書けませんでした: {err}");
+            crate::note!("role apply: Soul.md を書けませんでした: {err}");
         }
 
         self.persist().await?;

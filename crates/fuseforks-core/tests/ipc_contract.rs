@@ -281,10 +281,10 @@ fn wire_field_sets_are_frozen() {
     assert_eq!(
         wire_keys(&AgentRoleDefaults::default()),
         vec![
-            "construct",
             "enabledTools",
             "maxToolIterations",
             "modelTemplateId",
+            "soul",
         ],
         concat!(
             "RoleDefaults のフィールドが変わった。",
@@ -293,6 +293,21 @@ fn wire_field_sets_are_frozen() {
             "ragSources（Spec 18 D10 で workDir と同じ性質になった）/ ",
             "order / batchStart / hearsRoomLog（役職でなく運用の選択）"
         )
+    );
+
+    // Spec 83: 設定ファイルの種別は soul / memory / mcp / run（skill と construct は撤去）。
+    // 画面の `ConfigFileKind` の union リテラルと一致させる。
+    assert_eq!(
+        fuseforks_core::ConfigFileKind::all()
+            .into_iter()
+            .map(|kind| serde_json::to_value(kind).unwrap())
+            .collect::<Vec<_>>(),
+        vec![
+            serde_json::json!("soul"),
+            serde_json::json!("memory"),
+            serde_json::json!("mcp"),
+            serde_json::json!("run"),
+        ]
     );
 
     let snapshot = AgentSnapshot {
