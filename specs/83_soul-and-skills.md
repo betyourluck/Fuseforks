@@ -1,6 +1,7 @@
 # Spec 83: Soul.md と Agent Skills — 人格のファイルと、必要なときに読む手順を分ける
 
-- 状態: **Draft rev2・未決 0**（2026-12-12 起票 → 同日、利用者が未決 3 つを推しのとおりに裁定。査読はまだ）
+- 状態: **rev2・未決 0 → P0 完了**（2026-12-12 起票 → 同日、利用者が未決 3 つを推しのとおりに裁定 → 同日 P0 =
+  `data_contract.yaml` の `skills_contract`（不変条件 12）ほか。記録は末尾の「P0 契約記録」。査読は開けていない）
 - 起点: 利用者（2026-12-12）—「SKILL.md と Construct.md の区別が曖昧で、SKILL は最近の Skill の定義とかなり違う。
   一般の Skill の定義に合わせたい。スキルの作成はタイトルバーの役職の隣にスキルのメニューを作り、ダイアログで追加する。
   Construct.md は Muse や OpenClaw に合わせて Soul.md という名前にして、人格を書くのだと分かる名前にしたい」
@@ -169,7 +170,7 @@
 
 ## Tasks
 
-- [ ] P0 契約 — `data_contract.yaml` に `skills_contract`（置き場・検査・目録・`skill` ツールの囲い・`/` の経路・受け入れる拡張）と
+- [x] P0 契約 — `data_contract.yaml` に `skills_contract`（置き場・検査・目録・`skill` ツールの囲い・`/` の経路・受け入れる拡張）と
       `ConfigFileKind` / `prompt_cache`（安定部の節）/ `role_contract`（`soul`・旧い欄の読み方）/ `assist_contract` の書き換え。
       Spec 14 D6・Spec 63 への覆しの行
 - [ ] P1 コア（Soul）— `ConfigFileKind::Soul`・プロンプトの `## Soul`・移行（D2）と計器・役職の欄（D3）・`bake`。
@@ -199,3 +200,17 @@
    [OpenClaw: Agent workspace](https://docs.openclaw.ai/concepts/agent-workspace) /
    [OpenClaw: SOUL](https://docs.openclaw.ai/concepts/soul) /
    [SmartScope: Meta Muse の SOUL.md](https://smartscope.blog/blog/meta-muse-soul-md-personality-file-contents-editing-2026/)
+
+## P0 契約記録（2026-12-12）
+
+- 新設: `skills_contract`（`rag_tool_contract` の後ろ。不変条件 12・退けた形）
+- 書き換え: `ConfigFileKind`（`skill` / `construct` を撤去して `soul`）/ `ordinance_contract` の連結順（`## Soul` → `## Skills`。
+  空なら節を出さない）/ `AgentSpec` に `skills` / `role_contract` 凍結 2 の表（18 欄 = 2 + 4 + 12・19 行 = 18 欄 + soul・
+  `skills` を「入れる」へ）と凍結 4・D6 の文の Construct.md → Soul.md / `AssistTarget.kind` と `AssistResult` の注記 /
+  `assist_contract` に 14（Spec 83 改訂。2・8・9 を覆す）/ `container_contract`（`bake` が写すもの）/
+  `bilingual_core` の「村の中身」と `user_identity` の文の Construct.md
+- 覆しの行: Spec 14 の Status の下・Spec 63 の見出しの下
+- 数えて見つけた古い記述: `model.rs:399` の役職の分類の doc（「11 = 2 + 3 + 6」のまま）。契約は既に 17 = 2 + 3 + 12 だった。
+  P1 で直す
+- 決めずに P1 へ送ったもの: 役職の旧い欄を serde の alias で読んだときに実際に落ちるか（不変条件 3 は「落ちるはず」と書いた。
+  P1 の最初の手で赤を確かめる）

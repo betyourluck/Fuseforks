@@ -60,9 +60,8 @@ enums:
       「登録がある」と「走っている」を JoinHandle::is_finished で区別する。
   ConfigFileKind:
     values:
-      skill: SKILL.md
+      soul: Soul.md          # 個体の人格 (Spec 83)。毎ターン全文がプロンプトの安定部に入る
       memory: Memory.md
-      construct: Construct.md
       mcp: mcp.json          # エージェント別 MCP (Spec 02)。書き込みはパース検証つき
       run: run.json          # エージェント別 allow/deny (Spec 15 rev4)。同じくパース検証つき
     note: |
@@ -70,7 +69,14 @@ enums:
       書き込み先を閉じた集合に保つ。
       mcp (agents/{id}/mcp.json) と run (agents/{id}/run.json) は書き込み時に
       JSON パース検証があり、失敗すると保存拒否 (mcp_contract の失敗二分類 (1))。
-      他の 3 つは自由テキスト。
+      soul と memory は自由テキスト。
+      **Spec 83 で skill (SKILL.md) と construct (Construct.md) を撤去し soul へ畳んだ。**
+      個体のフォルダの SKILL.md は一般の Agent Skills と違い「毎ターン全文が入る 2 枚目の
+      人格ファイル」で、実際の村では SKILL.md に役割・顔ぶれ・人格、Construct.md に運用の
+      規則が入っていた (名前と中身が逆に近い)。移行は skills_contract の「移行」が正。
+      旧ファイル (agents/{id}/SKILL.md / Construct.md) は消さないが、新しい版は読まない。
+      スキル (Agent Skills) は個体のフォルダではなく村の {workspace}/skills/ に置く
+      (ConfigFileKind の外。skills_contract)。
       **ファイル名は設定する対象の名前をそのまま採る。** run.json は run ツールの
       設定で、mcp.json は MCP の設定。旧名 shell.json / command.json は 2026-08-05 に
       run.json へ改名した (shell は「実行はシェルを介さない」という弁解の
@@ -271,16 +277,23 @@ enums:
       村の条例 = {workspace}/Ordinance.md (2026-07-28)。ワークスペース全体
       (= 村) の規則で、エージェント個別ではなく場に属するため agents/ の外に置く。
       規則の序列: ベンダーの憲法 (モデル側、変更不可) > 村の条例 > 各エージェントの
-      個別設定 (Construct / SKILL / Memory)。序列はプロンプトの物理順として表現し、
+      個別設定 (Soul / Skills の目録 / Memory。Spec 83 以前は Construct / SKILL / Memory)。
+      序列はプロンプトの物理順として表現し、
       compose_system_prompt が条例を**最上段**に差す (空なら痕跡を残さない)。
       条例は全エージェント共通なので、モデル間の憲法差 (振る舞いの既定値の違い)
       を吸収する正規化層としても機能する。
       不変条件:
-        - 連結順は 条例 → 自分について → 作業フォルダ → 接地 → Construct → Skill
+        - 連結順は 条例 → 自分について → 作業フォルダ → 接地 → **Soul → Skills の目録**
           → **顔ぶれ (Spec 06)** → Memory で固定 (プロンプトキャッシュ)。
-          キャッシュの安定境界は**安定素材 (条例〜Skill) の末尾 = 顔ぶれの直前**
+          キャッシュの安定境界は**安定素材 (条例〜Skills の目録) の末尾 = 顔ぶれの直前**
           (旧定義「Memory の直前」は Skill と Memory が隣接していた間だけ
           同じ点を指せていた。conversation_termination.presence を見よ)
+        - **Spec 83 改訂**: 旧い `## Construct` + Construct.md と `## Skill` + SKILL.md の
+          2 節を `## Soul` + Soul.md の 1 節に置き換え、その後に `## Skills`（その個体が選んだ
+          検査済みのスキルのうち disable-model-invocation でないものを 1 行 1 つ `name: description`）。
+          Soul.md が空なら `## Soul` を出さない / 目録が 0 件なら `## Skills` を出さない
+          (空の節の痕跡を残さない — 条例と同じ)。golden (tests/prompt_golden.rs) は書き直す。
+          この改訂で全個体の入力キャッシュが 1 回書き直しになる (条例の編集と同じ代償)
         - 条例は安定プレフィックスに含まれる。編集すると全エージェントの
           キャッシュが一度無効になるが、それは「場の規則が変わった」正しい代償
         - **モデルが持っていない情報は、禁止ではなく欠落の告知で埋める** (Spec 05)。
@@ -297,7 +310,7 @@ enums:
           いない / 書いてよいのは検索の結果・依頼文・ツールの結果に出てきた URL」
           と書く (failures.md #31 追記 2)。**告知した事実が偽になったら、告知を
           書き換える** — 偽の欠落を告げ続けると、手元にある情報まで使わせない
-          人格 (SKILL.md) ではなく実装側に置くのは、どちらもワイヤ経路と設定の
+          人格 (Soul.md。Spec 83 以前は SKILL.md) ではなく実装側に置くのは、どちらもワイヤ経路と設定の
           性質であって、有効にした全員に等しく効くべきものだから
         - 反映は次の発話から (プロンプトはメッセージごとに組み直す。再起動不要)
     icon_contract: |
@@ -1650,7 +1663,7 @@ enums:
               まま残るので、言語を切り替えた村のプロンプトは混在する
               (正直な記録として許容。利用者自身の過去の発話と同じ扱い)。
               対象外 4 つ: MCP のツール説明 (名付けたのは接続先) / 村の中身
-              (Ordinance / Construct / SKILL / Memory は利用者の資産) / 台帳 /
+              (Ordinance / Soul / skills / Memory は利用者の資産。Spec 83 以前は Construct / SKILL) / 台帳 /
               ツールの結果とエラーの本文 (再入条件は Spec 35 D4)。
               **ただし依頼主が読む結果の文は村の言語で書く** (2026-11-12 利用者指示で
               D4-4 を部分的に覆した) — ask / plan / 判断役のツール結果・依頼主へ返す
@@ -1770,7 +1783,7 @@ enums:
       一覧で、利用者は ask / plan の宛先ではない。載せると「利用者へ委譲できる」と
       読める行がプロンプトへ入る。
 
-      **呼び名がプロンプトへ入るのは封筒ただ 1 つ。** 顔ぶれ・条例・Construct.md の
+      **呼び名がプロンプトへ入るのは封筒ただ 1 つ。** 顔ぶれ・条例・Soul.md (Spec 83 以前は Construct.md) の
       どこにも入らない。
 
       ## 凍結 6. 呼び名は stable_len の外
@@ -2296,23 +2309,25 @@ enums:
       実体の 6 フィールドとズレた。数え落としは要約から生まれる。
 
       検算は 2 本立てる (片方だけだと表と算式がズレる):
-        - AgentSpec の **17 欄 = 対象外 2 + 入れる 3 + 入れない 12** (Spec 81 で allow_plan を足した。
+        - AgentSpec の **18 欄 = 対象外 2 + 入れる 4 + 入れない 12** (Spec 83 で skills を「入れる」へ足した。
+          17 欄 = 2 + 3 + 12 は Spec 81 で allow_plan を足した値。
           16 欄 = 2 + 3 + 11 は Spec 55 P1・2026-09-17 に
           数え直した値。旧記述は「11 欄 = 2 + 3 + 6」で、後から足された allow_handoff /
           plan_review / role_id / group_id を数えていなかった — model.rs の検算が定数どうしの
           自己照合で、実際の欄数を見ていなかったため。**今は左辺を AgentSpec のワイヤの鍵の
           数から取る**ので、欄を足して分類を書き忘れると赤くなる)
-        - 下表は 18 行 = その 17 欄 + construct
-          (**ファイルであって AgentSpec の欄ではない**)
-          ゆえに表の「入れる」は 4 行 = **RoleDefaults の 4 欄**
+        - 下表は 19 行 = その 18 欄 + soul
+          (**ファイルであって AgentSpec の欄ではない**。Spec 83 以前は construct)
+          ゆえに表の「入れる」は 5 行 = **RoleDefaults の 5 欄**
 
         | 欄                  | 分類   | 理由                                    |
         | id                  | 対象外 | 個体固有。雛形が決めるものではない      |
         | name                | 対象外 | 同上 (表示名は作成時に人が付ける)       |
-        | construct (ファイル)| 入れる | 役職の本体。作成時に Construct.md へ書く|
+        | soul (ファイル)     | 入れる | 役職の本体。作成時に Soul.md へ書く (Spec 83。旧欄名 construct の読み方は skills_contract)|
         | model_template_id   | 入れる | 役職ごとに向くモデルが違う              |
         | enabled_tools       | 入れる | 役職 = 使う道具の集合、が対応する       |
         | max_tool_iterations | 入れる | 調査役はツール往復が多い                |
+        | skills              | 入れる | 役職 = 人格 + 道具 + 手順の雛形 (Spec 83。名前の存在は検査しない) |
         | connected_agents    | 入れない | 選んだ瞬間に線が引かれる。**線は人が引く** が崩れる |
         | work_dir            | 入れない | 絶対パスで端末ごとに違う。村を配ると壊れる |
         | rag_sources         | 入れない | **Spec 18 で work_dir と同じ性質になった** (意味が「索引済みソース名」→「フォルダの絶対パス」)。村を配ると壊れた参照を配る |
@@ -2374,11 +2389,11 @@ enums:
 
       ## 凍結 4. コピーの発火点は「新規作成」ただ 1 つ
 
-      RoleDefaults が AgentSpec と Construct.md へ書き込まれるのは
+      RoleDefaults が AgentSpec と Soul.md (Spec 83 以前は Construct.md) へ書き込まれるのは
       **サーヴァントを新規作成するときだけ**。他に流し込む経路を作らない。
         - 既存のサーヴァントに後から役職を付けられる。ただし role_id だけ。
           **設定は 1 欄も上書きしない** (上書きは取り消せない。既に書いた
-          Construct.md を潰すと、履歴に残る人格とこれから読む人格が食い違う)
+          Soul.md を潰すと、履歴に残る人格とこれから読む人格が食い違う)
         - 役職を外す (role_id = None) も設定を触らない。ラベルが消えるだけ
       発火点が 1 つだと「既存の個体は変わらない」が**役職を直したときだけでなく
       あらゆる操作について**成立する。**発火点が決まらないと契約は凍結できない。**
@@ -2410,12 +2425,12 @@ enums:
         - **自分の役職名はプロンプトに入らない** (2026-08-04 利用者裁定)。
           顔ぶれに載るのは connected_agents = **他人**だけで、「# あなたについて」は
           表示名しか書かない。理由は**ペルソナが役職名に引きずられる**こと —
-          人格は Construct.md / SKILL.md の文章が担っており、そこへ
+          人格は Soul.md (Spec 83 以前は Construct.md / SKILL.md) の文章が担っており、そこへ
           「あなたは助役です」と label を差し込むと、モデルは語の含意
           (従属的・補佐的) へ寄る。**役職は人が読む飾りであり雛形の名前**で
           あって、本人の自己認識の材料ではない。
           実機の観測 (2026-08-04): バッジが「助役」のザリに役職を訊くと
-          「進行役 (オーケストレーター)」と答えた = SKILL.md の役割定義から
+          「進行役 (オーケストレーター)」と答えた = SKILL.md (当時) の役割定義から
           答えており、ラベルは読んでいない。**これが意図した状態。**
           回帰は `an_agent_never_sees_its_own_role_name_only_the_roles_of_others`
           (顔ぶれに自分を含める / 「# あなたについて」へ役職を書く のどちらでも落ちる)
@@ -2425,7 +2440,7 @@ enums:
           知らせるのが Spec 06 の目的で、外すと停止中の相手へ投げる事故が戻る
         - **description はモデルに見せない。** 読み手が人であること / 顔ぶれは
           毎ターン全員ぶんの素の値段で名前 3〜5 トークンに対し説明は 50〜200 /
-          **自分の役職の説明は Construct.md に全文入っており安定部でキャッシュが
+          **自分の役職の説明は Soul.md に全文入っており安定部でキャッシュが
           効く**。自分は全文・他人は名前だけ、は値段と価値が一致している
 
       ## 凍結 7. 役職は実行時の分岐に入らない
@@ -2444,7 +2459,7 @@ enums:
       ## 凍結の外 (仕様には書くが契約では縛らない)
 
         - **バッジは由来であって現在の中身を保証しない。** コピー方式の必然で、
-          作成後に Construct.md も enabled_tools も手で変えられるため、バッジが
+          作成後に Soul.md も enabled_tools も手で変えられるため、バッジが
           「調査役」のまま中身が別の個体が正当な操作で生まれる。**実装しても
           落ちないのでテストでは出ない。** 処方は機構でなく言葉 — 仕様と UI
           (バッジの title) の両方に書き、S2 は「どの雛形から作られたか」、
@@ -2497,7 +2512,7 @@ enums:
 
       ## 凍結 4. グループ名はプロンプトに入れない
 
-      顔ぶれの行にも Construct.md にも載せない (Spec 14 D6 と同じ — 「調査」
+      顔ぶれの行にも Soul.md にも載せない (Spec 14 D6 と同じ — 「調査」
       「リリース」を読んだ個体はその語に寄る)。名前は人が一覧と地図で見るための分類。
 
       ## 凍結 5. グループは実行時の分岐に入らない
@@ -2946,6 +2961,8 @@ entities:
       allowPlan: bool               # 手分け (plan ツール) を提示するか。既定 true (Spec 81)。欄の無い旧 world.json は true で読む。**常に書く** (skip しない)
       planReview: bool              # plan の編集窓 (計画の確認)。既定 false (Spec 43)。allowPlan が偽の個体では読まれない
       batchStart: bool              # 一括起動 (▶) の対象か。既定 true
+      skills: String[]              # 使うスキルの名前の列 (Spec 83・skills_contract 6)。既定は空。引けない名前も残す。
+                                    # 役職の雛形からは新規作成のときだけ流し込む (role_contract 凍結 2 の「入れる」)
       # 所属するグループ (Spec 51)。**参照**であってコピーではない (role_id と同じ形)。
       # null = 無所属。World.groups に無い id は無所属として描き、次に所属を書く
       # 操作 (設定ダイアログの保存 / 無所属の箱への drop) で null へ正規化する。
@@ -3266,7 +3283,8 @@ entities:
     description: |
       AI 下書き補助 (Spec 63) の対象。IPC assist_draft の引数。詳細は assist_contract。
     fields:
-      kind: skill | construct | judge   # skill / construct は agents/<id>/、judge は judges/<id>/judge.toml
+      kind: soul | skill | judge   # soul は agents/<id>/Soul.md、skill は skills/<name>/SKILL.md、judge は judges/<id>/judge.toml
+                                   # (Spec 83。旧 = skill | construct で、skill は agents/<id>/SKILL.md を指した)
       id: AgentId                   # サーヴァントか判断役。欄名は種類に依らず id
 
   AssistReply:
@@ -3281,8 +3299,8 @@ entities:
       notes: String | null          # draft のみ。submit_draft の notes (仮定・未確認点)
       draftChars: u32               # draft のみ。content のコードポイント数
       validation: "null | {valid: true} | {valid: false, location, message}"
-                                    # draft のみ。null = skill / construct (検査しない)。判別共用体 1 つ
-      attempts: u32                 # draft のみ。検証の輪の回数 (skill / construct は 1)
+                                    # draft のみ。null = soul (検査しない)。skill と judge は検査する (Spec 83)。判別共用体 1 つ
+      attempts: u32                 # draft のみ。検証の輪の回数 (soul は 1。skill と judge は最大 3)
 
   TemplateProbe:
     description: |
@@ -5052,7 +5070,7 @@ entities:
     # Spec 65 (2026-10-07 P0 で凍結)。村をコンテナで回す — bake・像・compose の参照構成。
     # 正は specs/65_container-deploy.md。数字の根拠は同 Spec の「P0 実測記録」
      1. **置き場は 3 つ** (Spec 65 D1 の表が正)。設計 = world.json / Ordinance.md / village_id /
-        mcp.json (共通と個体別) / agents/<id>/{Construct.md, SKILL.md, icon.webp} /
+        mcp.json (共通と個体別) / agents/<id>/{Soul.md, icon.webp} / skills/<name>/ (丸ごと。Spec 83) /
         judges/<id>/judge.toml / user/icon.webp / external/icon.webp。同居 = schedules.json (定義は GUI・
         lastConsumedDueMs はコンテナ) / agents/<id>/run.json (allow と deny は GUI・pending はコンテナ)。
         実行 = agents/<id>/Memory.md (写し先に無い個体だけ GUI から seed — 初回は全員・再 bake では新しい個体) /
@@ -5065,8 +5083,8 @@ entities:
         写し先の allow にあって新しい allow に無い行を名指しする (黙って消さない)
      3. **パスを置き換える欄は型の上で 3 つだけ (閉じた許容)**: AgentSpec.workDir / AgentSpec.ragSources[] /
         ScheduleProbe.cwd (前判定と後判定)。欄が増えたらこの行と Spec 65 D2 を同時に直す。置き換えなかった
-        絶対パスがこの欄に 1 つでも残れば写しを 1 バイトも書かない (終了コード 3)。自由記述 (Construct と
-        SKILL の本文 / MCP の stdio の command・args・env / run.json の allow・deny /
+        絶対パスがこの欄に 1 つでも残れば写しを 1 バイトも書かない (終了コード 3)。自由記述 (Soul.md と
+        skills/ の本文 (Spec 83。以前は Construct と SKILL) / MCP の stdio の command・args・env / run.json の allow・deny /
         ScheduleProbe.command・args) は書き換えず、Windows の絶対パスを含むものを警告で名指しする。
         --map は最長前方一致・パス成分の境界で切る・元が Windows 形なら大文字小文字を無視して残りの区切りを / へ
      4. **写しの world.json はコアの読み書きを通して書く** (UnknownFields を保つ)。元とバイトでは一致しない。
@@ -7259,6 +7277,72 @@ conversation_termination:
     (Spec 82・tool_trace_contract。材料は Record::Turn.tools)。節は sent に畳まれて履歴に残り、
     replied には入らない — 「履歴には実際に言ったことを積む」は replied の側でそのまま成り立つ。
 
+  skills_contract: |
+    Soul.md と Agent Skills (Spec 83 rev2、2026-12-12 凍結)。**本節は実装より先に凍結した契約で、
+    着地は P1〜P3。** 正は specs/83_soul-and-skills.md。
+    動機: 個体のフォルダの SKILL.md は一般の Agent Skills (agentskills.io) と違い「毎ターン全文が入る
+    2 枚目の人格ファイル」で、Construct.md との書き分けが曖昧だった (実際の村では SKILL.md に役割・
+    顔ぶれ・人格、Construct.md に運用の規則)。人格を Soul.md 1 枚に畳み、スキルは一般の形で必要な
+    ときにだけ読む。
+    不変条件:
+      1. **個体の人格は agents/<id>/Soul.md の 1 枚** (ConfigFileKind soul)。毎ターン全文が安定部に入る
+         (ordinance_contract の連結順)。運用の規則の 3 枚目 (AGENTS.md のような) は足さない —
+         村の条例 (全員) か Soul.md (その個体) に書く
+      2. **移行は Soul.md が存在しない個体にだけ 1 回** (bootstrap)。判定はファイルの有無で、中身の
+         空かどうかでは見ない (利用者が空にした Soul.md を上書きしない)。Construct.md か SKILL.md の
+         どちらかが存在すれば、Soul.md = Construct.md の本文 + 空行 + SKILL.md の本文 (今のプロンプトと
+         同じ順。片方が無ければもう片方だけ) を書く。**旧ファイルは消さない・新しい版は読まない**。
+         送る中身は見出しが 2 つから 1 つに変わるだけで、全個体の入力キャッシュが 1 回書き直しになる。
+         計器 `soul migrate: agent=… construct_chars=… skill_chars=… outcome=written|skipped|error` を 1 行
+         (skipped = Soul.md が既にある / 旧ファイルが両方無い)
+      3. **役職の雛形の欄は soul** (旧 construct)。書くのは soul だけ。読み方は「soul が空でなければ soul、
+         空なら旧い欄 construct」の 1 実装。**serde の alias にしない** — 旧版 (v0.2.4 以降) は未知の欄を
+         保持して書き戻すので、旧版で開いて保存した world.json は soul と construct が同じオブジェクトに
+         並ぶ。alias だと重複の欄として world.json ごと読めなくなるはず (P1 の最初の手で赤を確かめる)。
+         旧い欄は読んだ後に書き戻さない (retired_* と同じ扱い)
+      4. **スキルの置き場は {workspace}/skills/<name>/** (村で共有。ConfigFileKind の外)。1 スキル =
+         1 フォルダで SKILL.md は必須、付属のファイルとフォルダは自由。作業フォルダの外なので file /
+         grep などからは触れない。村を配ると付いて回る (bake は skills/ を丸ごと写す)
+      5. **検査は agentskills.io の必須の規則だけ**: フロントマター (先頭の `---` 区切り) が YAML として
+         読める / name が 1〜64 字・ASCII の小文字英字と数字とハイフン・先頭と末尾のハイフンと `--` は
+         不可・フォルダ名と一致 / description が 1〜1024 字 (コードポイント)。任意の欄 (license /
+         compatibility / metadata / allowed-tools ほか) は形を検査しない。**落ちたスキルは目録にも
+         `/` にも出さず、スキルのダイアログに理由を出す** (黙って落とさない)
+      6. **個体ごとに選ぶ**: AgentSpec.skills (Vec<String>・名前の列・既定は空・ワイヤ skills)。投影
+         (AgentSnapshot) にも写す。引けない名前 (消したスキル) は個体に残し、目録にも `/` にも出さない
+         (保存で落とさない — スキルを作り直せば戻る。group_id と同じ扱い)。**役職の雛形にも
+         skills: Option<Vec<String>> を持ち、新規作成のときだけ流し込む** (role_contract 凍結 2 の
+         「入れる」。名前の存在は検査しない — rag_sources を検査しなかったのと同じ理由)
+      7. **目録**: 安定部の `## Soul` の後に `## Skills`。1 行 1 スキルで `name: description`。入るのは
+         その個体が選んだ検査済みのスキルのうち disable-model-invocation が真でないものだけ。0 件なら
+         節ごと出さない — **スキルを 1 つも選んでいない個体のプロンプトは P1 の後と 1 バイトも
+         変わらない**。上限は置かない (2026-12-12 裁定。設定ダイアログに目録の字数を出す)。並びは
+         個体の skills の順
+      8. **同梱ツール skill** (op は read の 1 つ。引数 name / path?)。path を省くと SKILL.md の本文
+         (フロントマターを除く)、指定するとスキルのフォルダからの相対パス。**読めるのはその個体が
+         選んだ検査済みのスキルのフォルダの中だけ** (canonicalize + 前方一致。resolve_in_work_dir と
+         同じ形)。提示は rag と同じく enabledTools の外で、選んだスキルが 1 つ以上あるときだけ。
+         出力の上限は file read と同じ。**scripts/ は読めても実行はできない** (実行は run の許可
+         リストと承認を通ったものだけ)。結果は履歴に積まない (1 ターンで消える)
+      9. **利用者の `/名前`**: 入力欄の**先頭**の `/` で補完が開く。候補は宛先の個体が選んだ検査済みの
+         スキル (disable-model-invocation が真でも出る)。照合は name と description の両方。画面は
+         名前だけをコアへ渡し (IPC の引数 skill)、**本文はコアが読む**。宛先が選んでいない名前・
+         検査に落ちた名前は送信ごと断る (quote_reference_contract と同じ形)。`/名前` の後ろの文字列は
+         本文の `$ARGUMENTS` へ入り、本文に `$ARGUMENTS` が無ければ本文の後ろに添える
+      10. **`/名前` の本文の写しは発話に畳み、履歴に残る** (2026-12-12 裁定。@@ の写しと同じ寿命 =
+          滑る窓 8 往復)。モデルが skill で読んだ本文 (1 ターンで消える) と寿命が違うのは意図
+      11. **受け入れる Claude Code の拡張は disable-model-invocation と $ARGUMENTS の 2 つだけ**
+          (2026-12-12 利用者裁定)。`` !`command` `` は文字のまま渡す (読んだだけでコマンドが走ると
+          run の承認を越える) / allowed-tools は事前承認として読まない (置くだけで許可が広がる) /
+          context: fork と agent は読まない (委譲が既にある)。受け入れない欄はエラーにせず、
+          ダイアログに「この村では効かない」と出す
+      12. ヘッドレスの起動前検査に警告 SKILL_UNAVAILABLE (選んだスキルが無い・検査に落ちている)。
+          拒否はしない
+    退けた形: 個体のフォルダにスキルを置く (村で共有できない) / SKILL.md を常時ファイルのまま改名だけ
+    する / Construct.md だけを Soul.md に改名する (人格が毎ターンのプロンプトから消える) / 移行で
+    旧ファイルを消す (旧版で人格が消える) / serde の alias で旧い欄を読む / 日本語の name /
+    allowed-tools を許可として読む / `` !`command` `` を展開する / 目録の上限
+
   judge_contract: |
     判断特化のエージェント = 人が書いた問いの集合と規則で、判断専用モデル Jev の型付きの答えから
     行き先を決める部品 (Spec 62 rev4、2026-09-27 凍結)。**本節は実装より先に凍結した契約で、
@@ -7368,7 +7452,8 @@ conversation_termination:
     最上段でも size >= 3 が偽になる — P0 実測) / 送る前の字数の事前検査 / confidence を条件に書かせる
 
   assist_contract: |
-    AI による下書き補助 = SKILL.md / Construct.md / judge.toml の下書きを、利用者が選んだモデル
+    AI による下書き補助 = Soul.md / スキルの SKILL.md / judge.toml の下書きを (Spec 83 以前は個体の SKILL.md /
+    Construct.md / judge.toml)、利用者が選んだモデル
     テンプレートとのヒアリングで作る部品 (Spec 63 rev3、2026-09-30 凍結)。**本節は実装より先に
     凍結した契約で、着地は P1〜P4。押さなければ 1 バイトも外へ出ず、村の挙動はバイト等価。**
 
@@ -7433,6 +7518,20 @@ conversation_termination:
      13. **外へ送るもの**: 送り先は選んだテンプレートの接続先だけ (新しい送り先は増えない)。送る中身は
          ヒアリングの会話 / current / 8 の文脈。押したときだけ (ダイアログを開いただけでは送らない)。
          PRIVACY 4-1 に追記する
+     14. **Spec 83 改訂** (上の 2・8・9 を覆す。番号はそのまま残す):
+         - AssistKind は soul | skill | judge。**skill の意味が変わった** (旧 = 個体の SKILL.md /
+           新 = 村の skills/<name>/SKILL.md)。保存済みの Record::Assist.draftKind の旧い値は統計のラベルに
+           しか使わないので、"construct" は soul として、旧い "skill" は新しい skill として読む。
+           新しい値 soul は旧版には未知の値 (旧版は Record::Assist を含む会話を元から読めない — Spec 63)
+         - 入口: MarkdownEditor の Soul タブ (editable のとき) / スキルのダイアログ (SkillDialog) /
+           JudgeDialog。役職の Soul の欄には無い
+         - 文脈: soul = 旧 skill / construct と同じ (対になるファイルは無くなる)。skill = 村の言語と
+           同梱ツールの名前と、既存のスキルの name と description の一覧 (重複を避けるため)。
+           **渡さない**: 各サーヴァントの Soul.md / 条例 / 会話ログ
+         - 指針: soul は旧 9 の Construct と同じ (役職のラベルに寄せず振る舞いで)。skill は
+           agentskills.io の形 (フロントマター name / description + 本文 500 行未満 + description に
+           「何をするか」と「いつ使うか」) で書かせ、**保存と同じ検査 (skills_contract の検査) を通す**。
+           落ちたら判断役と同じく同じ呼び出しの中で location と message を返して作り直させ、上限 3 回
 
     **退けた形**: 村の会話から頼んでサーヴァントに書かせる / 自動保存 / 対象の個体のモデルで書く /
     評価の輪 (試しに走らせて比べる) / skill-creator の書き方の指南をそのまま渡す / 本文の目印で質問と

@@ -1,5 +1,10 @@
 # Spec 63: AI による下書き補助（SKILL.md / Construct.md / judge.toml）
 
+- **覆し（2026-12-12）**: [Spec 83](83_soul-and-skills.md) が対象を `Soul.md` / スキルの SKILL.md / `judge.toml` へ変える。
+  `AssistKind` は `soul | skill | judge` で、**`skill` の意味が変わる**（旧 = 個体の SKILL.md / 新 = 村の `skills/<name>/SKILL.md`）。
+  D9 の「この村の SKILL.md は毎ターン全文が入るので description を書かせない」は、スキルについては逆になる
+  （description が目録に入る唯一の部分）。正は `data_contract.yaml` の `assist_contract` 14
+
 - 状態: **Done**（2026-10-01。**起票から Done まで 2 日**。P4 = 実機検収 6 件すべて観測。記録は末尾の「P4 実機記録」）。以下は P3 時点 —
   **rev3 → P0〜P3 完了**（P3 = 台帳。記録は末尾の「P3 台帳記録」。**残るのは P4 の実機**）。以下は P2 時点 —
   **rev3 → P0〜P2 完了**（P2 = 画面。記録は末尾の「P2 実装記録」。**実機は未確認**）。以下は P1 時点 —
