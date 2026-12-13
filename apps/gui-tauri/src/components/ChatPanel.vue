@@ -23,6 +23,7 @@ import { isOpenableLink } from "../lib/links";
 import ChatInput from "./ChatInput.vue";
 import GroundingNote from "./GroundingNote.vue";
 import ThinkingNote from "./ThinkingNote.vue";
+import RelativeTime from "./RelativeTime.vue";
 import { isLongPrompt } from "../lib/longPrompt";
 import {
   findMatches,
@@ -593,13 +594,6 @@ function grounding(message: AgentMessage): GroundingView | null {
  */
 function thinking(message: AgentMessage): ThinkingView | null {
   return thinkingView(message);
-}
-
-function timestamp(ms: number): string {
-  return new Date(ms).toLocaleTimeString("ja-JP", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
 }
 
 /** コピー直後の合図を出している発話 ID。1.4 秒で戻す。 */
@@ -1436,7 +1430,7 @@ async function newChat(): Promise<void> {
             >{{ reasonText(entry.run) }}</span
           >
         </span>
-        <span class="ml-auto shrink-0 tabular-nums">{{ timestamp(entry.run.tsMs) }}</span>
+        <RelativeTime class="ml-auto shrink-0 tabular-nums" :ms="entry.run.tsMs" />
       </button>
       <!--
         開いた中身。**引数と出力はコアのメモリにだけ在り、ここが唯一の出口** —
@@ -1503,9 +1497,7 @@ async function newChat(): Promise<void> {
       >
         <span class="inline-block size-1.5 shrink-0 rounded-full bg-accent" />
         <span class="selectable truncate" data-chat-text>{{ entry.row.message.content }}</span>
-        <span class="ml-auto shrink-0 tabular-nums">
-          {{ timestamp(entry.row.message.tsMs) }}
-        </span>
+        <RelativeTime class="ml-auto shrink-0 tabular-nums" :ms="entry.row.message.tsMs" />
       </div>
 
       <div
@@ -1747,7 +1739,7 @@ async function newChat(): Promise<void> {
                 {{ $t("chat.quote.label", { name: quoteFromName(quote) }) }}
               </span>
               <span class="shrink-0 text-[10px] text-ink-dim tabular-nums">
-                {{ timestamp(quote.tsMs) }} ·
+                <RelativeTime :ms="quote.tsMs" /> ·
                 {{ $t("chat.toolDetail.chars", { count: formatCount(quote.totalChars) }) }}
               </span>
             </button>
@@ -1873,9 +1865,10 @@ async function newChat(): Promise<void> {
                診断情報であって日常の閲覧には要らない（情報は消さず場所を変える）。
                空いた席にコピーを置く。コピーするのは生テキスト。 -->
           <p class="mt-0.5 flex items-center gap-1.5 px-0.5 text-[10px] text-ink-dim tabular-nums">
-            <span :title="$t('chat.hopTitle', { hop: entry.row.message.hop })">{{
-              timestamp(entry.row.message.tsMs)
-            }}</span>
+            <RelativeTime
+              :ms="entry.row.message.tsMs"
+              :extra-title="$t('chat.hopTitle', { hop: entry.row.message.hop })"
+            />
             <span v-if="entry.row.message.tokens">{{ $t("chat.tokens", { count: entry.row.message.tokens }) }}</span>
             <button
               type="button"

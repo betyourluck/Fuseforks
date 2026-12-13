@@ -48,14 +48,6 @@ export interface QuoteChip {
   chars: number;
 }
 
-/**
- * チップと候補の行に出す時刻（時:分）。**会話ペインの発話の時刻と同じ書式** —
- * 「12:03 の回答」を会話の中で目で探せるようにするため。
- */
-export function shortTime(tsMs: number): string {
-  return new Date(tsMs).toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
-}
-
 /** 字数は code point で数える（コアの `chars().count()` と同じ数え方）。 */
 export function countChars(text: string): number {
   return Array.from(text).length;

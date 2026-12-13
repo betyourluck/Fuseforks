@@ -1938,5 +1938,8 @@
     "files": "Files still here: {files}",
     "openFolder": "Open folder",
     "close": "Close this notice"
+  },
+  "relativeTime": {
+    "justNow": "just now"
   }
 }

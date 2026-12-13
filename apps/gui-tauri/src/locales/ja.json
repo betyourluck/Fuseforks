@@ -1938,5 +1938,8 @@
     "files": "残っているファイル: {files}",
     "openFolder": "フォルダを開く",
     "close": "案内を閉じる"
+  },
+  "relativeTime": {
+    "justNow": "たった今"
   }
 }

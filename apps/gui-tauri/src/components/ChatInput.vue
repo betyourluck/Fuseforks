@@ -71,11 +71,11 @@ import {
   quoteCandidates,
   rankQuotes,
   restoreDraft,
-  shortTime,
   type QuoteCandidate,
   type QuoteChip,
 } from "../lib/quoteRef";
 import { carriesFiles, droppedFiles } from "../lib/fileDrop";
+import RelativeTime from "./RelativeTime.vue";
 import { listWorkDirFiles, readAttachment } from "../lib/ipc";
 import { useOrchestrator } from "../composables/useOrchestrator";
 import {
@@ -1036,7 +1036,7 @@ defineExpose({ fill, addAttachmentRef });
         </svg>
         <span class="truncate text-[11px] text-ink">{{ chip.fromName }}</span>
         <span class="shrink-0 text-[10px] text-ink-dim tabular-nums">
-          {{ shortTime(chip.tsMs) }} ·
+          <RelativeTime :ms="chip.tsMs" /> ·
           {{ $t("chatInput.quoteChars", { chars: chip.chars.toLocaleString("en-US") }) }}
         </span>
         <button
@@ -1114,7 +1114,7 @@ defineExpose({ fill, addAttachmentRef });
                   <span class="truncate text-[11px] text-ink">{{ item.fromName }}</span>
                   <span class="shrink-0 text-[10px] text-ink-dim">→ {{ quoteTarget(item) }}</span>
                   <span class="ml-auto shrink-0 text-[10px] text-ink-dim tabular-nums">
-                    {{ shortTime(item.tsMs) }} ·
+                    <RelativeTime :ms="item.tsMs" /> ·
                     {{ $t("chatInput.quoteChars", { chars: item.chars.toLocaleString("en-US") }) }}
                   </span>
                 </span>

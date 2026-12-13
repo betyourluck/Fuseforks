@@ -140,6 +140,7 @@ Fuseforks/
             ├── lib/fileDrop.ts      File drag-and-drop (is this drag carrying files / the window guard that stops drops outside the input)
             ├── lib/pathComplete.ts  Trigger detection for `@` / `@@`, plus ranking and commit for path completion
             ├── lib/quoteRef.ts      Message references (`@@`): candidates, ranking, chips, restoring the draft after a failed send (pure functions)
+            ├── lib/relativeTime.ts  Relative timestamps: buckets and formatting ("36 minutes ago"; pure functions)
             ├── lib/skills.ts        Skill candidates for a leading `/` in the input box, splitting it off when sending, usable skills and catalog size (pure functions; Spec 83)
             ├── lib/scheduleProbe.ts Pre-check display rules (pure functions; returns dictionary keys)
             ├── lib/scheduleDraft.ts Schedule form draft ⇄ wire round-trip (pure functions; the editing entry)
@@ -170,6 +171,7 @@ Fuseforks/
             ├── composables/useUiSettings.ts     This-screen settings (stored on the device)
             ├── composables/useChatClear.ts      Clearing the chat view (display only, per conversation)
             ├── composables/useWaveClear.ts      Clearing the Work Status view (display only, finished waves only)
+            ├── composables/useNow.ts      The single clock that moves relative timestamps forward (every 30 s, only while a component reads it)
             ├── composables/useHiddenGroups.ts   The set of hidden groups (stored on the device, [Spec 51](specs/51_agent-groups.md))
             ├── composables/useKizunaDrop.ts     the shared part of dropping a servant onto Kizuna to draw a tie (used by list cards and rail icons)
             ├── composables/useBatchRun.ts       the targets and role the batch start / stop button reads (used by the list header and the rail)
@@ -186,6 +188,7 @@ Fuseforks/
                 ├── PlanWavePane.vue                   Center-bottom: Work Status tab (plan execution trace)
                 ├── BlackboardPane.vue / BottomPaneTabs.vue   Center-bottom: Blackboard tab (shared working notes)
                 ├── ChatPanel.vue / ChatInput.vue      Right: conversation (speech bubbles)
+                ├── RelativeTime.vue                   Relative timestamp (date and time on hover)
                 ├── GroundingNote.vue                  Grounding provenance attached to utterances
                 ├── AgentSettingsDialog.vue / MarkdownEditor.vue   Modal: settings
                 ├── ModelTemplateDialog.vue            Modal: model templates
@@ -402,6 +405,8 @@ Entries and exits stream into the conversation log in the same format as chat no
 Since tool results disappear inside prompts, viewing only utterances makes it indistinguishable from "side effects occurring silently in the background." They appear as a thin, muted single line stating "Agent executed grep", with failures distinguished by color. They are interleaved because the two are causally linked — the workflow where an agent asked to "investigate" runs grep three times before answering only appears in that sequence. Agent cards also display "Recent Tools" (which represents "what this individual is doing right now" rather than historical logs).
 
 Each utterance includes a **copy button** underneath; clicking it copies the body text (Markdown source prior to rendering) to the clipboard. **Hops (transfer counts) are relegated to a hover over the timestamp** — while important as fuel to prevent infinite loops, they are diagnostic data and unsuited for permanent display.
+
+**Timestamps are relative** ("36 minutes ago", "3 hours ago", "2 days ago", "4 months ago", "1 year ago"; under a minute is "just now"; 2026-12-14). Messages, tool rows, notice rows, quote chips, and the `@@` chips and candidates in the input box all go through the same component (`RelativeTime.vue`). **Hovering shows the date and time as `YYYY-MM-DD HH:MM:SS`**, which does not follow the display language — like the status bar clock, it lets you find the matching line in `fuseforks.log` from a screenshot. On a message, the forward count follows the date and time. Buckets count elapsed time (30 days is a month, 365 days is a year) and are never folded into calendar words like "yesterday" or "last year". One clock on the screen (every 30 seconds) moves the display forward, and only the timestamp component reads it, so the whole conversation is not re-rendered.
 
 **During response generation, a "typing..." bubble (three-dot animation) appears.**
 The core streams the start and end of utterance processing as paired `agentTyping` events, and the UI displays the bubble only during that window. Because processing including LLM calls can take tens of seconds, its absence would make it impossible to distinguish between "not received" and "thinking".

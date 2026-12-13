@@ -1938,5 +1938,8 @@
     "files": "仍然存在的文件：{files}",
     "openFolder": "打开文件夹",
     "close": "关闭提示"
+  },
+  "relativeTime": {
+    "justNow": "刚刚"
   }
 }

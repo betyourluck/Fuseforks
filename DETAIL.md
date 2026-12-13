@@ -140,6 +140,7 @@ Fuseforks/
             ├── lib/fileDrop.ts      ファイルのドラッグ&ドロップ（ファイルを運ぶドラッグの判定 / 入力欄の外のドロップを止める窓の守り）
             ├── lib/pathComplete.ts  入力欄の `@` / `@@` のトリガ検出と、パス補完の順位付け・確定
             ├── lib/quoteRef.ts      会話の参照（`@@`）の候補・順位・チップ・送信失敗時の下書きの復元（純関数）
+            ├── lib/relativeTime.ts  時刻の相対表示の区分と整形（「36 分前」。純関数）
             ├── lib/skills.ts        スキルの候補（入力欄の先頭の `/`）・送るときの切り分け・選べるスキルと目録の字数（純関数。Spec 83）
             ├── lib/scheduleProbe.ts 前判定の表示規則（純関数。辞書の鍵を返す）
             ├── lib/scheduleDraft.ts 予定フォームの下書き ⇄ ワイヤ型の往復（純関数。編集の入口）
@@ -170,6 +171,7 @@ Fuseforks/
             ├── composables/useUiSettings.ts     この画面の設定（端末に保存）
             ├── composables/useChatClear.ts      会話ペインの表示クリア（表示だけ・会話ごと）
             ├── composables/useWaveClear.ts      作業状況タブの表示クリア（表示だけ・終わった波だけ）
+            ├── composables/useNow.ts      相対表示を進める画面に 1 つの時計（30 秒ごと・読む部品があるときだけ動く）
             ├── composables/useHiddenGroups.ts   隠しているグループの集合（端末に保存。[Spec 51](specs/51_agent-groups.md)）
             ├── composables/useKizunaDrop.ts     サーヴァントを絆の地図へ落として絆を張る共有部分（一覧のカードと縦バーのアイコンが使う）
             ├── composables/useBatchRun.ts       一括起動 / 一括停止のボタンが読む対象と役（一覧の見出しと縦バーが使う）
@@ -186,6 +188,7 @@ Fuseforks/
                 ├── PlanWavePane.vue                   中央下段: 作業状況タブ（plan の実行痕）
                 ├── BlackboardPane.vue / BottomPaneTabs.vue   中央下段: 黒板タブ（共有作業メモの閲覧と削除）
                 ├── ChatPanel.vue / ChatInput.vue      右: 会話（吹き出し）
+                ├── RelativeTime.vue                   時刻の相対表示（ホバーで日時）
                 ├── GroundingNote.vue                  発話に添えるグラウンディングの来歴
                 ├── AgentSettingsDialog.vue / MarkdownEditor.vue   モーダル: 設定
                 ├── ModelTemplateDialog.vue            モーダル: モデル
@@ -510,6 +513,14 @@ UI の状態表示は人間には見えていたが、エージェントには�
 各発話の下には**コピーボタン**があり、押すと本文（描画前の Markdown ソース）が
 クリップボードへ入る。**hop（転送回数）は時刻の hover へ退避**した — 無限往復を
 止める燃料として重要だが、常時表示としては診断情報だから。
+
+**時刻は相対表示**（「36 分前」「3 時間前」「2 日前」「4 か月前」「1 年前」。1 分未満は「たった今」。
+2026-12-14）。発話・ツール行・告知の行・参照チップと、入力欄の `@@` のチップと候補が同じ部品
+（`RelativeTime.vue`）を通る。**ホバーで `YYYY-MM-DD HH:MM:SS` の日時**が出て、言語に追従しない —
+ステータスバーの時計と同じく、撮った画面から `fuseforks.log` の行を引くため。発話の時刻では
+日時の後ろに転送回数が並ぶ。区分は経過時間で数え（30 日を 1 か月・365 日を 1 年）、
+暦の「昨日」「昨年」には畳まない。表示を進める時計は画面に 1 つ（30 秒ごと）で、
+時刻の部品だけが読むので、会話全体は描き直さない。
 
 **応答の生成中は「入力中…」バブル（3 点アニメーション）が出る。**
 発話処理の開始・終了をコアが `agentTyping` イベントで対にして流し、UI は
