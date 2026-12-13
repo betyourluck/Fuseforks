@@ -17,6 +17,8 @@
  * 触らず閉じたら `world.json` も `localStorage` も書き換わらない。
  */
 import { computed, onMounted, ref } from "vue";
+import { dialogSizeClass } from "../lib/dialogSize";
+import DialogSizeButton from "./DialogSizeButton.vue";
 import { useI18n } from "vue-i18n";
 
 import * as ipc from "../lib/ipc";
@@ -818,6 +820,9 @@ function selectPage(next: Page): void {
   if (next === "startup") void loadStartup();
   if (next === "editor") void loadEditor();
 }
+
+/** 最大化しているか（見出しの `DialogSizeButton`）。開くたびに通常の大きさから始まる。 */
+const maximized = ref(false);
 </script>
 
 <template>
@@ -826,10 +831,12 @@ function selectPage(next: Page): void {
     @click.self="emit('close')"
   >
     <div
-      class="flex h-[560px] w-[760px] flex-col overflow-hidden rounded-lg border border-line bg-surface-1 shadow-2xl"
+      class="flex flex-col overflow-hidden border border-line bg-surface-1 shadow-2xl"
+      :class="dialogSizeClass('h-[560px] w-[760px]', maximized)"
     >
       <header class="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2.5 text-xs">
         <h2 class="flex-1 font-semibold">{{ $t("settings.title") }}</h2>
+        <DialogSizeButton v-model="maximized" />
         <button
           class="px-1 text-ink-dim hover:text-ink"
           :aria-label="$t('settings.close')"

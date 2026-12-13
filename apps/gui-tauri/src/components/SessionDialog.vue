@@ -14,6 +14,8 @@
  * 取り直しは一覧が開いている間だけ（`lib/sessionBusy.ts`）。
  */
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { dialogSizeClass } from "../lib/dialogSize";
+import DialogSizeButton from "./DialogSizeButton.vue";
 import { useI18n } from "vue-i18n";
 
 import { askConfirm } from "../composables/useConfirm";
@@ -264,6 +266,9 @@ function onRenameKey(event: KeyboardEvent): void {
     renameDraft.value = null;
   }
 }
+
+/** 最大化しているか（見出しの `DialogSizeButton`）。開くたびに通常の大きさから始まる。 */
+const maximized = ref(false);
 </script>
 
 <template>
@@ -276,10 +281,12 @@ function onRenameKey(event: KeyboardEvent): void {
     @click.self="emit('close')"
   >
     <div
-      class="flex h-[600px] w-[880px] flex-col overflow-hidden rounded-lg border border-line bg-surface-1 shadow-2xl"
+      class="flex flex-col overflow-hidden border border-line bg-surface-1 shadow-2xl"
+      :class="dialogSizeClass('h-[600px] w-[880px]', maximized)"
     >
       <header class="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2.5 text-xs">
         <h2 class="flex-1 font-semibold">{{ $t("session.title") }}</h2>
+        <DialogSizeButton v-model="maximized" />
         <button class="px-1 text-ink-dim hover:text-ink" @click="emit('close')">✕</button>
       </header>
 

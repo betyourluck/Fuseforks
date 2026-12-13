@@ -395,7 +395,9 @@
   },
   "common": {
     "close": "Close",
-    "save": "Save"
+    "save": "Save",
+    "dialogMaximize": "Maximize",
+    "dialogRestore": "Restore size"
   },
   "confirm": {
     "yes": "Yes",

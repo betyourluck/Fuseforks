@@ -121,6 +121,7 @@ Fuseforks/
             ├── lib/fileDrop.ts      文件拖放（判定拖动是否携带文件 / 阻止输入栏之外拖放的窗口防护）
             ├── lib/pathComplete.ts  输入框的 `@` 路径补全（触发检测 / 排序 / 确定）
             ├── lib/relativeTime.ts  时刻相对显示的区分与格式化（“36分钟前”。纯函数）
+            ├── lib/dialogSize.ts    对话框的大小（常规尺寸 + 收进窗口的上限 / 最大化。类名字面量）
             ├── lib/scheduleProbe.ts 前置判定的显示规则（纯函数。返回字典的键）
             ├── lib/scheduleDraft.ts 定时任务表单草稿 ⇄ 连线类型的往返（纯函数。编辑入口）
             ├── lib/contextUsage.ts  上下文使用率圆环的比例与颜色（纯函数。[Spec 49](specs/49_context-usage-ring.md)）
@@ -169,6 +170,7 @@ Fuseforks/
                 ├── ModelTemplateDialog.vue            模态框: 模型
                 ├── BatchWorkDirDialog.vue             模态框: 批量切换工作目录（自列表页脚）
                 ├── OrdinanceDialog.vue / McpDialog.vue / ScheduleDialog.vue   模态框: 条例 / MCP / 定时任务
+                ├── DialogSizeButton.vue               对话框的最大化 / 恢复（位于 `✕` 左侧。标题栏的 7 个・仆从设置・模型注册・会话列表。最大化后占满标题栏以下的窗口・每次打开都从常规大小开始）
                 ├── McpSecretsButton.vue / McpSecretsDialog.vue   模态框: MCP 的密钥值（从共享 MCP 与仆从的 mcp.json 标签打开）
                 ├── McpOAuthControls.vue      MCP 状态行中的 OAuth（授权 / 取消 / 撤销授权）
                 ├── SettingsDialog.vue / SessionDialog.vue    模态框: 系统设置 / 会话列表

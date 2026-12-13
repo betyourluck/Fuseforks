@@ -395,7 +395,9 @@
   },
   "common": {
     "close": "关闭",
-    "save": "保存"
+    "save": "保存",
+    "dialogMaximize": "最大化",
+    "dialogRestore": "恢复原始大小"
   },
   "confirm": {
     "yes": "是",

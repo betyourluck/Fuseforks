@@ -10,6 +10,8 @@
  * 保存すると**次の発話から**全エージェントに反映される（再起動不要）。
  */
 import { computed, onMounted, ref } from "vue";
+import { dialogSizeClass } from "../lib/dialogSize";
+import DialogSizeButton from "./DialogSizeButton.vue";
 import { Translation as I18nT, useI18n } from "vue-i18n";
 
 import CodeEditor from "./CodeEditor.vue";
@@ -85,6 +87,9 @@ async function requestClose(): Promise<void> {
   }
   emit("close");
 }
+
+/** 最大化しているか（見出しの `DialogSizeButton`）。開くたびに通常の大きさから始まる。 */
+const maximized = ref(false);
 </script>
 
 <template>
@@ -93,10 +98,12 @@ async function requestClose(): Promise<void> {
     @click.self="requestClose"
   >
     <div
-      class="flex h-[560px] w-[680px] flex-col overflow-hidden rounded-lg border border-line bg-surface-1 shadow-2xl"
+      class="flex flex-col overflow-hidden border border-line bg-surface-1 shadow-2xl"
+      :class="dialogSizeClass('h-[560px] w-[680px]', maximized)"
     >
       <header class="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2.5 text-xs">
         <h2 class="flex-1 font-semibold">{{ $t("ordinance.title") }}</h2>
+        <DialogSizeButton v-model="maximized" />
         <button class="px-1 text-ink-dim hover:text-ink" @click="requestClose">✕</button>
       </header>
 

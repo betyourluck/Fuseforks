@@ -7,6 +7,8 @@
  * 表示できるのは「登録済みかどうか」だけ（failures.md #1 / #2）。
  */
 import { computed, ref, watch } from "vue";
+import { dialogSizeClass } from "../lib/dialogSize";
+import DialogSizeButton from "./DialogSizeButton.vue";
 import { useI18n } from "vue-i18n";
 
 import * as ipc from "../lib/ipc";
@@ -683,6 +685,9 @@ function onTemperature(raw: string): void {
   if (!draft.value) return;
   draft.value.temperature = raw.trim() === "" ? null : Number(raw);
 }
+
+/** 最大化しているか（見出しの `DialogSizeButton`）。開くたびに通常の大きさから始まる。 */
+const maximized = ref(false);
 </script>
 
 <template>
@@ -691,7 +696,8 @@ function onTemperature(raw: string): void {
     @click.self="emit('close')"
   >
     <div
-      class="flex h-[560px] w-[760px] overflow-hidden rounded-lg border border-line bg-surface-1 shadow-2xl"
+      class="flex overflow-hidden border border-line bg-surface-1 shadow-2xl"
+      :class="dialogSizeClass('h-[560px] w-[760px]', maximized)"
     >
       <!-- 一覧 -->
       <div class="flex w-56 shrink-0 flex-col border-r border-line">
@@ -753,6 +759,7 @@ function onTemperature(raw: string): void {
           <h3 class="flex-1 truncate font-semibold">
             {{ draft ? draft.name : (current?.name ?? $t("modelTemplate.selectPrompt")) }}
           </h3>
+          <DialogSizeButton v-model="maximized" />
           <button class="px-1 text-ink-dim hover:text-ink" @click="emit('close')">
             ✕
           </button>

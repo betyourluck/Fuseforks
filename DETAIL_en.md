@@ -141,6 +141,7 @@ Fuseforks/
             ├── lib/pathComplete.ts  Trigger detection for `@` / `@@`, plus ranking and commit for path completion
             ├── lib/quoteRef.ts      Message references (`@@`): candidates, ranking, chips, restoring the draft after a failed send (pure functions)
             ├── lib/relativeTime.ts  Relative timestamps: buckets and formatting ("36 minutes ago"; pure functions)
+            ├── lib/dialogSize.ts    Dialog size (normal size + a cap that keeps it inside the window / maximized; class literals)
             ├── lib/skills.ts        Skill candidates for a leading `/` in the input box, splitting it off when sending, usable skills and catalog size (pure functions; Spec 83)
             ├── lib/scheduleProbe.ts Pre-check display rules (pure functions; returns dictionary keys)
             ├── lib/scheduleDraft.ts Schedule form draft ⇄ wire round-trip (pure functions; the editing entry)
@@ -195,6 +196,7 @@ Fuseforks/
                 ├── BatchWorkDirDialog.vue             Modal: change work folders together (from the list footer)
                 ├── OrdinanceDialog.vue / McpDialog.vue / ScheduleDialog.vue   Modal: ordinance / MCP / schedule
                 ├── SettingsDialog.vue / SessionDialog.vue    Modal: system settings / conversation list
+                ├── DialogSizeButton.vue               Maximize / restore a dialog (left of `✕`; the 7 title-bar dialogs, servant settings, model templates, conversation list. Maximized fills the window below the title bar; each opening starts at the normal size)
                 ├── CausalTimelineDialog.vue           Modal: one request's flow chart (opened from a request message in the conversation pane; Spec 80)
                 ├── ImageGenSettingsPage.vue               System settings > Integration > Image generation (Spec 76)
                 ├── ImagePreview.vue                       Click an image in the chat to view it window-sized (rendered into body)

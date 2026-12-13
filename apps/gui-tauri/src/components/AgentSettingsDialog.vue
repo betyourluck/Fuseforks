@@ -11,6 +11,8 @@
  * コアの検査に引っかかる。
  */
 import { computed, ref, watch } from "vue";
+import { dialogSizeClass } from "../lib/dialogSize";
+import DialogSizeButton from "./DialogSizeButton.vue";
 import { useI18n } from "vue-i18n";
 import { join } from "@tauri-apps/api/path";
 import { openPath } from "@tauri-apps/plugin-opener";
@@ -434,6 +436,9 @@ async function loadImageGenActive(): Promise<void> {
 }
 
 void loadImageGenActive();
+
+/** 最大化しているか（見出しの `DialogSizeButton`）。開くたびに通常の大きさから始まる。 */
+const maximized = ref(false);
 </script>
 
 <template>
@@ -442,7 +447,8 @@ void loadImageGenActive();
     @click.self="requestClose"
   >
     <div
-      class="flex h-[640px] w-[880px] overflow-hidden rounded-lg border border-line bg-surface-1 shadow-2xl"
+      class="flex overflow-hidden border border-line bg-surface-1 shadow-2xl"
+      :class="dialogSizeClass('h-[640px] w-[880px]', maximized)"
     >
       <!-- 左: 設定フォーム -->
       <div class="flex w-[340px] shrink-0 flex-col border-r border-line">
@@ -936,6 +942,7 @@ void loadImageGenActive();
           class="flex shrink-0 items-center border-b border-line px-3 py-2.5 text-xs"
         >
           <h3 class="flex-1 font-semibold">{{ $t("agentSettings.configFiles") }}</h3>
+          <DialogSizeButton v-model="maximized" />
           <button class="px-1 text-ink-dim hover:text-ink" @click="requestClose">
             ✕
           </button>

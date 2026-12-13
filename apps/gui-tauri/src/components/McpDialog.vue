@@ -16,6 +16,8 @@
  * 「共通の分だけ」と読まれた（2026-10-08）。サーヴァントの mcp.json タブからも同じものを開く。
  */
 import { computed, onMounted, ref } from "vue";
+import { dialogSizeClass } from "../lib/dialogSize";
+import DialogSizeButton from "./DialogSizeButton.vue";
 import { Translation as I18nT, useI18n } from "vue-i18n";
 
 import CodeEditor from "./CodeEditor.vue";
@@ -144,6 +146,9 @@ async function requestClose(): Promise<void> {
   }
   emit("close");
 }
+
+/** 最大化しているか（見出しの `DialogSizeButton`）。開くたびに通常の大きさから始まる。 */
+const maximized = ref(false);
 </script>
 
 <template>
@@ -152,7 +157,8 @@ async function requestClose(): Promise<void> {
     @click.self="requestClose"
   >
     <div
-      class="flex h-[640px] w-[760px] flex-col overflow-hidden rounded-lg border border-line bg-surface-1 shadow-2xl"
+      class="flex flex-col overflow-hidden border border-line bg-surface-1 shadow-2xl"
+      :class="dialogSizeClass('h-[640px] w-[760px]', maximized)"
     >
       <header class="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2.5 text-xs">
         <h2 class="flex-1 font-semibold">{{ $t("mcp.title") }}</h2>
@@ -164,6 +170,7 @@ async function requestClose(): Promise<void> {
         >
           {{ busy ? $t("mcp.connecting") : $t("mcp.reconnect") }}
         </button>
+        <DialogSizeButton v-model="maximized" />
         <button class="px-1 text-ink-dim hover:text-ink" @click="requestClose">✕</button>
       </header>
 

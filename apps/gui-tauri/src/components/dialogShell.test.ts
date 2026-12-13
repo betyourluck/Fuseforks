@@ -27,9 +27,22 @@ import { fileURLToPath } from "node:url";
 const TITLE_BAR_DIALOGS = [
   "OrdinanceDialog",
   "RoleDialog",
+  "SkillDialog",
+  "CommandApprovalDialog",
   "McpDialog",
   "ScheduleDialog",
+  "SettingsDialog",
 ] as const;
+
+/**
+ * 説明の帯を持たないダイアログと、その理由（2026-12-14 に一覧へ 3 つ足したときに数えた）。
+ * システム設定は左メニューが目録で、説明はページごとに出す。コマンド承認は説明を本文の先頭に
+ * 書いている — 上の「なぜ要るか」が防ぎたい形そのものだが、見た目を変える判断なので別に扱う。
+ */
+const BAND_EXEMPT: Partial<Record<(typeof TITLE_BAR_DIALOGS)[number], string>> = {
+  SettingsDialog: "左メニューが目録で、説明はページごとに出す",
+  CommandApprovalDialog: "説明は本文の先頭（揃えるかは未判断）",
+};
 
 function source(name: string): string {
   return readFileSync(fileURLToPath(new URL(`./${name}.vue`, import.meta.url)), "utf8");
@@ -48,7 +61,7 @@ describe("タイトルバーのダイアログの外枠", () => {
     );
   });
 
-  it.each(TITLE_BAR_DIALOGS)("%s: 見出しの直下に説明の帯がある", (name) => {
+  it.each(TITLE_BAR_DIALOGS.filter((name) => !(name in BAND_EXEMPT)))("%s: 見出しの直下に説明の帯がある", (name) => {
     // `bg-surface-0` の 1 段。ここに説明を置くのが揃った形で、本文の中へ
     // 書くと役職ダイアログのように 1 つだけ浮く。
     expect(source(name)).toContain(

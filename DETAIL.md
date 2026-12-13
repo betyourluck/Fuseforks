@@ -141,6 +141,7 @@ Fuseforks/
             ├── lib/pathComplete.ts  入力欄の `@` / `@@` のトリガ検出と、パス補完の順位付け・確定
             ├── lib/quoteRef.ts      会話の参照（`@@`）の候補・順位・チップ・送信失敗時の下書きの復元（純関数）
             ├── lib/relativeTime.ts  時刻の相対表示の区分と整形（「36 分前」。純関数）
+            ├── lib/dialogSize.ts    ダイアログの大きさ（通常の寸法 + 窓に収める上限 / 最大化。クラスの字面）
             ├── lib/skills.ts        スキルの候補（入力欄の先頭の `/`）・送るときの切り分け・選べるスキルと目録の字数（純関数。Spec 83）
             ├── lib/scheduleProbe.ts 前判定の表示規則（純関数。辞書の鍵を返す）
             ├── lib/scheduleDraft.ts 予定フォームの下書き ⇄ ワイヤ型の往復（純関数。編集の入口）
@@ -195,6 +196,7 @@ Fuseforks/
                 ├── BatchWorkDirDialog.vue             モーダル: 作業フォルダの一括切り替え（一覧のフッターから）
                 ├── OrdinanceDialog.vue / McpDialog.vue / ScheduleDialog.vue   モーダル: 条例 / MCP / 予定
                 ├── SettingsDialog.vue / SessionDialog.vue    モーダル: システム設定 / 会話一覧
+                ├── DialogSizeButton.vue               ダイアログの最大化 / 元に戻す（`✕` の左。タイトルバーの 7 個・サーヴァント編集・モデル登録・会話一覧。最大化はタイトルバーの下から窓いっぱい・開くたびに通常の大きさから）
                 ├── CausalTimelineDialog.vue           モーダル: 1 依頼の流れの図（会話ペインの依頼の発話から開く。Spec 80）
                 ├── ImageGenSettingsPage.vue               システム設定 ＞ 外部連携 ＞ 画像生成のページ（Spec 76）
                 ├── ImagePreview.vue                       会話の画像を押すと窓いっぱいに大きく見る（body へ出す）

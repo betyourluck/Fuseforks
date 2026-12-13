@@ -19,6 +19,8 @@
  * （Spec 05 で潰したのと同じ形）。
  */
 import { computed, onMounted, onUnmounted, reactive, ref } from "vue";
+import { dialogSizeClass } from "../lib/dialogSize";
+import DialogSizeButton from "./DialogSizeButton.vue";
 import { useI18n } from "vue-i18n";
 
 import * as ipc from "../lib/ipc";
@@ -288,6 +290,9 @@ function formatNextDue(task: ScheduleView): string {
     minute: "2-digit",
   });
 }
+
+/** 最大化しているか（見出しの `DialogSizeButton`）。開くたびに通常の大きさから始まる。 */
+const maximized = ref(false);
 </script>
 
 <template>
@@ -296,10 +301,12 @@ function formatNextDue(task: ScheduleView): string {
     @click.self="emit('close')"
   >
     <div
-      class="flex h-[680px] w-[1000px] flex-col overflow-hidden rounded-lg border border-line bg-surface-1 shadow-2xl"
+      class="flex flex-col overflow-hidden border border-line bg-surface-1 shadow-2xl"
+      :class="dialogSizeClass('h-[680px] w-[1000px]', maximized)"
     >
       <header class="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2.5 text-xs">
         <h2 class="flex-1 font-semibold">{{ $t("schedule.title") }}</h2>
+        <DialogSizeButton v-model="maximized" />
         <button class="px-1 text-ink-dim hover:text-ink" @click="emit('close')">✕</button>
       </header>
 

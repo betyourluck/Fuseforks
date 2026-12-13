@@ -13,6 +13,8 @@
  * - 付属のファイル（scripts/ など）はここでは編集しない。「フォルダを開く」で OS の側で扱う
  */
 import { computed, ref, watch } from "vue";
+import { dialogSizeClass } from "../lib/dialogSize";
+import DialogSizeButton from "./DialogSizeButton.vue";
 import { useI18n } from "vue-i18n";
 import { openPath } from "@tauri-apps/plugin-opener";
 
@@ -213,16 +215,21 @@ async function remove(): Promise<void> {
 async function close(): Promise<void> {
   if (await mayLeave()) emit("close");
 }
+
+/** 最大化しているか（見出しの `DialogSizeButton`）。開くたびに通常の大きさから始まる。 */
+const maximized = ref(false);
 </script>
 
 <template>
   <div class="fixed inset-0 z-40 flex items-center justify-center bg-scrim" @click.self="close">
     <div
-      class="flex h-[600px] w-[860px] flex-col overflow-hidden rounded-lg border border-line bg-surface-1 shadow-2xl"
+      class="flex flex-col overflow-hidden border border-line bg-surface-1 shadow-2xl"
+      :class="dialogSizeClass('h-[600px] w-[860px]', maximized)"
       data-skill-dialog
     >
       <header class="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2.5 text-xs">
         <h2 class="flex-1 font-semibold">{{ $t("skills.title") }}</h2>
+        <DialogSizeButton v-model="maximized" />
         <button class="px-1 text-ink-dim hover:text-ink" :aria-label="$t('skills.close')" @click="close">
           ✕
         </button>
