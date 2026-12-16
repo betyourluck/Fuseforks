@@ -14,6 +14,7 @@ pub use fuseforks_host::mcp_server;
 pub use fuseforks_host::pricing_source;
 pub use fuseforks_host::probe_approvals;
 mod launch;
+mod os_notice;
 mod editor;
 mod startup;
 mod state;
@@ -296,6 +297,7 @@ pub fn run() {
             commands::get_editor_settings,
             commands::set_editor_settings,
             commands::open_in_editor,
+            commands::show_os_notice,
             commands::get_autostart,
             commands::set_autostart,
         ])

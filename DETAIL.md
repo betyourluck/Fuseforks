@@ -128,6 +128,7 @@ Fuseforks/
         │   ├── editor.rs            発話の中のファイルの位置の解決と、外部エディタの設定（editor.json）・起動
         │   ├── autostart.rs         サインイン時の自動起動の登録・読み取り・解除（3 OS）
         │   ├── tray.rs              トレイのアイコンとメニュー（表示 / 終了）
+        │   ├── os_notice.rs         OS の通知を出し、押されたら窓を前面へ戻す（Windows / XDG）
         │   ├── launch.rs            起動時の一括起動（直列・1 体の失敗で止めない）
         │   └── commands.rs          IPC コマンド（薄い転送層）
         └── src/
@@ -1508,8 +1509,14 @@ MCP サーバー経由で外から使う村では注意が 1 つ: 既定 600 秒
 末尾から引く）。会話の表題は載せない。通知は OS の通知センターに残り、ロック画面や画面共有に映るので、答えを人に見せたくない
 場面では通知を切る。システム設定 ＞ メッセージ表示/非表示 で切れる（既定 ON）。macOS では初回に
 OS が許可を尋ねる。**Windows の開発ビルド（`target\debug` から動かしたとき）では差出人が「Windows PowerShell」になる** —
-プラグインはインストールされていない実行ではアプリの名義を名乗らない。答えが数秒で届く依頼は、窓を切り替える前に届くので鳴らないことが多い。
-判断と本文は `lib/osNotice.ts`（記号を落とすのは `lib/markdown.ts` の `markdownToPlainText`）、出す口は `lib/osNotify.ts`（`tauri-plugin-notification`）。
+インストールされていない実行ではアプリの名義を名乗らない（プラグインと同じ規則）。答えが数秒で届く依頼は、窓を切り替える前に届くので鳴らないことが多い。
+**通知を押すと窓が前面に戻る**（2026-12-17 追加）— トレイに隠していても最小化していても、窓を出して最前面でアクティブにする
+（トレイの「表示」と 2 回目の起動と同じ 1 実装）。Windows と Linux（XDG の通知サーバー）が対象で、**macOS は押したときの動きを
+つないでいない**（OS がアプリを前に出すかは確かめていない）。押したときの動きが届くのはアプリが動いている間だけ。
+判断と本文は `lib/osNotice.ts`（記号を落とすのは `lib/markdown.ts` の `markdownToPlainText`）、出す口は `lib/osNotify.ts`
+（権限の確認だけ `tauri-plugin-notification`）から IPC `show_os_notice` → `os_notice.rs`。**プラグインの `sendNotification` は使わない** —
+デスクトップ実装が押されたことを捨てるので、Windows は `tauri-winrt-notification` の `Activated`、Linux は `notify-rust` の既定のアクションを
+直接受ける。押されると `fuseforks.log` に `os notice: activated via=windows|xdg` の 1 行が出る。
 
 **発話の中のファイルの位置を開く**（2026-11-08）。バッククォートで書かれたパス（`src/foo.ts`・`src/foo.ts:42`・
 `D:\x\y.md`）と、パスの形をした Markdown リンクの行き先（`[ここ](specs/01.md)`）に点線の下線が付き、押すと

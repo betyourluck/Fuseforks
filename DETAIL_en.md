@@ -128,6 +128,7 @@ Fuseforks/
         │   ├── editor.rs            Resolving file locations in messages; external editor settings (editor.json) and launch
         │   ├── autostart.rs         Register, read and remove launch at sign-in (3 OSes)
         │   ├── tray.rs              Tray icon and menu (Show / Quit)
+        │   ├── os_notice.rs         Shows OS notifications and brings the window forward when one is clicked (Windows / XDG)
         │   ├── launch.rs            Batch start on launch (one at a time; one failure does not stop the rest)
         │   └── commands.rs          IPC commands (thin forwarding layer)
         └── src/
@@ -1220,9 +1221,16 @@ chat pane uses and line breaks become spaces; an answer in another conversation 
 conversation). The conversation's title is never included. The OS keeps notifications in its notification centre and
 shows them on the lock screen and in screen shares, so turn notifications off when answers must not be seen. Turn it off under System settings > Message visibility (on by default). macOS asks for
 permission the first time. **On a Windows development build (run from `target\debug`) the sender shows as
-"Windows PowerShell"** — the plugin does not claim the app's identity when the app is not installed. A request
+"Windows PowerShell"** — the app's identity is not claimed when the app is not installed (the same rule as the plugin). A request
 answered within a few seconds usually arrives before you switch away, so it does not notify. The rules live in
-`lib/osNotice.ts` and the sending in `lib/osNotify.ts` (`tauri-plugin-notification`).
+`lib/osNotice.ts` and the sending in `lib/osNotify.ts` (only the permission check uses `tauri-plugin-notification`), which calls
+the IPC `show_os_notice` → `os_notice.rs`. **Clicking a notification brings the window forward** (added 2026-12-17) — shown,
+restored and focused even when hidden in the tray or minimized (the same code as the tray's Show and a second launch).
+This covers Windows and Linux (XDG notification servers); **on macOS a click is not wired up** (whether the OS brings
+the app forward is untested). A click is only received while the app is running. The plugin's `sendNotification` is not
+used because its desktop implementation discards the click: on Windows the `Activated` event of `tauri-winrt-notification`
+and on Linux the default action of `notify-rust` are received directly. A click writes `os notice: activated via=windows|xdg`
+to `fuseforks.log`.
 
 **Opening file locations in messages** (2026-11-08). Paths written in backticks (`src/foo.ts`,
 `src/foo.ts:42`, `D:\x\y.md`) and Markdown links whose target looks like a path (`[here](specs/01.md)`)

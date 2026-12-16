@@ -1418,7 +1418,11 @@ enums:
           200 字を載せる** (2026-12-07 追加。記号は描画と同じ解析器 markdownToPlainText で落とし、空白は
           1 つに畳む。開いていない会話の答えは sessionUpdated が本文を運ばないので session_preview の末尾から
           その個体の利用者宛ての最後の発話を引く — sessionUpdated に本文を足していない)。会話の表題は
-          載せない (通知センターに残り、ロック画面や画面共有に映る)。既定 true なのは、前面にいる間は鳴らないので見え方が黙って
+          載せない (通知センターに残り、ロック画面や画面共有に映る)。**通知を押すと窓を前面へ戻す**
+          (2026-12-17 追加。Windows = tauri-winrt-notification の Activated / XDG = notify-rust の既定のアクション
+          default。macOS はプラグインのままで押したときの動きをつないでいない。出す口は IPC show_os_notice →
+          os_notice.rs で、プラグインの sendNotification は押されたことを捨てるので使わない。押されると
+          os notice: activated via=… を 1 行)。既定 true なのは、前面にいる間は鳴らないので見え方が黙って
           変わらないから (autoFitOnResize を false にした理由が当たらない)) /
           theme ("dark" | "light"。2026-08-05 追加)。表示の都合であって
           村の状態ではない (usePaneLayout の「表示の都合は localStorage」と同じ棚) /

@@ -2204,3 +2204,12 @@ pub fn open_in_editor(
         .map_err(|_| "設定の棚を開けませんでした".to_owned())?;
     crate::editor::open_in_editor(&settings, &path, line)
 }
+
+/// OS の通知を出す（2026-12-17）。押されたら窓を前面へ戻す — 中身は [`crate::os_notice`]。
+/// 出すかの判断・見出し・本文・権限の確認は画面側（`lib/osNotice.ts` / `lib/osNotify.ts`）。
+///
+/// **`async` で受ける** — Linux は D-Bus の呼び出しで、Windows は WinRT の呼び出しで塞がる。
+#[tauri::command(async)]
+pub fn show_os_notice(app: tauri::AppHandle, title: String, body: Option<String>) -> Result<(), String> {
+    crate::os_notice::show(&app, &title, body.as_deref())
+}

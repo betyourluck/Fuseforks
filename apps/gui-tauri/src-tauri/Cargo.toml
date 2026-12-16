@@ -57,10 +57,18 @@ tauri-plugin-single-instance = "2.4.3"
 windows-registry = "0.6"
 # エラーの型（HRESULT のコード）を名指しするため。windows-registry は Error を公開していない。
 windows-result = "0.4"
+# 通知を押したら窓を前面へ（2026-12-17）。プラグインの Windows 実装が下で使っているクレートで、
+# ロックに既に在る。プラグインは押されたイベントを捨てるので、Activated を受けるためにここで直接呼ぶ。
+tauri-winrt-notification = "0.8"
 
 # macOS（LaunchAgent）と Linux（XDG）は auto-launch 0.6。Windows の依存には入れない。
 [target.'cfg(not(windows))'.dependencies]
 auto-launch = "0.6"
+
+# 通知を押したら窓を前面へ（2026-12-17）。XDG の既定のアクションを待つ。プラグインが使っている
+# notify-rust と同じクレート（ロックに既に在る）。macOS はプラグインのままなので入れない。
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+notify-rust = "4"
 
 # リリースプロファイルはワークスペースルートで定義している
 # （非ルートパッケージの [profile] は無視されるため）。

@@ -249,6 +249,13 @@ export const setEditorSettings = (settings: EditorSettings) =>
 export const openInEditor = (path: string, line: number | null) =>
   call<void>("open_in_editor", { path, line });
 
+/**
+ * OS の通知を出す（2026-12-17）。押されたら窓を前面へ戻すのは Rust 側（`os_notice.rs`）—
+ * プラグインの `sendNotification` は押されたことを受け取れない。本文が無ければ見出しだけ。
+ */
+export const showOsNotice = (title: string, body: string | null) =>
+  call<void>("show_os_notice", { title, body });
+
 /** サインイン時の自動起動の状態。**OS の登録そのものを読む**（Spec 69 D4）。 */
 export const getAutostart = () => call<AutostartView>("get_autostart");
 

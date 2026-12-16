@@ -56,10 +56,26 @@ describe("OS の通知の配線", () => {
     expect(fn![0]).toMatch(/\{\n {2}try \{[\s\S]*\} catch \(error\) \{/);
   });
 
-  it("通知を出す口は本文をプラグインへ渡す", () => {
+  it("通知を出す口は本文を Rust の口へ渡し、プラグインでは出さない", () => {
     const notify = read("./osNotify.ts");
     expect(notify).toContain("export async function sendOsNotice(title: string, body?: string)");
-    expect(notify).toContain("sendNotification(body === undefined ? { title } : { title, body })");
+    expect(notify).toContain("await showOsNotice(title, body ?? null)");
+    // プラグインの sendNotification は押されたことを捨てる（窓を前面へ戻せない）。
+    expect(notify).not.toMatch(/\bsendNotification\b/);
+    expect(read("./ipc.ts")).toContain('call<void>("show_os_notice", { title, body })');
+  });
+
+  it("通知を押したら窓を前面へ戻す（Windows と XDG）", () => {
+    const rs = read("../../src-tauri/src/os_notice.rs");
+    const win = /#\[cfg\(windows\)\]\nmod platform \{[\s\S]*?\n\}/.exec(rs);
+    expect(win, "Windows の腕が無い").not.toBeNull();
+    expect(win![0]).toMatch(/\.on_activated\(move \|_action\| \{\n\s*super::note_activated\("windows"\);\n\s*crate::tray::show_main\(&handle\);/);
+    const xdg = /#\[cfg\(all\(unix, not\(target_os = "macos"\)\)\)\]\nmod platform \{[\s\S]*?\n\}/.exec(rs);
+    expect(xdg, "XDG の腕が無い").not.toBeNull();
+    expect(xdg![0]).toContain(".action(super::DEFAULT_ACTION, super::DEFAULT_ACTION)");
+    expect(xdg![0]).toMatch(/if super::is_body_click\(action\) \{\n\s*super::note_activated\("xdg"\);\n\s*crate::tray::show_main\(&handle\);/);
+    const lib = read("../../src-tauri/src/lib.rs");
+    expect(lib).toContain("commands::show_os_notice,");
   });
 
   it("設定は既定 ON で、ユーザーインターフェースのページから切れる", () => {
