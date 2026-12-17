@@ -994,7 +994,8 @@ repos/betyourluck/winget-pkgs/git/refs/heads/master -f sha=<本家の先頭> -F 
 0.7.9 = PR #500717（2026-12-08 20:32 UTC 提出 = publish の 42 秒後。wingetcreate で通った。2026-12-09 02:02 UTC マージ = publish の 5 時間 31 分後）/
 0.8.0 = PR #501787（2026-12-09 18:51 UTC 提出 = publish の 45 秒後。wingetcreate で通った。2026-12-10 00:59 UTC マージ = publish の 6 時間 9 分後）/
 0.8.1 = PR #504794（2026-12-12 20:59 UTC 提出 = publish の 40 秒後。wingetcreate で通った。2026-12-12 22:14 UTC マージ = publish の 1 時間 16 分後）/
-0.8.2 = PR #505718（2026-12-13 23:40 UTC 提出 = publish の 44 秒後。wingetcreate で通った。2026-12-14 00:41 UTC マージ = publish の 1 時間 2 分後）。** 所要を測れた update PR
+0.8.2 = PR #505718（2026-12-13 23:40 UTC 提出 = publish の 44 秒後。wingetcreate で通った。2026-12-14 00:41 UTC マージ = publish の 1 時間 2 分後）/
+0.8.3 = PR #509125（2026-12-17 05:19 UTC 提出 = publish の 41 秒後。wingetcreate で通った。マージ待ち）。** 所要を測れた update PR
 （0.1.12 / 0.2.0〜0.2.5 / 0.3.2〜0.3.7 / 0.4.0 / 0.5.0 / 0.6.0〜0.6.9 / 0.7.0〜0.7.9 / 0.8.0〜0.8.2）は、**0.3.4 を除く全部が 46 分〜6 時間 9 分・
 中央値 1 時間前後、0.3.4 だけ 29 時間**。自動検証は毎回 1 時間以内に終わり、幅を作っているのは人の承認の待ち。
 **古い版は壊れずに止まる**（エラーが出ないので気づく契機が無い）ので、
@@ -3368,6 +3369,12 @@ lib・doc / host・CLI・GUI / core の結合テストの前半 / 後半に分�
 開閉は保存しない。規則は `lib/groundingFold.ts`（`GROUNDING_FOLD_OVER` = 10）、単体 5 + 走査 `groundingFoldWiring.test.ts` 5、変異 5 回とも予測どおり、
 vitest 1,530。**踏んだ形**: `$t` の引数は `Record<string, unknown>` で、`interface` は添字の型を持たないので渡せない（vitest は通り vue-tsc が落ちる。
 型の別名にした）。**実機で確認済み**（同日利用者「実機で確認した」。項目ごとの内訳は聞いていない。画面の表示なのでログに行は無い）。
+
+**同日 `v0.8.3` = `b18d230` を 4 経路で配った**（通知のクリック・Spec 84・`muse-image-2.0`・グラウンディングの畳みが初めて配布物に入った。
+タグ履歴が正。publish 05:18:54 UTC / winget PR #509125 / tap `29f8e92`）。同日、通知のクリック・Spec 83 の P5・アプリでの `muse-image-2.0`・
+グラウンディングの畳みを利用者が実機で確かめ、それぞれの節に書き戻した。**次の一手**: winget 0.8.3（PR #509125）のマージ確認 → タグ履歴と
+winget の節へ書き戻し / 未修正のまま残る 2 件（MCP の `isError` が `tool:` 行で `ok=true`・転送した依頼を次の `ask` に入れ直す）/
+転送で渡ったターンへ差し込みを広げるか（Spec 84 裁定 3 の見直し・未起票）。
 
 ## 現在地（2026-12-14 更新）
 
@@ -5817,6 +5824,18 @@ P4 は D12 どおり単独コミット = revert 単位が撤去に一致）。
   **タグは利用者、publish・winget・tap は Neo** — winget 0.7.3 = PR #491181（`gh repo sync` → `wingetcreate update … --out` で生成して確かめてから
   `wingetcreate submit --token`。`InstallerLocale` 無し・ProductCode は `{6A5AC8BF-…}`・`InstallerSha256` は Release の digest と一致。13:47:51 UTC 提出 =
   publish の 52 秒後。14:39:51 UTC マージ = publish の 53 分後）/ tap `e0ea261`（sha256 は Release API の `digest`）/ LP は `releases/latest` なので触らない
+- **`v0.8.3` = `b18d230`（2026-12-17 JST タグ。22 コミット・うちコードは 6 本 — OS の通知を押したら窓を前面へ（`79ba083`）/
+  [Spec 84](specs/84_mid-turn-steering.md)（作業中の発話を今のターンへ渡す）の P1・P2 / Meta の画像生成で `muse-image-2.0`（`7ee40bd`）/
+  Spec 84 の予算切れの周のテスト / グラウンディングの来歴を件数が多いときだけ畳む（`1b6f6d3`））**。3 OS 緑（1 度目で通った・約 35 分）・
+  アセット 7 件・publish 2026-12-17 05:18:54 UTC。**XDG の通知の腕（`os_notice.rs` の非 Windows・非 macOS の分岐）はこの CI が初めて組み、
+  ubuntu も通った**（手では動かしていない）。パスにもプロセスにも触れていないので Docker の Linux では回していない。ノートは英・中・日の 3 部で、
+  主題は作業中の発話の差し込み、「利用者が負う条件」6 つ（関係のない用件も今のターンに入り、トークン制限はその依頼のもの / 転送し終えた個体と
+  委譲された仕事をしている個体には訂正が届かない（答えが 2 つ・同じ作業が 2 回）/ モデルを 1 回呼ぶだけのターンは直せない / 印はメモリだけ /
+  新しい送り先は無い（`muse-image-2.0` は同じ Meta のホストの別の口）/ 手で確かめたのは Windows の開発ビルド — 2.0 の正方形・Linux の通知・
+  旧い版で同じ村を開くことは試していない）。キャラクター名は出していない。**タグと push は利用者、ノート・publish・winget・tap は Neo** —
+  winget 0.8.3 = PR #509125（`gh repo sync` → `wingetcreate update … --out` で生成して確かめてから `wingetcreate submit --token`。
+  `InstallerLocale` 無し・ProductCode は `{9DBDBB51-…}`・`InstallerSha256` は Release の digest と一致。05:19:35 UTC 提出 = publish の 41 秒後）/
+  tap `29f8e92`（sha256 は Release API の `digest`）/ LP は `releases/latest` なので触らない
 - **`v0.8.2` = `3148c8a`（2026-12-14 JST タグ。6 コミット・うちコードは 2 本 — 会話ペインの時刻の相対表示（`da9d86d`）/ ダイアログの最大化ボタンと
   最小の窓でのはみ出しの手当て（`a0214f3`））**。3 OS 緑（1 度目で通った）・アセット 7 件・publish 2026-12-13 23:39:26 UTC。パスにもプロセスにも触れていないので
   Docker の Linux では回していない。ノートは英・中・日の 3 部で、主題は 2 つ（相対表示 / 最大化）、直したことにはみ出し、「利用者が負う条件」3 つ（ほかの場所の時刻は
