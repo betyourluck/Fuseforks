@@ -3353,13 +3353,14 @@ CI が初めて組む版になる**（この端末ではコンパイルしてい
 lib・doc / host・CLI・GUI / core の結合テストの前半 / 後半に分け、間で `target/debug/deps` の `*.exe` と `*.pdb` を消す。
 次の一手は節の冒頭の「今日の締め」が正。
 
-**同日、Meta の画像生成で `muse-image-2.0` を使えるようにした**（利用者の報告。Spec 76 の末尾の「続報」が正。**未コミット**）。
+**同日、Meta の画像生成で `muse-image-2.0` を使えるようにした**（利用者の報告。Spec 76 の末尾の「続報」が正。`7ee40bd` / `c7a6356`）。
 `muse-image-2.0` は Responses API に無く、Fuseforks は Meta を常に `/v1/responses` へ送っていた。Lorekeel（Kataribe の未コミットの差分）と
 同じ形へ — モデル名が `muse-image-1` で始まらなければ Images API（`/v1/images/generations` / `edits`・JSON・寸法は 1600x1600 / 1920x1280 /
 1280x1920 を明示・`tool_enablement` は 3 つとも false）。判定は `image_gen::meta_uses_images_api` の 1 実装。既定のモデル（`muse-image-1.0`）・
 1 系の形・解像度の欄が Meta で押せないこと・画面とホストは変えていない。結合 1 + 単体 1（実装の前に赤を確認）・変異 5 回とも予測どおり。
 **実 API で確かめた**（コアの `probe` / `generate` を使い捨ての example から。接続確認 200・参照なし 1920x1280・参照つき 1280x1920 で参照どおりに
-描き直した）。アプリの画面とツール `image` を通した生成は未確認。
+描き直した）。**同日、アプリでも通った**（開発ビルド。ルナが貼った画像を参照に題名を入れた —
+`image gen: … provider=meta model=muse-image-2.0 aspect=landscape refs=1 outcome=ok elapsed_ms=7394`。参照つきの 1 回だけ）。
 
 ## 現在地（2026-12-14 更新）
 

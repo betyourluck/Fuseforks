@@ -723,5 +723,10 @@ clippy 0（直したのは `tool_image.rs` の不要な借用 3 つとテスト�
   | 参照なし・landscape | WebP **1920x1280** 489KB・4.3 秒・in 2,283 / out 10,298 |
   | 参照つき（1 枚目を 1024px の JPEG にして渡す）・portrait | WebP **1280x1920** 576KB・7.0 秒・in 5,649 / out 9,999。中央の色 (208,0,8) → (15,68,173)、隅の緑はそのまま = 参照どおりに描き直した |
 
-  **確かめていないもの**: アプリの画面とツール `image` を通した生成（コアの関数は同じ）/ square / 断られたときの形
+  **→ 同日、アプリでも通った**（利用者が開発ビルド `profile=debug` で確認）。ルナ（`agent_8`）が利用者の貼った画像を参照にして
+  題名の文字を入れた — `13:10:26 image gen: agent=agent_8 provider=meta model=muse-image-2.0 aspect=landscape refs=1 outcome=ok
+  elapsed_ms=7394 bytes=470936 saved=yes in_tokens=6619 out_tokens=10392`。会話ペインに写しが出て、日本語の題名 3 行が読める形で入った。
+  アプリで踏んだのは参照つき・landscape の 1 回で、参照なしと設定画面の接続確認は踏んでいない
+
+  **確かめていないもの**: square / 断られたときの形
   （今は `data[0].b64_json` が無ければ `shape`）/ レート上限
