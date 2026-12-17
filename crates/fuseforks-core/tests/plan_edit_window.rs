@@ -189,6 +189,21 @@ async fn drain(rx: &mut tokio::sync::broadcast::Receiver<fuseforks_core::event::
     {}
 }
 
+/// その個体のターンが 1 本終わるまで待つ（入力中の合図の終わり）。
+async fn wait_turn_end(
+    rx: &mut tokio::sync::broadcast::Receiver<fuseforks_core::event::CoreEvent>,
+    agent: &AgentId,
+) {
+    use fuseforks_core::event::CoreEvent;
+    loop {
+        match tokio::time::timeout(Duration::from_secs(10), rx.recv()).await {
+            Ok(Ok(CoreEvent::AgentTyping { agent_id, active: false, .. })) if agent_id == *agent => return,
+            Ok(Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => {}
+            other => panic!("ターンの終わりが来ること: {other:?}"),
+        }
+    }
+}
+
 /// 配送の記録（誰から誰へ）を文字列の対で集める。
 async fn sent_pairs(orchestrator: &Orchestrator) -> Vec<(String, String, String)> {
     orchestrator
@@ -374,11 +389,15 @@ async fn an_evicted_pending_plan_releases_its_conversation() {
         setup("evict", Duration::ZERO, true, ("evict_c", "evict_wa", "evict_wb")).await;
     let mut rx = orchestrator.subscribe();
     // 波の記録の上限は 50。提案を 51 回させると最初の 1 件が押し出される。
+    //
+    // **1 通ごとにターンの終わりを待つ**（Spec 84）。続けて送ると、処理中のターンと同じ会話の発話は
+    // そのターンの差し込み口へ入り、51 通が 51 本のターンにならない。
     for _ in 0..51 {
         orchestrator
             .send_user_message(&coordinator, "撒いて")
             .await
             .unwrap();
+        wait_turn_end(&mut rx, &coordinator).await;
     }
     drain(&mut rx).await;
     let waves = orchestrator.list_plan_waves().await;
@@ -644,10 +663,15 @@ async fn an_undeliverable_bundle_is_discarded_with_a_notice() {
         .await
         .unwrap();
     tokio::time::sleep(Duration::from_millis(100)).await;
+    // 待ち席を埋める 2 通目は**別の会話から**送る（Spec 84）。同じ会話の発話は処理中のターンの
+    // 差し込み口へ入り、受信箱の席を使わない。別の会話の発話は今までどおり受信箱で待つ。
+    let original = orchestrator.current_session();
+    orchestrator.reset_conversation().await.unwrap();
     orchestrator
         .send_user_message(&coordinator, "眠って")
         .await
         .unwrap();
+    orchestrator.resume_session(&original).await.unwrap();
     tokio::time::sleep(Duration::from_millis(1000)).await;
     drain(&mut rx).await;
 

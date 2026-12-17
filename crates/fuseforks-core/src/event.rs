@@ -295,6 +295,23 @@ pub enum CoreEvent {
         to: crate::model::Endpoint,
     },
 
+    /// 処理中のターンが、利用者の発話を次の周の入力へ取り込んだ（Spec 84・`steering_contract` 凍結 4・10）。
+    ///
+    /// 取り込んだ周に 1 通。発話そのものは届いた時点の [`CoreEvent::MessageSent`] が運んでいる。
+    /// 受け手は会話ペインの印（メモリだけ）。**取り込まれずに次のターンになった発話では出ない** —
+    /// 利用者から見て「答えが 1 つか 2 つか」が変わる違いなので、起きた側だけを知らせる。
+    #[serde(rename_all = "camelCase")]
+    MessageSteered {
+        /// 取り込んだ個体。
+        agent_id: AgentId,
+        /// そのターンの会話。
+        session_id: String,
+        /// 取り込んだ発話の id（届いた順）。
+        message_ids: Vec<String>,
+        /// 取り込んだ周（1 始まり。ログの `steer:` 行の `round=` と同じ値）。
+        round: u8,
+    },
+
     /// 転送上限に達して発話の連鎖を打ち切った。
     ///
     /// 相互接続されたエージェントは放置すると無限に往復する。打ち切りを

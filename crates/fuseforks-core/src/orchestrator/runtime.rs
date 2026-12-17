@@ -506,6 +506,21 @@ impl Orchestrator {
         // この依頼の因果のすべての書き込み先になる — 処理中に会話を切り替えても動かない。
         let session = self.shared.open_ref();
         self.shared.record(message.clone(), &session).await;
+        // 宛先がこの会話の、利用者が直接頼んだターンを処理中なら、そのターンの差し込み口へ入れる
+        // （Spec 84・`steering_contract` 凍結 2）。**記録の後・受信箱へ送る前の 1 回だけ判定する** —
+        // 会話は記録に使ったのと同じ `session`。入れば受信箱へは送らず、取った枠は落とす（枠は戻る）。
+        // 新しい根（予算・因果）も作らない — 払うのは今のターンの財布。
+        let steered = {
+            let turns = self.shared.turns.lock().await;
+            turns
+                .get(to)
+                .and_then(|turn| turn.steer.as_ref())
+                .is_some_and(|slot| slot.offer(&message, session.label()))
+        };
+        if steered {
+            drop(permit);
+            return Ok(());
+        }
         // 因果の根 — 予算はここで生まれる（Spec 11）。同報は宛先ごとに
         // このメソッドが呼ばれるので、宛先ごとに独立した予算になる（契約どおり）。
         let budget = new_root_budget(&self.shared).await;

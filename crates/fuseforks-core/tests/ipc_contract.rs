@@ -893,6 +893,30 @@ fn session_updated_event_wire_is_frozen() {
     );
 }
 
+/// 作業中の発話を取り込んだ知らせ（Spec 84・`steering_contract` 凍結 10）のワイヤ形。
+///
+/// **落ちたら `types.ts` の `CoreEvent` の `messageSteered` を直すこと。** 本文は運ばない —
+/// 発話は届いた時点の `messageSent` が運んでおり、ここは「どの発話が、どの周で入ったか」だけ。
+#[test]
+fn message_steered_event_wire_is_frozen() {
+    let event = fuseforks_core::event::CoreEvent::MessageSteered {
+        agent_id: AgentId::from("agent_1"),
+        session_id: "s1".into(),
+        message_ids: vec!["m1".into(), "m2".into()],
+        round: 3,
+    };
+    assert_eq!(
+        serde_json::to_value(&event).unwrap(),
+        serde_json::json!({
+            "type": "messageSteered",
+            "agentId": "agent_1",
+            "sessionId": "s1",
+            "messageIds": ["m1", "m2"],
+            "round": 3,
+        }),
+    );
+}
+
 /// ツール呼び出しの中身（Spec 57 — `get_tool_call` の戻り）のワイヤ形。
 ///
 /// **落ちたら `types.ts` の `ToolCallDetail` を直すこと。** `args` は

@@ -47,9 +47,14 @@ pub(super) async fn record_failed_turn(
     incoming: &AgentMessage,
     // 失敗したターンの会話（Spec 75 凍結 2）。1 往復はこの会話へ書く。
     session: &super::SessionRef,
+    // そのターンが取り込んだ作業中の発話（Spec 84 凍結 8。封筒つき・届いた順）。無ければ空。
+    steered: &[String],
     error: &CoreError,
 ) {
-    let attributed = attribute_sender(shared, incoming).await;
+    let mut attributed = attribute_sender(shared, incoming).await;
+    for note in steered {
+        super::steer::append_note(&mut attributed, note);
+    }
     // 開いている会話の lock を `world` より先に取る（凍結 3）。
     let gate = shared.switch_gate.read().await;
     let mut world = shared.world.write().await;
@@ -258,6 +263,8 @@ struct TurnContext {
     /// ツールの区間（Spec 80 凍結 7）。`CallRunner` が `tool:` 行と `tool blocked:` 行を出す箇所で積み、
     /// 清算で上限へ収めて書く。`std::sync::Mutex` なのは、積むのが `await` を跨がない 1 行だから。
     spans: std::sync::Mutex<Vec<crate::causal::ToolSpan>>,
+    /// 周の途中で取り込んだ利用者の発話の id（Spec 84 凍結 9）。清算で `TurnRecord.steered` へ写す。
+    steered: std::sync::Mutex<Vec<String>>,
 }
 
 impl TurnContext {
@@ -284,6 +291,7 @@ impl TurnContext {
             cause,
             lineage,
             spans: std::sync::Mutex::new(Vec::new()),
+            steered: std::sync::Mutex::new(Vec::new()),
         }
     }
 
@@ -381,6 +389,7 @@ async fn settle_turn(
         plan_wave: ctx.cause.plan_wave,
         tools,
         tools_dropped,
+        steered: std::mem::take(&mut *ctx.steered.lock().unwrap_or_else(std::sync::PoisonError::into_inner)),
     };
     let own_line = matches!(
         record.stop,
@@ -1717,7 +1726,8 @@ async fn run_turn_inner(
     let TurnPrompt {
         // 実行ループが周ごとに呼び出しと結果を積む（#29 — 対で積まないと 400）。
         mut messages,
-        sent_user_turn,
+        // 周の途中で取り込んだ利用者の発話を末尾へ足す（Spec 84 凍結 8）。出口はどれもこの文字列を積む。
+        mut sent_user_turn,
         system_digest,
         history_depth,
         user_images,
@@ -1788,6 +1798,8 @@ async fn run_turn_inner(
     // 本来の使い方で必ず `not_found` になる（rev1 の骨格の誤り）。
     // `repeat_guard` / `plan_wave` と同じく `&mut` で渡す。
     let mut pruned_raws: Vec<PrunedRaw> = Vec::new();
+    // 直前の周の応答が、保留された検索を持っていたか（Spec 84 凍結 5）。真の境目では作業中の発話を取り込まない。
+    let mut search_pending = false;
     // ツール結果の画像（Spec 70）の、ターンの層の持ち物。村の言語（足す文を書く）と、
     // このモデルが画像を受けなかったか（D5）。
     let mut tool_images = ToolImageState {
@@ -1862,6 +1874,47 @@ async fn run_turn_inner(
             }
             None => None,
         };
+
+        // 作業中に届いた利用者の発話を取り込む（Spec 84・`steering_contract` 凍結 4）。
+        //
+        // **置き場は周の頭で、打ち切りと予算の予約の後** — ここまで来た周は必ず LLM を呼ぶので、
+        // 取り込んだ発話は必ず次の要求に入る（予算で止まる周は取り込まず、発話は次のターンになる）。
+        // 足すのは `messages` の末尾だけで、それより前は前の周の要求と同じ並び（前方一致を崩さない）。
+        // 封筒は最初の発話と同じ 1 実装（`attribute_sender`）。コアが書く前置きの文は足さない。
+        if let Some(slot) = &turn.steer
+            && !search_pending
+        {
+            let arrived = slot.take();
+            if !arrived.is_empty() {
+                let mut chars = 0usize;
+                let mut ids = Vec::with_capacity(arrived.len());
+                for note in &arrived {
+                    let attributed = attribute_sender(shared, note).await;
+                    chars += note.content.chars().count();
+                    super::steer::append_note(&mut sent_user_turn, &attributed);
+                    slot.note_taken(&attributed);
+                    messages.push(ChatMessage::user(attributed).in_mid_turn());
+                    ids.push(note.id.clone());
+                }
+                // 本文は書かない（字数だけ）。作業中に発話を送らないターンでは 1 行も出ない。
+                note!(
+                    "steer: agent={agent_id} round={} count={} chars={chars} session={}",
+                    iteration + 1,
+                    ids.len(),
+                    ctx.session.label(),
+                );
+                ctx.steered
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .extend(ids.iter().cloned());
+                shared.emit(CoreEvent::MessageSteered {
+                    agent_id: agent_id.clone(),
+                    session_id: ctx.session.label().to_owned(),
+                    message_ids: ids,
+                    round: iteration + 1,
+                });
+            }
+        }
 
         let build = |messages: &[ChatMessage]| ChatRequest {
             model: template.model.clone(),
@@ -1939,6 +1992,11 @@ async fn run_turn_inner(
                 return Err(err.into());
             }
         };
+        // 保留された検索を持つ応答の直後は、利用者の発話を挟めない（Spec 84 凍結 5）。写しを読むのは adapter。
+        search_pending = response
+            .replay
+            .as_ref()
+            .is_some_and(crate::llm::anthropic::replay_has_pending_search);
         spend.rounds += 1;
         note_cache_diag(
             agent_id,

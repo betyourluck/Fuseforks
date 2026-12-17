@@ -63,7 +63,7 @@ pub fn encode(req: &ChatRequest, skills: AnthropicSkills) -> wire::AnthropicRequ
         .collect::<Vec<_>>()
         .join("\n\n");
 
-    let mut messages: Vec<wire::AnthropicMessage> = req
+    let kept: Vec<&ChatMessage> = req
         .messages
         .iter()
         .filter(|m| m.role != Role::System)
@@ -81,8 +81,10 @@ pub fn encode(req: &ChatRequest, skills: AnthropicSkills) -> wire::AnthropicRequ
                 // 止まった応答（pause_turn）は本文も呼び出しも無いことがある。
                 || m.replay.is_some()
         })
-        .map(encode_message)
         .collect();
+    // ターンの途中で足した利用者の発話（Spec 84）。境界の判定がこの印を読む。
+    let mid_turn: Vec<bool> = kept.iter().map(|m| m.mid_turn).collect();
+    let mut messages: Vec<wire::AnthropicMessage> = kept.into_iter().map(encode_message).collect();
 
     let mut tools = req
         .tools
@@ -124,7 +126,7 @@ pub fn encode(req: &ChatRequest, skills: AnthropicSkills) -> wire::AnthropicRequ
     // 境界をもう 1 つ、**増える側**（履歴）の末尾へ回す。安定プレフィックスだけを
     // 守っても、コストを支配するのは毎周伸びる履歴のほうで、そこに境界が無ければ
     // 節約の上限は「小さくて変わらない部分」に閉じる（failures.md #42 の一般化 2）。
-    place_message_breakpoint(&mut messages, tool_tokens + approx_tokens(&system_text));
+    place_message_breakpoint(&mut messages, &mid_turn, tool_tokens + approx_tokens(&system_text));
 
     let tool_choice = if tools.is_empty() {
         None
@@ -384,14 +386,18 @@ fn message_tokens(messages: &[wire::AnthropicMessage]) -> usize {
 /// なお**まとめ呼び出しの周は必ず書き込みになる** — `tool_choice` の変更は
 /// tools / system 層のキャッシュは保つが履歴層は落とすため。1 ターンに 1 回なので
 /// 打ち消す仕掛けは置かない。
-fn place_message_breakpoint(messages: &mut [wire::AnthropicMessage], prefix_tokens: usize) {
+fn place_message_breakpoint(
+    messages: &mut [wire::AnthropicMessage],
+    mid_turn: &[bool],
+    prefix_tokens: usize,
+) {
     if prefix_tokens + message_tokens(messages) < MIN_CACHEABLE_TOKENS {
         return;
     }
     let Some(last) = messages.len().checked_sub(1) else {
         return;
     };
-    match turn_anchor(messages) {
+    match turn_anchor(messages, mid_turn) {
         Some(anchor) if anchor < last => {
             mark_last_block(&mut messages[anchor], Some(CACHE_TTL));
             mark_last_block(&mut messages[last], CACHE_TTL_ROUND);
@@ -404,14 +410,45 @@ fn place_message_breakpoint(messages: &mut [wire::AnthropicMessage], prefix_toke
 ///
 /// wire ではツール結果も `user` ロールに載る（`encode_message`）が、その発話は `tool_result` の
 /// ブロックだけを持つ。ほかの `user` の発話（本文・画像・文書）がターンの入口。
-fn turn_anchor(messages: &[wire::AnthropicMessage]) -> Option<usize> {
-    messages.iter().rposition(|m| {
+///
+/// **ターンの途中で足した利用者の発話は数えない**（Spec 84・`steering_contract` 凍結 6）。`mid_turn` は
+/// `messages` と同じ並びの印。数えると 1 時間の境界が足した発話へ動き、ツールの周まで 1 時間で書く —
+/// 次のターンが読むのは最初の発話までなので、書いた分は読まれない。
+fn turn_anchor(messages: &[wire::AnthropicMessage], mid_turn: &[bool]) -> Option<usize> {
+    messages.iter().enumerate().rposition(|(index, m)| {
         m.role == "user"
+            && !mid_turn.get(index).copied().unwrap_or(false)
             && !m
                 .content
                 .iter()
                 .all(|b| matches!(b, wire::AnthropicRequestBlock::ToolResult { .. }))
     })
+}
+
+/// 応答のブロックの写しが、**結果のまだ無いサーバー側ツールの呼び出し**（保留された web 検索）を持つか
+/// （Spec 84・`steering_contract` 凍結 5）。
+///
+/// その応答の直後に利用者の発話を挟むと、次の要求が 400 になる（P0 実測 —
+/// `web_search tool use … was found without a corresponding web_search_tool_result block`）。ターンの層は
+/// これが真の境目で作業中の発話を取り込まず、次の境目へ送る。
+///
+/// **写しの中身を読むのは adapter だけ**（[`ChatMessage::replay`] の規律）なので、判定はここに置く。
+/// ほかのワイヤの写し（Gemini の part の列）は `server_tool_use` を持たないので偽。
+pub fn replay_has_pending_search(replay: &serde_json::Value) -> bool {
+    let Some(blocks) = replay.as_array() else {
+        return false;
+    };
+    let kind = |block: &serde_json::Value, name: &str| block.get("type").and_then(serde_json::Value::as_str) == Some(name);
+    let answered: Vec<&str> = blocks
+        .iter()
+        .filter(|b| b.get("type").and_then(serde_json::Value::as_str).is_some_and(|t| t.ends_with("_tool_result")))
+        .filter_map(|b| b.get("tool_use_id").and_then(serde_json::Value::as_str))
+        .collect();
+    blocks
+        .iter()
+        .filter(|b| kind(b, "server_tool_use"))
+        .filter_map(|b| b.get("id").and_then(serde_json::Value::as_str))
+        .any(|id| !answered.contains(&id))
 }
 
 /// 発話の最後のブロックへキャッシュの境界を打つ。
@@ -1949,5 +1986,58 @@ mod tests {
         assert_eq!(messages[0]["content"][0]["cache_control"]["ttl"], "1h");
         assert!(messages[2]["content"][0].get("cache_control").is_none(), "1 周目の結果には残さない");
         assert_eq!(messages[4]["content"][0]["cache_control"], json!({ "type": "ephemeral" }));
+    }
+
+    /// ターンの途中で足した利用者の発話（Spec 84）は「届いた発話」に数えない。1 時間の境界は最初の発話に残り、
+    /// 足した発話には 5 分の境界が付く（数えると、ツールの周まで 1 時間で書いて次のターンに読まれない）。
+    #[test]
+    fn a_mid_turn_user_message_does_not_move_the_turn_anchor() {
+        let call = vec![ToolCall { id: "tu_1".into(), name: "remember".into(), args: json!({}), extra: None }];
+        let mut req = request(0);
+        req.messages = vec![
+            ChatMessage::user(format!("調べて{}", "履歴".repeat(3_000))),
+            ChatMessage::assistant_tool_calls("", call),
+            ChatMessage::tool_result("tu_1", "remember", "1"),
+            ChatMessage::user("やはり別の題で").in_mid_turn(),
+        ];
+
+        let json = serde_json::to_value(encode(&req, OFF)).unwrap();
+        let messages = json["messages"].as_array().unwrap();
+        assert_eq!(messages[0]["content"][0]["cache_control"]["ttl"], "1h", "境界は最初の発話のまま");
+        assert_eq!(messages[3]["role"], "user");
+        assert_eq!(messages[3]["content"][0]["text"], "やはり別の題で");
+        assert_eq!(messages[3]["content"][0]["cache_control"], json!({ "type": "ephemeral" }), "足した発話は 5 分");
+
+        // 印が無ければ（= 普通に届いた発話なら）境界はそちらへ動く。印だけが違いを作っている。
+        req.messages[3] = ChatMessage::user("やはり別の題で");
+        let json = serde_json::to_value(encode(&req, OFF)).unwrap();
+        let messages = json["messages"].as_array().unwrap();
+        assert!(messages[0]["content"][0].get("cache_control").is_none());
+        assert_eq!(messages[3]["content"][0]["cache_control"]["ttl"], "1h");
+    }
+
+    /// 保留された検索 = 結果のまだ無い `server_tool_use`。済んだ検索・検索の無い写し・ほかのワイヤの写しは偽。
+    #[test]
+    fn a_pending_search_is_a_server_tool_use_without_its_result() {
+        let pending = json!([
+            { "type": "server_tool_use", "id": "srvtoolu_1", "name": "web_search", "input": { "query": "q" } },
+            { "type": "tool_use", "id": "tu_1", "name": "remember", "input": {} }
+        ]);
+        assert!(replay_has_pending_search(&pending));
+        let done = json!([
+            { "type": "server_tool_use", "id": "srvtoolu_1", "name": "web_search", "input": { "query": "q" } },
+            { "type": "web_search_tool_result", "tool_use_id": "srvtoolu_1", "content": [] },
+            { "type": "text", "text": "答え" }
+        ]);
+        assert!(!replay_has_pending_search(&done));
+        let one_of_two = json!([
+            { "type": "server_tool_use", "id": "srvtoolu_1", "name": "web_search", "input": {} },
+            { "type": "web_search_tool_result", "tool_use_id": "srvtoolu_1", "content": [] },
+            { "type": "server_tool_use", "id": "srvtoolu_2", "name": "web_search", "input": {} }
+        ]);
+        assert!(replay_has_pending_search(&one_of_two), "1 つでも結果が無ければ保留");
+        // Gemini の写し（part の列）と、配列でない値。
+        assert!(!replay_has_pending_search(&json!([{ "toolCall": { "id": "x" }, "thoughtSignature": "s" }])));
+        assert!(!replay_has_pending_search(&json!({ "type": "server_tool_use", "id": "x" })));
     }
 }

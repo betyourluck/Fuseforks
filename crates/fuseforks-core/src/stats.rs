@@ -601,6 +601,7 @@ mod tests {
             plan_wave: None,
             tools: Vec::new(),
             tools_dropped: 0,
+            steered: Vec::new(),
         }
     }
 

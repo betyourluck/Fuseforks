@@ -312,6 +312,12 @@ pub struct TurnRecord {
     /// 上限で落とした区間の数。
     #[serde(default)]
     pub tools_dropped: u32,
+    /// このターンが周の途中で取り込んだ利用者の発話の id（Spec 84・`steering_contract` 凍結 9。届いた順）。
+    ///
+    /// `#[serde(default)]` の加算で、空なら書かない — 作業中に発話を送らなかったターンの記録は 1 バイトも変わらない。
+    /// 取り込まれずに次のターンになった発話はここに入らない（自分が根のターンの記録になる）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steered: Vec<String>,
 }
 
 /// AI 下書き補助の LLM 呼び出し 1 回ぶんの使用量（Spec 63 D10・`Record::Assist` の中身）。
@@ -1627,6 +1633,7 @@ mod tests {
             plan_wave: None,
             tools: Vec::new(),
             tools_dropped: 0,
+            steered: Vec::new(),
         }
     }
 

@@ -205,6 +205,14 @@ pub struct ChatMessage {
     /// 履歴は今までどおり本文の文字列で積む（ターンをまたいで検索結果を持ち越さない）。
     #[serde(skip)]
     pub replay: Option<Value>,
+    /// [`Role::User`] の発話が、**ターンの途中で足した利用者の発話**であること（Spec 84・`steering_contract` 凍結 6）。
+    ///
+    /// 読むのは Anthropic の adapter だけ — 1 時間のキャッシュ境界を、そのターンに最初に届いた発話から
+    /// 動かさないため。ほかのワイヤは普通の利用者の発話として送る。
+    ///
+    /// **`#[serde(skip)]` — 寿命は 1 ターン。** 履歴にはそのターンの最初の発話の文字列の一部として入る。
+    #[serde(skip)]
+    pub mid_turn: bool,
 }
 
 impl ChatMessage {
@@ -219,7 +227,15 @@ impl ChatMessage {
             attachments: Vec::new(),
             attachment_caption: None,
             replay: None,
+            mid_turn: false,
         }
+    }
+
+    /// ターンの途中で足した利用者の発話の印を付ける（Spec 84）。
+    #[must_use]
+    pub fn in_mid_turn(mut self) -> Self {
+        self.mid_turn = true;
+        self
     }
 
     /// 応答のブロックの写しを付ける（Spec 71 D3）。`None` なら何も変わらない。

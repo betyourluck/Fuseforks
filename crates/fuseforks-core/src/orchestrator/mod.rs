@@ -68,6 +68,8 @@ mod sessions;
 // 会話への参照（Spec 75）。依頼の根の会話を封筒で運び、書き込みをそこへ向ける。
 mod session_ref;
 use session_ref::{SessionRef, SessionRefs};
+mod steer;
+use steer::SteerSlot;
 
 use std::collections::HashMap;
 use std::collections::BTreeMap;
@@ -1455,6 +1457,11 @@ struct TurnHandle {
     /// 2 回目以降の要求では上書きしない（利用者が連打しても、計測は
     /// 最初に押した瞬間から）。`std::sync::Mutex` なのは await を跨がないため。
     requested_at: std::sync::Mutex<Option<std::time::Instant>>,
+    /// 作業中の発話の差し込み口（Spec 84・`steering_contract` 凍結 1）。
+    ///
+    /// **持つのは利用者が直接頼んだターンだけ**（封筒の `from` が `User` で `reply_to` が無い）。
+    /// 委譲で呼ばれたターンに混ぜると、答えが依頼主の個体へ戻って利用者に届かない。
+    steer: Option<SteerSlot>,
 }
 
 /// 稼働中エージェントのタスク制御。
@@ -1907,6 +1914,20 @@ async fn reserve_mailbox(shared: &Shared, to: &AgentId) -> CoreResult<mpsc::Owne
     })
 }
 
+/// 次に処理する封筒。**差し込み口の残り（Spec 84 凍結 7）を受信箱より先に返す。**
+///
+/// `select!` の腕で使う。残りがあれば待たずに返るので、停止の腕が先に準備できていた場合を除き、
+/// 取り出した封筒は必ず処理される（この future を落としても、取り出す前なら列は減らない）。
+async fn next_envelope(
+    leftovers: &mut std::collections::VecDeque<Envelope>,
+    inbox: &mut mpsc::Receiver<Envelope>,
+) -> Option<Envelope> {
+    if let Some(envelope) = leftovers.pop_front() {
+        return Some(envelope);
+    }
+    inbox.recv().await
+}
+
 /// エージェント 1 体分の実行ループ。
 async fn agent_loop(
     agent_id: AgentId,
@@ -1919,6 +1940,9 @@ async fn agent_loop(
     // （`run_turn`）に置くと各ターンの初回ラウンドが永久に床のままになる。
     // 停止で消えるのは仕様（次の起動は床から。契約 reservation の初回床）。
     let last_call_milli = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    // 差し込み口に入ったが取り込まれなかった発話（Spec 84 凍結 7）。**受信箱より先に**届いた順で処理する。
+    // 個体を停止するとこの列ごと捨てる（受信箱に残った封筒と同じ扱い）。
+    let mut leftovers: std::collections::VecDeque<Envelope> = std::collections::VecDeque::new();
     loop {
         tokio::select! {
             // 停止通知を受信より優先する。停止要求が受信箱の滞留に埋もれないように。
@@ -1930,7 +1954,7 @@ async fn agent_loop(
                     break;
                 }
             }
-            received = inbox.recv() => {
+            received = next_envelope(&mut leftovers, &mut inbox) => {
                 let Some(envelope) = received else { break };
 
                 // 未着手封筒の畳み（Spec 10 — 出口 2b）。依頼元のターンが既に
@@ -2004,6 +2028,9 @@ async fn agent_loop(
                         None => tokio_util::sync::CancellationToken::new(),
                     },
                     requested_at: std::sync::Mutex::new(None),
+                    // 口は封筒だけで決まるので、プロンプトを組む前のここで作る（凍結 1）。
+                    steer: (envelope.incoming.from == Endpoint::User && envelope.reply_to.is_none())
+                        .then(|| SteerSlot::new(envelope.session.label())),
                 });
                 shared
                     .turns
@@ -2014,6 +2041,29 @@ async fn agent_loop(
                 let outcome =
                     handle_message(&shared, &agent_id, envelope, &turn, &last_call_milli)
                         .await;
+
+                // 差し込み口を閉じる（Spec 84 凍結 7）。**ハンドルを外すより前** — 送る側は `turns` の
+                // lock の下で口を見るので、閉じた後に届いた発話は受信箱へ行く。取り込まれなかった発話は
+                // 新しい根の封筒（新しい予算・自分が根の因果・同じ会話）にして、受信箱より先に走らせる。
+                if let Some(slot) = &turn.steer {
+                    let rest = slot.close();
+                    if !rest.is_empty() {
+                        note!("steer leftover: agent={agent_id} count={}", rest.len());
+                    }
+                    for message in rest {
+                        let budget = new_root_budget(&shared).await;
+                        let cause = crate::causal::Cause::root(&message.id);
+                        leftovers.push_back(Envelope::plain(
+                            message,
+                            budget,
+                            None,
+                            Vec::new(),
+                            false,
+                            session.clone(),
+                            cause,
+                        ));
+                    }
+                }
 
                 // 自分の seq を確かめてから外す。順次処理（不変条件 7）の下では
                 // 必ず自分だが、seq を見ない remove は「別のターンのハンドルを
@@ -2034,7 +2084,9 @@ async fn agent_loop(
                 if let Err(err) = outcome {
                     // 履歴を先に直す。ここを飛ばすと、依頼が会話ログにしか残らず
                     // どのプロンプト経路にも載らない（失敗のたびに健忘が起きる）。
-                    record_failed_turn(&shared, &agent_id, &incoming, &session, &err).await;
+                    // 取り込んだ発話（Spec 84）も同じ 1 往復の利用者側へ足す — モデルは既に読んでいる。
+                    let steered = turn.steer.as_ref().map(SteerSlot::taken).unwrap_or_default();
+                    record_failed_turn(&shared, &agent_id, &incoming, &session, &steered, &err).await;
 
                     let payload = ErrorPayload::from(&err);
                     let fatal = err.stops_the_agent();
