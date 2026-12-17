@@ -422,6 +422,7 @@
       "anthropic": "web 検索（Anthropic）"
     },
     "queries": "検索語",
+    "counts": "検索語 {queries} 件・参照元 {sources} 件",
     "sourcesMissing": "参照元は返ってきていません（本文に URL があっても、出典としては確認できていません）。",
     "sources": "参照元 {count} 件"
   },

@@ -422,6 +422,7 @@
       "anthropic": "网页搜索（Anthropic）"
     },
     "queries": "搜索词",
+    "counts": "搜索词 {queries} 条・来源 {sources} 条",
     "sourcesMissing": "没有返回来源（回复中的 URL 并非经过确认的引用）。",
     "sources": "来源（{count}）"
   },

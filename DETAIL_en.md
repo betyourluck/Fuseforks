@@ -1821,6 +1821,12 @@ Checking "Google Grounding" in a model template makes that model verify with sea
 
 For utterances where grounding occurred, **search terms and sources are shown outside the speech bubble**. They are facts observed by this application, not the model's statement, so they do not share the body area. When zero sources are returned, the field remains and says "No sources were returned." **Emptiness itself establishes that no sources are available**; silently collapsing it would make users believe URLs in the text are sources.
 
+When an utterance has more than 10 search terms and sources combined, **only the two lists are folded**
+(click to open; the open state is not saved). The heading, the engine name, the counts
+("N queries · M sources") and the sentence "No sources were returned" stay outside the fold.
+With 10 or fewer, the note is shown open as before. Folding never reduces the number of items.
+The rule lives in `lib/groundingFold.ts`.
+
 Provenance flows **only to the presentation layer**. It never returns to the model. Grounding occurs in the current turn and sources arrive together with its answer, so putting them in the next prompt would only describe sources for the previous topic. Presenting a prior turn's URL as evidence for the current turn is a new form of misattribution, merely replacing fabrication with a different error ([Spec 05](specs/05_gemini-native-and-grounding.md) Notes 9).
 
 **Observed result (2026-07-29, Jamie / `gemini-3.6-flash`)**: when asked to research a television program currently on air, two `queries` arrived and **`sources` was empty**. No source URLs were returned. The model did not invent URLs and named publishers instead (Nippon TV official site / Wikipedia / TVer), so the notice worked as intended. This is one observation, so it does not establish that URLs are impossible in principle; **the design simply does not assume they are available**.

@@ -422,6 +422,7 @@
       "anthropic": "Web search (Anthropic)"
     },
     "queries": "Queries",
+    "counts": "{queries} queries · {sources} sources",
     "sourcesMissing": "No sources were returned (URLs in the reply are not confirmed citations).",
     "sources": "Sources ({count})"
   },

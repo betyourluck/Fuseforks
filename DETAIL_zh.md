@@ -648,6 +648,7 @@ Soul.md 标签、技能对话框与判断者编辑对话框中的“用 AI 创�
 在模型模板中勾选“Google Grounding”后，该模型将能够访问 Google 搜索。
 - 伴随请求发送 `googleSearch` 工具，当模型判断需要时会自动执行搜索并引用结果。
 - 在发言下方会显示带有图标的来历说明（GroundingNote）。若包含网页链接，点击后可在外部浏览器中打开。
+- 搜索词与来源合计超过 10 条时，只折叠这两个列表（点击展开，不保存展开状态）。标题、引擎名、条数以及“没有返回来源”一句不折叠。规则在 `lib/groundingFold.ts`。
 
 ### Gemini 的思考阶段与 URL context（[Spec 48](specs/48_gemini-thinking-level-and-url-context.md)）
 
