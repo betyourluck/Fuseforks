@@ -714,7 +714,14 @@ clippy 0（直したのは `tool_image.rs` の不要な借用 3 つとテスト�
   `meta_image_2_uses_the_images_api_with_explicit_pixels`。変異 5 回とも予測どおり（判定を常に偽 → 2 本 /
   decode を Responses のまま → 結合 1 本 / size を OpenAI の語彙へ → 2 本 / 送信の本文を Responses のまま → 結合 1 本 /
   Meta 以外でも真 → 単体 1 本）
-- **実機は未確認**。Fuseforks から Meta の実 API へは 1 回も撃っていない（形の根拠は Lorekeel の実測 5 枚）。
-  見る項目 = `muse-image-2.0` で参照なし・参照つきが `image gen: … provider=meta model=muse-image-2.0 outcome=ok` になる /
-  接続確認が通るか（`GET /v1/models/muse-image-2.0` は Lorekeel でも未確認。404 なら「モデルが見つかりません」と出る）/
-  断られたときの形（今は `data[0].b64_json` が無ければ `shape`）
+- **実 API で確かめた**（同日。利用者の承認を得て、資格情報ストアの `image_gen_key_meta` を使い捨ての example が読み、
+  コアの `image_gen::probe` / `generate` をそのまま呼んだ。example は消した。2 枚）:
+
+  | 撃ったもの | 結果 |
+  |---|---|
+  | 接続確認 `GET /v1/models/muse-image-2.0` | 200・1.1 秒（Lorekeel で未確認だった項目） |
+  | 参照なし・landscape | WebP **1920x1280** 489KB・4.3 秒・in 2,283 / out 10,298 |
+  | 参照つき（1 枚目を 1024px の JPEG にして渡す）・portrait | WebP **1280x1920** 576KB・7.0 秒・in 5,649 / out 9,999。中央の色 (208,0,8) → (15,68,173)、隅の緑はそのまま = 参照どおりに描き直した |
+
+  **確かめていないもの**: アプリの画面とツール `image` を通した生成（コアの関数は同じ）/ square / 断られたときの形
+  （今は `data[0].b64_json` が無ければ `shape`）/ レート上限
