@@ -460,6 +460,36 @@ async fn a_message_that_races_the_final_answer_becomes_the_next_turn() {
 }
 
 #[tokio::test]
+async fn a_note_that_meets_an_exhausted_budget_becomes_the_next_turn() {
+    // 取り込みは予算の予約の**後**（`steering_contract` 凍結 4）。予約に落ちて閉じる周は発話を取り込まない —
+    // 取り込むと、履歴の `sent` には入るのにモデルは 1 度も読まない。
+    let mut v = village("budget", vec![Step::Tool, Step::Final("ANSWER-TWO")]).await;
+    // 1 周目の予約は床の 1,000 実効で通り、実費は 5（入力 1 + 出力 1 × 4）。残り 998 に対して
+    // 2 周目の予約も床の 1,000 なので落ちる。残りの発話は新しい根 = 新しい財布で走る。
+    v.orchestrator.set_token_budget(Some(1_003)).await.unwrap();
+    let mut rx = v.orchestrator.subscribe();
+
+    v.orchestrator.send_user_message(&bob(), "FIRST-ASK").await.unwrap();
+    wait_call(&mut v.started, 1).await;
+    v.orchestrator.send_user_message(&bob(), "BUDGET-NOTE").await.unwrap();
+    v.gate.add_permits(1);
+    wait_call(&mut v.started, 2).await;
+    v.gate.add_permits(1);
+    let events = collect_until_quiet(&mut rx, Duration::from_millis(400)).await;
+
+    assert!(steered(&events).is_empty(), "予算で閉じる周は取り込まない: {events:?}");
+    let second = v.backend.request(2);
+    assert!(last(&second).content.contains("BUDGET-NOTE"), "発話は次のターンの依頼になる");
+    assert!(!second.messages.iter().any(|m| m.role == Role::Tool), "新しいターン（前のターンのツールの周は無い）");
+    // 予算で閉じたターンの 1 往復には混ざらない（モデルが読んでいない発話を履歴へ足さない）。
+    let first_ask = positions(&second, "FIRST-ASK");
+    assert_eq!(first_ask.len(), 1, "予算で閉じたターンも履歴に 1 往復を残す");
+    assert!(!second.messages[first_ask[0].0].content.contains("BUDGET-NOTE"));
+    assert_eq!(replies_to_user(&events).last().map(String::as_str), Some("ANSWER-TWO"));
+    assert_eq!(v.backend.count(), 2, "予算で閉じた周は LLM を呼ばない");
+}
+
+#[tokio::test]
 async fn an_interrupt_wins_over_a_pending_note() {
     let mut v = village("interrupt", vec![Step::Tool, Step::Final("ANSWER-TWO")]).await;
     let mut rx = v.orchestrator.subscribe();
