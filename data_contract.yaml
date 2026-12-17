@@ -4362,6 +4362,38 @@ entities:
   ToolSpanState:
     description: ツール 1 本の終わり方 (Spec 80 D3。閉じた列挙 4 値)
     values: [ok, failed, blocked, approval_pending]   # blocked = RepeatGuard / approval_pending = run の承認待ち (Spec 72)
+  SkillFile:
+    description: スキルのフォルダの中のファイル 1 つ (Spec 85。スキルのダイアログの一覧の行)
+    fields:
+      path: String                 # スキルのフォルダからの相対パス。区切りは `/`
+      bytes: u64
+  SkillFileList:
+    description: スキルのフォルダの中のファイルの一覧 (Spec 85 D4)
+    fields:
+      files: SkillFile[]           # ルートの SKILL.md が先頭、残りは相対パスの文字列順。先頭 500 件まで
+      skillMdMissing: bool         # ルートに SKILL.md が無い (画面は先頭に「無い」行を出す)
+      truncated: bool              # 500 件を超えた、または走査 (collect_files) の上限に当たった
+      skipped: u32                 # UTF-8 で表せない名前で落とした数
+  SkillFileContent:
+    description: |
+      付属ファイルを読んだ結果 (Spec 85 D2)。**開けない理由は型で返す** (画面は文面で分岐しない)。
+      ワイヤは kind のタグ付き。
+    variants:
+      text: "{ kind: 'text', text: String, stamp: String }   # stamp = ディスク上のバイト列の SHA-256 (16 進小文字)"
+      absent: "{ kind: 'absent' }                              # ルートの SKILL.md が無い。空のエディタで開き、保存で作る"
+      tooLarge: "{ kind: 'tooLarge', bytes: u64 }               # 2 MiB (MAX_FILE_BYTES) 超"
+      notText: "{ kind: 'notText' }                            # looks_binary か UTF-8 でない"
+  SkillFileExpected:
+    description: 保存のときに画面が渡す「読んだときの状態」(Spec 85 D2)
+    variants:
+      stamp: "{ kind: 'stamp', stamp: String }   # 読んだときの指紋と同じなら書く"
+      absent: "{ kind: 'absent' }                # 無いはず (欠けた SKILL.md・新しいファイル)。在れば書かない"
+      any: "{ kind: 'any' }                      # 食い違いの確認で「上書きする」を選んだ後だけ"
+  SkillFileWriteOutcome:
+    description: 保存の結果 (Spec 85 D2)。食い違いは失敗ではなく結果として返す
+    variants:
+      saved: "{ kind: 'saved', stamp: String }"
+      conflict: "{ kind: 'conflict', now: 'changed' | 'missing' | 'appeared' }   # 書いていない"
   ForkPoint:
     description: 分岐できる地点 (Spec 12 P3)。fork の UI が枝を切る位置を選ぶための投影
     fields:
@@ -7383,7 +7415,7 @@ conversation_termination:
          並ぶ。alias だと重複の欄として world.json ごと読めなくなるはず (P1 の最初の手で赤を確かめる)。
          旧い欄は読んだ後に書き戻さない (retired_* と同じ扱い)
       4. **スキルの置き場は {workspace}/skills/<name>/** (村で共有。ConfigFileKind の外)。1 スキル =
-         1 フォルダで SKILL.md は必須、付属のファイルとフォルダは自由。作業フォルダの外なので file /
+         1 フォルダで SKILL.md は必須、付属のファイルとフォルダは自由 (画面からの編集は末尾の「Spec 85 改訂」)。作業フォルダの外なので file /
          grep などからは触れない。村を配ると付いて回る (bake は skills/ を丸ごと写す)
       5. **検査は agentskills.io の必須の規則だけ**: フロントマター (先頭の `---` 区切り) が YAML として
          読める / name が 1〜64 字・ASCII の小文字英字と数字とハイフン・先頭と末尾のハイフンと `--` は
@@ -7428,6 +7460,59 @@ conversation_termination:
     する / Construct.md だけを Soul.md に改名する (人格が毎ターンのプロンプトから消える) / 移行で
     旧ファイルを消す (旧版で人格が消える) / serde の alias で旧い欄を読む / 日本語の name /
     allowed-tools を許可として読む / `` !`command` `` を展開する / 目録の上限
+
+    **Spec 85 改訂 (2026-12-18 凍結。スキルの付属ファイルを画面で編集する。実装より先の契約で、着地は P1〜P2)**。
+    正は specs/85_skill-file-editing.md。**Spec 83 D7「付属ファイルはエクスプローラーで扱う」を覆す。**
+    動機: skill ツールは長い本文を切るとき references/ への分割を勧めるのに、分けた先を画面で直す経路が無かった。
+      S85-1. **画面から触れるのは、スキルのフォルダの中の、リンクを 1 つも通らないふつうのファイルだけ。**
+             IPC が受けるのはスキルの名前 (is_valid_name) と `/` 区切りの相対パスの 2 つ。絶対パスを受ける口は作らない。
+             どの操作も先に「スキルのフォルダが存在し、リンクでないふつうのフォルダ」を確かめる (無ければ作らない)
+      S85-2. **操作は 6 つ**: 一覧 / 読む / 書く / 作る / 名前を変える / ごみ箱へ送る。フォルダだけを対象にする操作は
+             持たない (元と対象に symlink_metadata でふつうのファイルを要求する)。書く = 宛先が無いか、編集できる
+             ふつうのファイル・本文は 2 MiB 以下。**無い宛先へも書ける** (欠けた SKILL.md を保存で作る経路)。
+             編集できるかは拡張子でなく中身 (2 MiB 以下・looks_binary でない・UTF-8 = skill ツールが path で読める条件)
+      S85-3. **ルートの SKILL.md は、改名の元とごみ箱の対象にできない** (スキルごと消すのは delete_skill)。
+             宛先としての SKILL.md は特別扱いしない (無ければ作れる・移せる)。判定は字句 — 部品が 1 個で、ASCII の
+             大文字小文字を無視して skill.md と等しい名前をルートの SKILL.md として扱う。宛先に受けるのは正確な綴りだけ
+      S85-4. **旧い read_skill_text / write_skill_text は撤去し、SKILL.md も新しい口を通す** (経路を 2 本にしない)。
+             帰結: 2 MiB を超える・UTF-8 でない SKILL.md は画面で開けない (tooLarge / notText の表示)。
+             検査に落ちる SKILL.md も書ける、は不変
+      S85-5. **保存は読んだときの指紋と比べる。** 画面は SkillFileExpected を渡し、コアは書く直前にディスクの
+             バイト列の SHA-256 と比べ、違えば書かずに conflict を返す。上書きは any で保存し直す
+             (「フォルダを開く」で外のエディタと並べて使う前提なので、黙った後勝ちにしない)
+      S85-6. **書き込みは宛先へ直接書く** (一時ファイル → rename にしない — 実行可能ビットと ACL を落とし、失敗すると
+             一時ファイルが一覧と bake に入る)。無い宛先は create_new
+      S85-7. **パスは文字列のまま検査してから OS のパスへ組む。** 字句 (全操作): 空でない / `/` で割った部品がどれも
+             空でない / 部品が `.` と `..` でない / `\` と NUL を含まない / 部品は 8 個まで。
+             名前の規則 (作る・改名の宛先・無い宛先への書く。**まだ実在しない部品にだけ**掛ける): 1〜255 バイト /
+             制御文字と `: * ? " < > |` を含まない / 先頭と末尾が空白でない / 末尾が `.` でない / 拡張子を除いた名前が
+             Windows の予約名 (CON PRN AUX NUL COM1〜COM9 LPT1〜LPT9。大文字小文字を問わない) でない。OS を問わず同じ。
+             宛先の最後の部品は、同じフォルダの既存の名前と小文字で比べて同じなら「既にある」(大文字小文字だけの
+             改名は画面ではできない)。Unicode の正規化は扱わない
+      S85-8. **解決は 2 つの形で、実装は skills.rs の 1 箇所** (skill ツールと ConfigStore が呼ぶ。走査テストで留める)。
+             読み (skill ツール) = フォルダの中へ解決されるリンクは辿り、canonicalize の後 Path::starts_with (部品単位) で
+             確かめる (今と同じ)。編集 (ConfigStore の 5 本) = スキルのフォルダから最後の部品まで、どの部品もリンクなら
+             断り、字句から組んだ論理パスを使う (canonicalize しない。切れたリンクも「在る」と読む)。
+             **どちらの形も、スキルのフォルダ自体がリンクなら断る** — 2026-12-18 まで load_skill が metadata でリンクを
+             辿っており、skills/<name> が村の外へのリンクなら skill ツールが外を読めた。usable_skill_dirs からも落とす
+      S85-9. **一覧は collect_files を使う** (2 つ目の走査を書かない)。リンク・`.` で始まるフォルダの中・SKIP_DIRS の中は
+             出ない。`.` で始まるファイルは出る。深さでは切らない。ルートの SKILL.md を先頭に固定し、残りを相対パスの
+             文字列順に整列してから先頭 500 件。**一覧に出ないファイルは画面から開けない** (skill ツールは path で
+             名指しされれば読む)
+      S85-10. **空になったフォルダは、スキルのルートの手前まで消す** (改名・ごみ箱の後。remove_dir なので中身のある
+              フォルダは消えない)。途中で失敗した「作る」「改名」「書く」は、その呼び出しが作った空のフォルダを消してから
+              失敗を返す。**本体の操作が成功していれば成功を返し**、後始末の失敗は WARN の 1 行だけ
+      S85-11. **画面は改行を LF に揃えて持つ** (CodeMirror は CRLF と CR を LF にして返す。BOM と末尾の改行は変えない —
+              P0 実測)。開いただけでは書かず、未保存にもならない。CRLF だったファイルは、保存すると LF に揃う
+      S85-12. **モデルへ送るものを作る経路のコードは変えない** (目録の組み立て・skill ツールの読み・`/名前` の写し・bake)。
+              例外は S85-8 のルートのリンクだけ。付属ファイルを直しても目録は動かず、入力キャッシュも動かない。
+              scripts/ のファイルが実行されるのは、run の許可リストと承認を通ったコマンドがそれを指したときだけ (不変)
+      S85-13. 失敗の返し方: 画面が分岐に使うもの (開けない理由・保存の食い違い) は型。それ以外は既存の
+              INVALID_SKILL の文 (新しいエラーコードは足さない)。計器は
+              `skill file: op=write|create|rename|delete skill=<name> chars=<N|-> outcome=ok|conflict|refused|error`
+              (refused = 前提条件・字句・名前の規則 / error = I/O とごみ箱)。**パスと中身は書かない**。一覧と読みは行を出さない
+    退けた形 (Spec 85): パスを渡して任意のファイルを編集する口 / ファイルの木を投影に入れる / 拡張子の許可表 /
+    サーヴァントにスキルのフォルダを書かせる (skill ツールに write を足す) / 一時ファイル → rename / 一覧を深さで切る
 
   judge_contract: |
     判断特化のエージェント = 人が書いた問いの集合と規則で、判断専用モデル Jev の型付きの答えから
