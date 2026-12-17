@@ -815,6 +815,8 @@
     "approvalStoppedMany": "{name} and {others} more stopped and are waiting for approval",
     "approvalOpen": "Open approvals",
     "hopTitle": "Forwarded {hop} times (h{hop})",
+    "steered": "Added mid-task",
+    "steeredTitle": "Read at round {round} of the turn in progress (the answer comes with that turn)",
     "tokens": "{count} tokens",
     "copied": "Copied",
     "copy": "Copy text",

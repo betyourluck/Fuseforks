@@ -20,6 +20,7 @@ import { answerNotice, isOpenSession, sessionOfLabel } from "../lib/sessionScope
 import { mergeFetchedMessages } from "../lib/messageMerge";
 import { isBackground, noticeBody, osNoticeFor, osNoticeKey } from "../lib/osNotice";
 import { sendOsNotice } from "../lib/osNotify";
+import { recordSteered, type SteerMarks } from "../lib/steerMark";
 import { useUiSettings } from "./useUiSettings";
 import { i18n, setLocale } from "../i18n";
 import type { ToolRun } from "../lib/chatRows";
@@ -217,6 +218,12 @@ interface OrchestratorState {
    */
   toolRound: Record<AgentId, number>;
   /**
+   * 処理中のターンに取り込まれた発話の印（Spec 84 D7）。発話の id → 取り込まれた周。
+   * 会話ペインが「作業中に渡しました」を出す。規則は `lib/steerMark.ts`。
+   * **メモリだけ** — 会話を切り替えると消える（ツール行と同じ寿命）。
+   */
+  steerMarks: SteerMarks;
+  /**
    * カードの失敗理由を人が閉じた個体（2026-08-11）。
    *
    * **コアへは送らない。** `AgentRecord.last_error` は `#[derive(Debug)]` だけで
@@ -287,6 +294,7 @@ const state = reactive<OrchestratorState>({
   toolRuns: [],
   lastTool: {},
   toolRound: {},
+  steerMarks: {},
   dismissedErrors: [],
   planWaves: [],
   sessions: [],
@@ -789,9 +797,16 @@ function applyEvent(event: CoreEvent): void {
       // ツール実行は会話に紐づく事実なので、会話と一緒に消す。
       state.toolRuns = [];
       state.lastTool = {};
+      // 取り込みの印も会話に紐づく（Spec 84）。残すと、別の会話の発話の id の印が表に溜まる。
+      state.steerMarks = {};
       // **ここでは通知を出さない**（Spec 12）。この 1 本は新規チャットでも
       // 開き直しでも分岐でも同じように飛ぶので、「新規チャットを開始しました」と
       // 言うと開き直しのときに嘘になる。何が起きたかは操作した側が知っている。
+      break;
+
+    case "messageSteered":
+      // 作業中に送った発話が、今のターンの次の周に入った（Spec 84 D7）。開いている会話の分だけ印を付ける。
+      state.steerMarks = recordSteered(state.steerMarks, event, state.currentSessionId);
       break;
 
     case "turnRecorded":

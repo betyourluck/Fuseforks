@@ -815,6 +815,8 @@
     "approvalStoppedMany": "{name} 及其他 {others} 个仆从已停下，正在等待审批",
     "approvalOpen": "打开审批界面",
     "hopTitle": "第 {hop} 次转发（h{hop}）",
+    "steered": "已送入进行中的任务",
+    "steeredTitle": "已在进行中的回合第 {round} 轮输入中读取（回答会并入该回合）",
     "tokens": "{count} token",
     "copied": "已复制",
     "copy": "复制正文",

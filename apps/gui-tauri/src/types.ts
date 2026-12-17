@@ -1762,6 +1762,13 @@ export type CoreEvent =
   /** `to`（2026-12-07 加算）は OS の通知が利用者宛ての答えだけで鳴るため。 */
   | { type: "sessionUpdated"; sessionId: string; from: Endpoint; to: Endpoint }
   /**
+   * 処理中のターンが、利用者の発話を次の周の入力へ取り込んだ（Spec 84・`steering_contract` 凍結 10）。
+   * 取り込んだ周に 1 通。発話そのものは届いた時点の `messageSent` が運んでいる。受け手は会話ペインの印
+   * （`lib/steerMark.ts`。メモリだけ）。取り込まれずに次のターンになった発話では出ない。
+   * ワイヤ形は `ipc_contract.rs` の `message_steered_event_wire_is_frozen` が留める。
+   */
+  | { type: "messageSteered"; agentId: AgentId; sessionId: string; messageIds: string[]; round: number }
+  /**
    * 開いている会話が変わった（Spec 12）。**加算的変更** —
    * `conversationCleared` の意味は「会話ペインを空にせよ」のまま変えない。
    * 新規チャット・resume・fork・continueLatest のすべてがこの順

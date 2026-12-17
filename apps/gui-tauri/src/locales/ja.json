@@ -815,6 +815,8 @@
     "approvalStoppedMany": "{name} ほか {others} 体が承認待ちで止まっています",
     "approvalOpen": "承認画面を開く",
     "hopTitle": "転送 {hop} 回目（h{hop}）",
+    "steered": "作業中に渡しました",
+    "steeredTitle": "処理中のターンの {round} 周目の入力に入りました（答えはそのターンのものにまとまります）",
     "tokens": "{count} tokens",
     "copied": "コピーしました",
     "copy": "本文をコピー",

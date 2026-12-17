@@ -24,6 +24,7 @@ import ChatInput from "./ChatInput.vue";
 import GroundingNote from "./GroundingNote.vue";
 import ThinkingNote from "./ThinkingNote.vue";
 import RelativeTime from "./RelativeTime.vue";
+import { steeredRound } from "../lib/steerMark";
 import { isLongPrompt } from "../lib/longPrompt";
 import {
   findMatches,
@@ -1869,6 +1870,14 @@ async function newChat(): Promise<void> {
               :ms="entry.row.message.tsMs"
               :extra-title="$t('chat.hopTitle', { hop: entry.row.message.hop })"
             />
+            <!-- 作業中に送って、今のターンの次の周に入った発話の印（Spec 84 D7）。次のターンになった発話には
+                 付かない — 答えが 1 つか 2 つかの違いを、送った発話の側で読めるようにする。メモリだけ。 -->
+            <span
+              v-if="steeredRound(state.steerMarks, entry.row.message.id) !== null"
+              data-steer-mark
+              class="rounded border border-accent/40 px-1 leading-tight text-accent"
+              :title="$t('chat.steeredTitle', { round: steeredRound(state.steerMarks, entry.row.message.id) })"
+            >{{ $t("chat.steered") }}</span>
             <span v-if="entry.row.message.tokens">{{ $t("chat.tokens", { count: entry.row.message.tokens }) }}</span>
             <button
               type="button"
