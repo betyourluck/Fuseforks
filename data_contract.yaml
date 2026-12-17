@@ -7710,6 +7710,16 @@ conversation_termination:
          openai: size 1024x1024 / 1536x1024 / 1024x1536 × quality low / medium / high、gemini: aspectRatio
          1:1 / 16:9 / 9:16 × imageSize 1K / 2K / 2K、xai: aspect_ratio (gemini と同じ語彙) × (resolution, quality)
          (1k, low) / (2k, low) / (2k, medium)、meta: size (openai と同じ語彙) だけで**解像度を写さない**。
+         **meta の送り口はモデル名で 2 つに分かれる** (2026-12-17。判定は meta_uses_images_api の 1 実装 =
+         モデル名が muse-image-1 で始まらなければ Images API): muse-image-1 系は POST {base}/v1/responses
+         (image_generation ツール) のまま / muse-image-2.0 以降は Responses API に無い (送ると 400) ので、
+         参照なしは POST {base}/v1/images/generations・ありは /v1/images/edits へ JSON で
+         { model, prompt, n: 1, size, output_format: webp, reasoning_strength: low,
+           tool_enablement: { enable_image_search / enable_shell / enable_web_search: false },
+           images: [{ image_url: data URL }] (参照があるときだけ) } → data[0].b64_json と
+         usage.{input_tokens, output_tokens}。size は寸法そのまま返るので 1600x1600 / 1920x1280 / 1280x1920
+         (meta_images_size。1 系が返していた約 2.5MP と同じ) を明示する。解像度の段は写さない (1 系と同じ)。
+         response_format は送らない (2.0 は url で 400)。接続確認の GET は同じ {base}/v1/models/{model}。
          既定のタイムアウトは openai 120 / gemini 90 / meta 120 / xai 120 秒 (下限 5)。**自動の再試行はしない**
       8. **打ち切りは要求ごと切る** (cancel と HTTP を select! で競わせ、打ち切りが勝ったら要求の future を落とす)。
          retry_contract (Spec 52 D4) の「待ちだけ切り HTTP は切らない」と逆 — あちらは払いの記録を失わないため、
@@ -7767,6 +7777,9 @@ conversation_termination:
       - meta は size 1024x1024 を頼んでも 1600² を返す (長辺 1568 を超えるので写しでは縮めて JPEG)。
         usage の in は 4,000 前後の隠れた前置きを含み (cached 3968)、out に reasoning を含む
       - 接続確認の GET は 4 社とも 200 (openai と meta は環境変数の古い鍵で 401、利用者の端末の鍵で 200)。
+      - **meta の muse-image-2.0 は Fuseforks からは撃っていない** (2026-12-17)。Images API の形は Lorekeel が
+        同日に実 API 5 枚で確かめたもの (size は指定どおり・1 枚 in 約 2,700〜3,400 / out 6,000〜11,000 トークン・
+        6〜10 秒) を写した。未確認 = 断られたときの形 / GET /v1/models/muse-image-2.0 が通るか / レート上限。
         xai はモデルの GET が 1 枚の値段の表 (pricing / image_price。単位 1e-10 USD) を返す
 
     **退けた形**: world.json に置く / 個体ごとに provider を選ぶ / テンプレートの鍵を使い回す / 既定オン /

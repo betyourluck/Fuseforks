@@ -3349,6 +3349,13 @@ CI が初めて組む版になる**（この端末ではコンパイルしてい
 lib・doc / host・CLI・GUI / core の結合テストの前半 / 後半に分け、間で `target/debug/deps` の `*.exe` と `*.pdb` を消す。
 次の一手は節の冒頭の「今日の締め」が正。
 
+**同日、Meta の画像生成で `muse-image-2.0` を使えるようにした**（利用者の報告。Spec 76 の末尾の「続報」が正。**未コミット・実機は未確認**）。
+`muse-image-2.0` は Responses API に無く、Fuseforks は Meta を常に `/v1/responses` へ送っていた。Lorekeel（Kataribe の未コミットの差分）と
+同じ形へ — モデル名が `muse-image-1` で始まらなければ Images API（`/v1/images/generations` / `edits`・JSON・寸法は 1600x1600 / 1920x1280 /
+1280x1920 を明示・`tool_enablement` は 3 つとも false）。判定は `image_gen::meta_uses_images_api` の 1 実装。既定のモデル（`muse-image-1.0`）・
+1 系の形・解像度の欄が Meta で押せないこと・画面とホストは変えていない。結合 1 + 単体 1（実装の前に赤を確認）・変異 5 回とも予測どおり。
+**Fuseforks から Meta の実 API へは撃っていない**（形の根拠は Lorekeel の実測 5 枚）— 接続確認の `GET /v1/models/muse-image-2.0` が通るかも未確認。
+
 ## 現在地（2026-12-14 更新）
 
 **今日の締め**（2026-12-14）: `v0.8.2` = `3148c8a` を 4 経路で配った（下の 2 つ = 時刻の相対表示とダイアログの最大化。どちらも実機で確認済み。タグ履歴が正）。

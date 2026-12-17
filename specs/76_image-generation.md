@@ -51,7 +51,8 @@
   - **Meta**（既定 `muse-image-1.0`）— `POST https://api.meta.ai/v1/responses` の `tools: [{type: image_generation, output_format: webp, size}]`、
     参照は `input_image { image_url: data URL }`、`store: false`。画像は `output[]` の `image_generation_call.result`。
     **`size` は縦横比しか決めず、`quality` と `aspect_ratio` は黙って無視される**（解像度を選べない）。
-    **P0: `1024x1024` を頼んでも 1600² が返る**
+    **P0: `1024x1024` を頼んでも 1600² が返る**。
+    **→ 2026-12-17: `muse-image-2.0` は Responses API に無いので Images API へ送る**（末尾の「続報」）
   - **xAI**（既定 `grok-imagine-image-2.0`）— generations / edits の 2 口、どちらも JSON。参照は
     `images: [{type: image_url, url: data URL}]`。画像は `data[0].b64_json`（**P0: 1k は JPEG、2k は PNG** — 形式は解像度で
     変わる）。費用は `usage.cost_in_usd_ticks` だけ（単位 1e-10 USD。参照ありの edits は 1k low で $0.05 と、生成の $0.04 より高い）。
@@ -689,3 +690,31 @@ clippy 0（直したのは `tool_image.rs` の不要な借用 3 つとテスト�
 残るのは「あの 1 回だけ Meta の中の手順が増えた」で、時間が 1 番長かったこととも合うが、確かめていない（計器は `in_tokens` の
 合計しか書かず、応答の `output` の項目と `usage` の内訳を残していない）。費用は予算の外なので、村の数字には響かない。
 頻度を見てから、`image gen:` に Meta の `output` の項目の種類と数を足すかを決める
+
+## 続報: Meta の `muse-image-2.0`（2026-12-17。Done の後の修正）
+
+起点は利用者 — 設定のモデル名を `muse-image-2.0` にすると Meta の画像生成が使えない。Lorekeel は同日に対応済み
+（Kataribe の `app/src-tauri/src/image_gen.rs` と `specs/24_image_generation.md` の追補。未コミットの差分を読んだ）。
+
+- **原因**: `muse-image-2.0` は Responses API に無い。Fuseforks は Meta を常に `POST /v1/responses` +
+  `image_generation` ツールで送っており、Lorekeel の記録では「The image_generation tool needs an image model as the
+  top-level model, and 'muse-image-2.0' is not one」の 400 が返る。モデル名は元から自由入力で、送り口だけが固定だった
+- **直した形**（Lorekeel と同じ）: 判定は `image_gen::meta_uses_images_api`（Meta かつモデル名が `muse-image-1` で
+  始まらない）。真なら参照なしは `/v1/images/generations`、ありは `/v1/images/edits` へ JSON で
+  `{model, prompt, n: 1, size, output_format: webp, reasoning_strength: low, tool_enablement: 3 つとも false}`、
+  参照は `images: [{image_url: data URL}]`（`encode_meta_images`）。応答は `data[0].b64_json` と
+  `usage.{input,output}_tokens`（`decode_meta_images` = OpenAI の Images と同じ読み方）。`response_format` は送らない
+- **寸法**: Images API は指定した寸法そのままで返るので、`meta_images_size` が 1600x1600 / 1920x1280 / 1280x1920 を
+  明示する（1 系が返していた約 2.5MP と同じ）。写しの扱い（長辺 1568 を超えるので JPEG へ縮める）は変わらない
+- **変えていないもの**: 既定のモデルは `muse-image-1.0` のまま（Lorekeel も据え置き。変えるかは利用者の判断）/
+  1 系の Responses の形 / 解像度の段は Meta では写さない（`honors_resolution` は偽のまま = 設定画面の欄は押せないまま）/
+  接続確認の GET / 画面・ホスト・辞書・失敗の 8 区分
+- **テスト**: 結合 `tests/image_tool.rs` の `meta_image_2_goes_through_the_images_api`（スタブが受けたパスと本文の全欄。
+  実装の前に `["/v1/responses", "/v1/responses"]` で赤を確認）+ 単体
+  `meta_image_2_uses_the_images_api_with_explicit_pixels`。変異 5 回とも予測どおり（判定を常に偽 → 2 本 /
+  decode を Responses のまま → 結合 1 本 / size を OpenAI の語彙へ → 2 本 / 送信の本文を Responses のまま → 結合 1 本 /
+  Meta 以外でも真 → 単体 1 本）
+- **実機は未確認**。Fuseforks から Meta の実 API へは 1 回も撃っていない（形の根拠は Lorekeel の実測 5 枚）。
+  見る項目 = `muse-image-2.0` で参照なし・参照つきが `image gen: … provider=meta model=muse-image-2.0 outcome=ok` になる /
+  接続確認が通るか（`GET /v1/models/muse-image-2.0` は Lorekeel でも未確認。404 なら「モデルが見つかりません」と出る）/
+  断られたときの形（今は `data[0].b64_json` が無ければ `shape`）

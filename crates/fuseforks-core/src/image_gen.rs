@@ -46,7 +46,7 @@ pub enum ImageProvider {
     Openai,
     /// Gemini（generateContent の画像出力）。
     Gemini,
-    /// Meta（Responses の `image_generation` ツール）。
+    /// Meta（`muse-image-1` 系は Responses の `image_generation` ツール、それ以外は Images API）。
     Meta,
     /// xAI（images の generations / edits）。
     Xai,
@@ -94,8 +94,9 @@ impl ImageProvider {
         }
     }
 
-    /// 解像度の段が効くか。**Meta は効かない**（`size` が縦横比しか決めず、`quality` は黙って
-    /// 無視される — Lorekeel の 2026-10-05 の実測。Spec 76 D4）。
+    /// 解像度の段が効くか。**Meta は効かない**（1.0 は `size` が縦横比しか決めず、`quality` は黙って
+    /// 無視される — Lorekeel の 2026-10-05 の実測。Spec 76 D4。Images API の側（2.0 以降）は
+    /// 寸法を固定で送り、段を写さない）。
     pub fn honors_resolution(self) -> bool {
         !matches!(self, Self::Meta)
     }
@@ -163,6 +164,16 @@ pub fn openai_quality(resolution: ImageResolution) -> &'static str {
         ImageResolution::Standard => "low",
         ImageResolution::High => "medium",
         ImageResolution::Highest => "high",
+    }
+}
+
+/// Meta の Images API（`muse-image-2.0` 以降）の `size`。**指定した寸法そのままで返る**
+/// （Lorekeel の 2026-12-17 の実測）ので、1.0 が返していたのと同じ約 2.5MP を明示する。
+pub fn meta_images_size(aspect: ImageAspect) -> &'static str {
+    match aspect {
+        ImageAspect::Square => "1600x1600",
+        ImageAspect::Landscape => "1920x1280",
+        ImageAspect::Portrait => "1280x1920",
     }
 }
 
@@ -248,6 +259,16 @@ impl ImageGenConfig {
     }
 }
 
+/// Meta の送り口を Images API（`/v1/images/generations` / `edits`）にするか。
+///
+/// `muse-image-2.0` は Responses API に無く、`/v1/responses` へ送ると「`image_generation` ツールの
+/// 主モデルが画像モデルでない」の 400 が返る（Lorekeel の 2026-12-17 の実測）。**`muse-image-1` で
+/// 始まるモデルだけ** P0 で確かめた Responses の形のまま送り、それ以外（2.0 と将来の版）は Images API。
+/// Meta 以外の接続先では常に偽。
+pub fn meta_uses_images_api(config: &ImageGenConfig) -> bool {
+    config.provider == ImageProvider::Meta && !config.model_or_default().starts_with("muse-image-1")
+}
+
 /// 接続先の URL のうち、版の段（`/v1` / `/v1beta`）を補った根。
 fn versioned_base(config: &ImageGenConfig) -> String {
     let base = config.base();
@@ -262,17 +283,21 @@ fn versioned_base(config: &ImageGenConfig) -> String {
     }
 }
 
+/// Images API の口（参照ありは edits）。
+fn images_url(root: &str, with_refs: bool) -> String {
+    let path = if with_refs { "images/edits" } else { "images/generations" };
+    format!("{root}/{path}")
+}
+
 /// 生成の URL（参照の有無で口が分かれる社がある）。
 pub fn generate_url(config: &ImageGenConfig, with_refs: bool) -> String {
     let root = versioned_base(config);
     match config.provider {
-        ImageProvider::Openai | ImageProvider::Xai => {
-            let path = if with_refs { "images/edits" } else { "images/generations" };
-            format!("{root}/{path}")
-        }
+        ImageProvider::Openai | ImageProvider::Xai => images_url(&root, with_refs),
         ImageProvider::Gemini => {
             format!("{root}/models/{}:generateContent", config.model_or_default())
         }
+        ImageProvider::Meta if meta_uses_images_api(config) => images_url(&root, with_refs),
         ImageProvider::Meta => format!("{root}/responses"),
     }
 }
@@ -378,8 +403,8 @@ pub fn encode_gemini(config: &ImageGenConfig, request: &ImageRequest<'_>) -> Val
     })
 }
 
-/// Meta の本文。**解像度は写さない**（`size` が縦横比だけを決める）。参照は `input_image` を
-/// テキストの前に。`store: false`（送った内容を接続先に残さない側）。
+/// Meta の本文（`muse-image-1` 系 = Responses）。**解像度は写さない**（`size` が縦横比だけを決める）。
+/// 参照は `input_image` をテキストの前に。`store: false`（送った内容を接続先に残さない側）。
 pub fn encode_meta(config: &ImageGenConfig, request: &ImageRequest<'_>) -> Value {
     let mut content: Vec<Value> = request
         .refs
@@ -399,6 +424,39 @@ pub fn encode_meta(config: &ImageGenConfig, request: &ImageRequest<'_>) -> Value
             "reasoning_strength": "low",
         }],
     })
+}
+
+/// Meta の Images API の本文（`muse-image-2.0` 以降。Lorekeel が 2026-12-17 に実 API 5 枚で確かめた形）。
+/// 参照ありは同じ形に `images: [{image_url: data URL}]` を足して edits の口へ（**JSON のまま**）。
+///
+/// - `size` は寸法そのまま（[`meta_images_size`]）。**解像度の段は写さない**（1.0 と同じ）
+/// - `output_format: webp`・`reasoning_strength: low` は 1.0 と同じ
+/// - `tool_enablement` は 3 つとも `false`（接続先の側の検索とシェルを動かさない。`true` は 2.0 で 400）
+/// - `response_format` は送らない（既定が `b64_json`。2.0 は `url` で 400）
+pub fn encode_meta_images(config: &ImageGenConfig, request: &ImageRequest<'_>) -> Value {
+    let mut body = json!({
+        "model": config.model_or_default(),
+        "prompt": request.prompt,
+        "n": 1,
+        "size": meta_images_size(request.aspect),
+        "output_format": "webp",
+        "reasoning_strength": "low",
+        "tool_enablement": {
+            "enable_image_search": false,
+            "enable_shell": false,
+            "enable_web_search": false,
+        },
+    });
+    if !request.refs.is_empty() {
+        body["images"] = Value::Array(
+            request
+                .refs
+                .iter()
+                .map(|r| json!({ "image_url": r.data_url() }))
+                .collect(),
+        );
+    }
+    body
 }
 
 /// xAI の本文。参照ありは同じ形に `images` を足して edits の口へ。
@@ -683,6 +741,15 @@ pub fn decode_gemini(body: &str) -> Result<GeneratedImage, ImageGenFailure> {
     })
 }
 
+/// Meta の Images API の応答（`data[0].b64_json` と `usage.{input_tokens, output_tokens}` = OpenAI の
+/// Images と同じ形。Lorekeel の 2026-12-17 の実測）。断られたときの形は未観測。
+///
+/// # Errors
+/// 形が違えば `Shape`、200 で `error` が入っていれば `Api`。
+pub fn decode_meta_images(body: &str) -> Result<GeneratedImage, ImageGenFailure> {
+    decode_openai(body)
+}
+
 /// Meta の応答（`output[]` の `image_generation_call.result`）。画像が無いときは `status` と
 /// `incomplete_details` とモデルの返事を手がかりに載せる（拒否の形は未観測なので `Blocked` と決め打たない）。
 ///
@@ -801,6 +868,9 @@ async fn send(
         }
         ImageProvider::Openai => builder.json(&encode_openai(config, request)),
         ImageProvider::Gemini => builder.json(&encode_gemini(config, request)),
+        ImageProvider::Meta if meta_uses_images_api(config) => {
+            builder.json(&encode_meta_images(config, request))
+        }
         ImageProvider::Meta => builder.json(&encode_meta(config, request)),
         ImageProvider::Xai => builder.json(&encode_xai(config, request)),
     };
@@ -831,6 +901,7 @@ async fn send(
     match config.provider {
         ImageProvider::Openai => decode_openai(&body),
         ImageProvider::Gemini => decode_gemini(&body),
+        ImageProvider::Meta if meta_uses_images_api(config) => decode_meta_images(&body),
         ImageProvider::Meta => decode_meta(&body),
         ImageProvider::Xai => decode_xai(&body),
     }
@@ -970,6 +1041,75 @@ mod tests {
         assert!(tool.get("quality").is_none(), "Meta に解像度を写さない");
         assert_eq!(body["store"], false);
         assert!(!ImageProvider::Meta.honors_resolution());
+    }
+
+    /// `muse-image-2.0` は Responses API に無い（`/v1/responses` は 400）。`muse-image-1` で始まらない
+    /// モデルは Images API へ、寸法を明示して送る。既定（1.0）と 1 系は Responses のまま。
+    #[test]
+    fn meta_image_2_uses_the_images_api_with_explicit_pixels() {
+        let mut meta = config(ImageProvider::Meta);
+        assert!(!meta_uses_images_api(&meta), "既定の muse-image-1.0 は Responses のまま");
+        meta.model = "muse-image-1.5".to_owned();
+        assert!(!meta_uses_images_api(&meta), "1 系は Responses");
+        assert_eq!(generate_url(&meta, true), "https://api.meta.ai/v1/responses");
+        meta.model = " muse-image-2.0 ".to_owned();
+        assert!(meta_uses_images_api(&meta));
+        assert_eq!(generate_url(&meta, false), "https://api.meta.ai/v1/images/generations");
+        assert_eq!(generate_url(&meta, true), "https://api.meta.ai/v1/images/edits");
+        assert_eq!(probe_url(&meta), "https://api.meta.ai/v1/models/muse-image-2.0");
+        meta.base_url = "https://api.meta.ai".to_owned();
+        assert_eq!(generate_url(&meta, true), "https://api.meta.ai/v1/images/edits", "ホスト直なら /v1 を補う");
+
+        // 他社のモデル名は判定に関わらない。
+        let mut xai = config(ImageProvider::Xai);
+        xai.model = "muse-image-2.0".to_owned();
+        assert!(!meta_uses_images_api(&xai));
+
+        meta.resolution = ImageResolution::Highest;
+        let refs = [webp_ref()];
+        for (aspect, size) in [
+            (ImageAspect::Square, "1600x1600"),
+            (ImageAspect::Landscape, "1920x1280"),
+            (ImageAspect::Portrait, "1280x1920"),
+        ] {
+            let request = ImageRequest { prompt: "a fox", aspect, refs: &[] };
+            assert_eq!(
+                encode_meta_images(&meta, &request),
+                json!({
+                    "model": "muse-image-2.0",
+                    "prompt": "a fox",
+                    "n": 1,
+                    "size": size,
+                    "output_format": "webp",
+                    "reasoning_strength": "low",
+                    "tool_enablement": {
+                        "enable_image_search": false,
+                        "enable_shell": false,
+                        "enable_web_search": false,
+                    },
+                }),
+                "解像度の段・response_format・Responses の欄は送らない"
+            );
+        }
+        let request = ImageRequest { prompt: "a fox", aspect: ImageAspect::Square, refs: &refs };
+        assert_eq!(
+            encode_meta_images(&meta, &request)["images"],
+            json!([{ "image_url": "data:image/webp;base64,UklGRg==" }])
+        );
+
+        // 実測の応答の形（Lorekeel 2026-12-17）: data[0].b64_json と usage.{input,output}_tokens。
+        let webp = base64::engine::general_purpose::STANDARD.encode(b"RIFF\0\0\0\0WEBPVP8 ");
+        let ok = decode_meta_images(&format!(
+            r#"{{"created":1797471316,"data":[{{"b64_json":"{webp}"}}],"output_format":"webp","background":"opaque","usage":{{"input_tokens":2889,"output_tokens":7416,"total_tokens":10305}},"size":"1920x1280"}}"#
+        ))
+        .unwrap();
+        assert_eq!(ok.ext(), "webp");
+        assert_eq!((ok.usage.input_tokens, ok.usage.output_tokens), (Some(2889), Some(7416)));
+        assert_eq!(decode_meta_images(r#"{"created":1,"data":[]}"#).unwrap_err().as_str(), "shape");
+        assert_eq!(
+            decode_meta_images(r#"{"error":{"message":"bad"}}"#).unwrap_err(),
+            ImageGenFailure::Api { status: 200, detail: "bad".to_owned() }
+        );
     }
 
     #[test]

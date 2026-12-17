@@ -368,6 +368,65 @@ async fn each_provider_round_trips_through_its_own_mouth() {
     assert!(meta["tools"][0].get("quality").is_none());
 }
 
+/// Meta の `muse-image-2.0` は Responses API に無いので、Images API（generations / edits）へ送る。
+/// `muse-image-1` で始まるモデルは今までどおり `/v1/responses`（上のテストが留める）。
+#[tokio::test]
+async fn meta_image_2_goes_through_the_images_api() {
+    let (base, log) = spawn_stub(Policy::Ok).await;
+    let slot = Arc::new(ImageGenSlot::new());
+    let mut active = active(ImageProvider::Meta, &base);
+    active.config.model = "muse-image-2.0".to_owned();
+    active.config.resolution = fuseforks_core::image_gen::ImageResolution::Highest;
+    slot.set(Some(active));
+    let tool = ImageTool::new(Arc::clone(&slot));
+    let ledger = Arc::new(TurnImages::new(vec![webp_ref()]));
+    let context = ctx(None, &ledger);
+
+    let plain = tool
+        .call_with_media(&context, &serde_json::json!({"prompt": "cat", "aspect": "landscape"}))
+        .await
+        .unwrap();
+    assert_eq!(plain.images.len(), 1, "{}", plain.text);
+    let with_ref = tool
+        .call_with_media(&context, &serde_json::json!({"prompt": "cat", "references": [1]}))
+        .await
+        .unwrap();
+    assert_eq!(with_ref.images.len(), 1, "{}", with_ref.text);
+
+    let seen = log.lock().unwrap().clone();
+    let paths: Vec<&str> = seen.iter().map(|s| s.path.as_str()).collect();
+    assert_eq!(paths, ["/v1/images/generations", "/v1/images/edits"]);
+    assert!(seen[0].headers.contains("authorization: bearer test-key"));
+
+    let body: serde_json::Value = serde_json::from_slice(&seen[0].body).unwrap();
+    assert_eq!(
+        body,
+        serde_json::json!({
+            "model": "muse-image-2.0",
+            "prompt": "cat",
+            "n": 1,
+            "size": "1920x1280",
+            "output_format": "webp",
+            "reasoning_strength": "low",
+            "tool_enablement": {
+                "enable_image_search": false,
+                "enable_shell": false,
+                "enable_web_search": false,
+            },
+        }),
+        "参照なしの本文はこの 7 欄だけ（解像度の段・response_format・Responses の欄は送らない）"
+    );
+
+    let edit: serde_json::Value = serde_json::from_slice(&seen[1].body).unwrap();
+    assert_eq!(edit["size"], "1600x1600");
+    assert_eq!(
+        edit["images"],
+        serde_json::json!([{ "image_url": webp_ref().data_url() }]),
+        "参照は images[].image_url（data URL）"
+    );
+    assert!(seen[1].headers.contains("content-type: application/json"), "edits も JSON");
+}
+
 /// 401 は鍵の失敗として本文に書く（送った要求なので上限には数える）。
 #[tokio::test]
 async fn a_401_is_reported_as_the_key() {
