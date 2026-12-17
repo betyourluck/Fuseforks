@@ -3317,10 +3317,11 @@ D5 の検査でボタンが死ぬ」と指摘したが、**承認待ちが出る
 
 **同日、[Spec 84](specs/84_mid-turn-steering.md)（作業中の発話を今のターンへ渡す）を起票し、査読 1 件を受けて rev2 にした**（未決 6。「Spec の状態」の行が正）。
 設計の材料に 2 節足した（落ちたターンの途中から再開する形 = サブチャットで書いた・未起票 / 作業中の発話で方向を変える = Spec 84 へ）。
-同日、未決 6 つを利用者が推しのとおりに裁定し（rev3）、P0（測定と契約の凍結）・P1（コア）・P2（画面の印）まで進めた。
+同日、未決 6 つを利用者が推しのとおりに裁定し（rev3）、P0（測定と契約の凍結）・P1（コア）・P2（画面の印）・P3（台帳）まで進めた。
 **全体のテストを回すときは分ける** — `cargo test --workspace` 1 回で D: を 22 GB 使う（空きが 23 GB だと `LNK1318` で 0 件）。
 lib・doc / host・CLI・GUI / core の結合テストの前半 / 後半に分け、間で `target/debug/deps` の `*.exe` と `*.pdb` を消す。
-**次の一手**: 通知のクリックの実機確認 / Spec 84 の P3（台帳）→ P4（実機）/
+**次の一手**: 通知のクリックの実機確認 / Spec 84 の P4（実機。見る項目は Spec の Tasks の P4）/ 次のタグのノートに
+「処理中の相手へ送った発話は今のターンに入る（別の用件も・トークン制限は今の依頼のもの）」を利用者が負う条件として書く /
 winget 0.8.2（PR #505718）のマージ確認 / Spec 83 の P5。
 
 ## 現在地（2026-12-14 更新）
@@ -9260,11 +9261,14 @@ FSF の立場では派生物で逃げられず、MPL 2.0 にすれば**ファイ
 ## Spec の状態
 
 - [Spec 84](specs/84_mid-turn-steering.md)（作業中の発話を今のターンへ渡す — 周の境目での差し込み）:
-  **rev3 → P0〜P2 完了**（**P2 = 画面**（2026-12-17）: `lib/steerMark.ts`（`recordSteered` / `steeredRound`）・`state.steerMarks`・
+  **rev3 → P0〜P3 完了・残りは P4（実機）**（**P3 = 台帳**（2026-12-17）: DETAIL 3 言語に「処理中のサーヴァントへ送った発話は、今のターンに入る」の
+  段落（入る条件・知っておく条件 5 つ・ログの 2 行）と木の 2 行 / DETAIL の「受信箱は 1 本でターンは直列」に利用者の発話の例外を 1 文 /
+  Spec 10・12・75・80 へ続報。**README と PRIVACY は変えていない**（README は会話ペインの操作の行を持たない・外へ送るものは増えない）。
+  「関係のない用件も同じターンに入る」は次のタグのリリースノートの「利用者が負う条件」に書く。以下は P2 — **P2 = 画面**（2026-12-17）: `lib/steerMark.ts`（`recordSteered` / `steeredRound`）・`state.steerMarks`・
   会話ペインの発話の下に「作業中に渡しました」（ホバーに周の番号・`data-steer-mark`・メモリだけで会話を切り替えると消える）・
   辞書 `chat.steered` / `chat.steeredTitle` を 3 言語。次のターンになった発話には何も付けない。単体 6 + 走査 5・変異 6 回とも予測どおり・
   vitest 1,520・vue-tsc 0・build 緑。**実機は未確認**。`Object.hasOwn` は TypeScript の lib 設定に無く、vitest は通るのに vue-tsc が落ちた。
-  **次は P3（台帳）→ P4（実機）**。以下は P1 — **P1 = コア**（2026-12-17）: `orchestrator/steer.rs` の `SteerSlot`・送る側の判定・周の頭の取り込み・`agent_loop` の
+  以下は P1 — **P1 = コア**（2026-12-17）: `orchestrator/steer.rs` の `SteerSlot`・送る側の判定・周の頭の取り込み・`agent_loop` の
   閉じと残りの列・`ChatMessage.mid_turn`・`replay_has_pending_search`・`TurnRecord.steered`・`MessageSteered`。Spec から変えた 3 点 =
   取り込みは予算の予約の**後**（予約の前だと、予約に落ちた周の発話が履歴に入るのにモデルは読まない）/ 保留の検索の判定は adapter の関数
   （`ChatResponse` に欄を足すと初期化 172 箇所）/ 失敗で閉じたターンは `record_failed_turn` へ取り込んだ発話を渡す。単体 7 + 凍結 1 +

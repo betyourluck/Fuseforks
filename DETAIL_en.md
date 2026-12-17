@@ -38,6 +38,7 @@ Fuseforks/
 │       │   │   ├── settings.rs      Settings and resource access (budget, language, names, MCP, ordinance)
 │       │   │   ├── sessions.rs      Switching conversations (new / resume / fork / summarize)
 │       │   │   ├── session_ref.rs   References to a conversation (carried and copied by each request's root; a conversation with work left cannot be deleted. [Spec 75](specs/75_session-bound-roots.md))
+│       │   │   ├── steer.rs         The slot for mid-task messages (hands a user's message to the turn in progress. [Spec 84](specs/84_mid-turn-steering.md))
 │       │   │   ├── schedules.rs     Schedule firing (ticker, pre-check, delivery, acceptance check)
 │       │   │   ├── turn.rs          Running a turn (phases 1-8; **kept whole as the core file** — see the note below)
 │       │   │   ├── delegation.rs    Delegation and handoff (ask / plan / transfer)
@@ -162,6 +163,7 @@ Fuseforks/
             ├── lib/moveSelection.ts Rules for the map's multi-selection for moving (only while Shift is held; pure)
             ├── lib/agentSearch.ts   Matching for the servant list filter (name, id, role, model; pure)
             ├── lib/sessionScope.ts  Rules for narrowing the screen to the open conversation, and counting notices about other conversations (pure; Spec 75)
+            ├── lib/steerMark.ts     Rules for the "Added mid-task" mark (taken-in message id → round; pure functions. Spec 84)
             ├── lib/sessionList.ts   Ordering of the conversation list — lineages, date headings, indentation, filtering (pure; Spec 79)
             ├── lib/causalTimeline.ts Layout of one request's flow chart — wall-clock positions, segment tones, what to highlight (pure; Spec 80)
             ├── lib/sessionBusy.ts   Refreshing the "Busy" marks in the conversation list (every 2 seconds, only while the list is open; Spec 79)
@@ -382,6 +384,36 @@ arrives, so it keeps its bubble.
 
 **In-flight turns can be interrupted mid-way** ([Spec 10](specs/10_turn-interrupt.md)).
 The "■ Stop" button next to a typing bubble cuts that agent's current turn; "Stop all turns" in the header cuts every in-flight turn in the village. What gets cut is the **turn**, not the agent — it stays running, conversation and history survive, and the next request is handled normally. Interrupting a facilitator also stops only the worker tasks spawned by its plan wave (unrelated requests the same workers were handling in parallel are untouched). Detection happens at round boundaries, so the turn stops as soon as the in-flight LLM call or tool finishes — a "stop requested…" indicator covers the gap. The fact of the interruption is recorded as a single System line in the conversation log. Whatever the tools already did before the stop (file writes, commands) is not undone, and the note left in the agent's history tells the next turn so, along with the fact that the request is not finished (turns stopped by the token budget or by a failure get the same note).
+
+**A message sent to a servant that is still working goes into the turn in progress** ([Spec 84](specs/84_mid-turn-steering.md)).
+Send "actually, look at B instead" while it is researching, and the servant reads it at its next round (the next time it calls the
+LLM) and decides what to do from there. There is one answer, and the message you sent gets an "Added mid-task" mark under it
+(hover to see which round read it; the mark lives in memory and disappears when you switch conversations). **Only a message without
+attachments, sent in the same conversation, to a servant working on a turn you asked for directly, goes in.** `@@` references and
+`/name` skills are fine. Everything else waits its turn as before and becomes the next turn, with no mark: a turn the servant is
+running for another servant (the answer returns to that servant, so nothing is mixed in), a turn that was handed over, a turn
+started by a schedule or by resuming after approval, a message sent from another conversation, and a message with attachments.
+After you send a message with attachments or from another conversation, later messages also wait until that turn ends, so that
+your messages never overtake each other. Conditions to know:
+
+- **It is read only between rounds.** A message sent during a long tool call (waiting on `ask` — up to 600 seconds by default — a
+  `plan` wave, or `run`) is not read until that tool returns. If it is urgent, press "■ Stop" and ask again (a message sent after
+  stopping becomes the next turn)
+- **It does not reach servants already asked.** A correction sent to a facilitator only enters the facilitator's next round; the
+  servants it already asked through `ask` / `plan` keep working on the original request
+- **An unrelated request joins the same turn too.** You get one answer, and it uses the token limit of the request in progress
+  (the limit does not start fresh as it would for a new request). To have it wait as a separate request, send it after the answer
+  arrives
+- **A message that arrives while the answer is being written is not taken in.** It runs as a new request right after that turn
+  (before requests from other servants or scheduled firings waiting in the inbox)
+- Right after a round where Anthropic's web search was deferred, one boundary is skipped (the provider refuses a request with a
+  user message at that position)
+
+From the next turn on, the history holds the mid-task note at the end of the same user message as the original request (also after
+a restart). The slot is `SteerSlot` in `orchestrator/steer.rs`, the sender-side check is in `runtime.rs`, the intake is at the top
+of each round in `turn.rs` (interrupt → budget reservation → intake), and the mark's rules are in `lib/steerMark.ts`. A round that
+takes messages in writes `steer: agent=… round=N count=M chars=… session=…` to `fuseforks.log`, and messages that became the next
+turn instead write `steer leftover: agent=… count=M` (no message text).
 
 **A new conversation can be started via "New Chat"** (header button, with confirmation).
 This clears only the conversation log and individual agent histories from the screen, preserving operational status, cumulative statistics, long-term memory (`Memory.md`), and individual MCP connections — switching a "conversation" rather than an "agent". This reflects a token philosophy of avoiding continuous charges for old contexts whenever topics switch.
