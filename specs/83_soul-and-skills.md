@@ -276,7 +276,8 @@
   参照の写しの後ろへ `<skill name="…">` の枠で展開する（封筒の構文と枠のタグは寄せる）。**`$ARGUMENTS` が無い本文には
   何も添えない**（引数は発話の本文として渡っている）— 起票時の文面から変えたので、D6 と契約を同じコミットで直した。
   タグの無害化は `defuse_tags(content, tag)` へ一般化して `@@` と共有
-- GUI の IPC（Rust 側だけ）: `list_skills` / `read_skill_text` / `write_skill_text` / `create_skill` / `delete_skill` /
+- GUI の IPC（Rust 側だけ）: `list_skills` / `read_skill_text` / `write_skill_text`（**この 2 本は 2026-12-18 に Spec 85 で撤去** —
+  `SKILL.md` も `read_skill_file` / `write_skill_file` を通る）/ `create_skill` / `delete_skill` /
   `import_skill`（**フォルダの選択は Rust 側で開く** — 画面からパスを受け取ると、画面から任意のフォルダを村へ写せる口になる）/
   `send_user_message` に `skill`。`fuseforks-host` の起動で `SkillTool` を登録
 - ヘッドレスの起動前検査に警告 `SKILL_UNAVAILABLE`（起動する個体が選んだスキルが無い・検査に落ちている。材料はホスト層が

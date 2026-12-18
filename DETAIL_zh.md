@@ -68,6 +68,7 @@ Fuseforks/
 │       │   ├── tools/rag.rs         内置工具: rag（已声明资料目录的标题索引。只读）
 │       │   ├── tools/blackboard.rs  内置工具: blackboard（黑板的便签。只能编写自己的便签）
 │       │   ├── skills.rs            技能的纯机制（SKILL.md 前置信息的检查・目录・`$ARGUMENTS`。[Spec 83](specs/83_soul-and-skills.md)）
+│       │   ├── skill_files.rs       技能文件夹内的文件（路径规则・读取与编辑的两种解析・列出 / 读 / 写 / 新建 / 重命名 / 回收站。[Spec 85](specs/85_skill-file-editing.md)）
 │       │   ├── tools/skill.rs       内置工具: skill（读取所选技能的正文与附属文件。只能读该技能的文件夹内。Spec 83）
 │       │   ├── tools/image.rs       内置工具: image（生成图像。默认关闭，发往整个应用统一选择的图像生成 API。Spec 76）
 │       │   ├── tools/fetch/         内置工具: fetch（读取网页。默认关闭。mod.rs = HTTP・重定向・框架・日志 / address.rs = 地址判定 /
@@ -181,7 +182,7 @@ Fuseforks/
                 ├── ImageGenSettingsPage.vue / ImagePreview.vue   系统设置 > 外部集成 > 图像生成 / 点击会话中的图像放大查看（Spec 76）
                 ├── FirstRunTour.vue                   初次启动引导（9 步。仅在空村庄出现。设置 ＞ 用户界面 ＞ 引导中可重新调用）
                 ├── RoleDialog.vue                     模态框: 职务（Servant 的雏形）
-                ├── SkillDialog.vue / SkillChecklist.vue   模态框: 技能（新建・导入・编辑・删除）/ 设置与职务中的技能勾选（Spec 83）
+                ├── SkillDialog.vue / SkillChecklist.vue   模态框: 技能（新建・导入・编辑其中的文件・删除）/ 设置与职务中的技能勾选（Spec 83・85）
                 ├── SoulMigrationCard.vue              设置对话框中迁移到 Soul.md 的提示（仅在旧的 Construct.md / SKILL.md 仍存在时出现）
                 ├── GroupDialog.vue                    模态框: 创建·重命名·删除组（[Spec 51](specs/51_agent-groups.md)）
                 ├── CommandApprovalDialog.vue          模态框: 命令批准（等待判断的 pending）
@@ -781,6 +782,14 @@ MCP 工具返回图像（`type: "image"`）时，仆从会看到该图像并据�
 - 入口是标题栏的“技能”（“职务”右侧）：新建 / 从文件夹导入（Claude Code 的技能文件夹可直接导入）/ 编辑 / 打开文件夹 / 删除（移到回收站）/ 用 AI 起草。
   只检查 agentskills.io 的必需规则（YAML 前置信息 / `name` 为 1〜64 个小写字母・数字・连字符且与文件夹名一致 / `description` 1〜1024 字），
   未通过的技能不进入目录，对话框中显示理由
+- **技能文件夹里的文件也能在同一个对话框中编辑**（[Spec 85](specs/85_skill-file-editing.md)）。左侧列表中，所选技能下方列出其文件（根目录的 `SKILL.md` 在最前），
+  都在右侧同一个编辑器中打开。“添加文件”（用“/”分隔的相对路径，如 `references/vocab.md`，途中的文件夹会自动创建）/“重命名”（移到别的
+  文件夹也一样）/“移到回收站”（变空的文件夹会被删除）。**根目录的 `SKILL.md` 不能重命名或移到回收站**。界面只传技能名与相对路径。
+  能打开的只有文本文件（2 MiB 以内・UTF-8・非二进制）；链接、隐藏文件夹（`.git` 等）与 `node_modules`・`target`・`dist`・`build`・`out`・`vendor`
+  的内容、第 501 个以后的文件不会列出。**保存时与读取时的内容比较**，若已在外部编辑器中被修改则不写入，由你选择“重新读取 / 覆盖 / 取消”。
+  换行统一为 LF 保存。超过 12,000 字时页脚会提示（`skill` 工具每次只返回前 12,000 字）。修改附属文件不会改变任何仆从的提示词与输入缓存。
+  **技能文件夹本身是链接（符号链接・junction）时，该技能不可用**（Spec 85 之前，`skill` 工具能读到链接指向的村外位置）。
+  日志为 `skill file: op=… skill=… chars=… outcome=…` 一行（不写路径和内容）
 - **每个仆从各自选择使用的技能**（设置对话框左侧的勾选）；职务的雏形也可带技能，新建时写入
 - 模型看到目录后用内置工具 **`skill`** 读取正文，**只能读该仆从所选技能的文件夹内**。用户在输入栏**开头**输入 `/名称`，
   界面只传名称，**正文由核心读取并附在发言上**（`/名称` 后面的文字替换正文中的 `$ARGUMENTS`）。附上的正文与 `@@` 引用一样**留在历史中**

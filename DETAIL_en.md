@@ -59,6 +59,7 @@ Fuseforks/
 │       │   ├── image_gen.rs         The image-generation API wire (four providers' requests and responses, 8 failure classes, connection check; [Spec 76](specs/76_image-generation.md))
 │       │   ├── http_body.rs         Reads response bodies chunk by chunk against a cap (shared by the LLM, Jev, image generation, OAuth and the price table; Spec 77)
 │       │   ├── skills.rs            Skills, pure mechanism (SKILL.md frontmatter checks, the catalog, `$ARGUMENTS`; [Spec 83](specs/83_soul-and-skills.md))
+│       │   ├── skill_files.rs       Files inside a skill folder (path rules, the two ways of resolving for reading and editing, list / read / write / create / rename / trash; tests in skill_files_test.rs; [Spec 85](specs/85_skill-file-editing.md))
 │       │   ├── judge.rs             Judges, pure mechanism (judge.toml checks, condition grammar, rule evaluation, the active predicate; [Spec 62](specs/62_judge-agents.md))
 │       │   ├── assist.rs            AI drafting, pure mechanism (guides, the two-section context, submit_draft, classification, history checks; [Spec 63](specs/63_ai-draft-assist.md))
 │       │   ├── template_probe.rs    Connection test, pure mechanism (fixed prompt, verdict, the 10 failure categories, the log line; [Spec 68](specs/68_template-connection-test.md))
@@ -145,6 +146,7 @@ Fuseforks/
             ├── lib/relativeTime.ts  Relative timestamps: buckets and formatting ("36 minutes ago"; pure functions)
             ├── lib/dialogSize.ts    Dialog size (normal size + a cap that keeps it inside the window / maximized; class literals)
             ├── lib/skills.ts        Skill candidates for a leading `/` in the input box, splitting it off when sending, usable skills and catalog size (pure functions; Spec 83)
+            ├── lib/skillFiles.ts    Rows of the skill file list, the path input check (a copy of the core rules), newline normalization, character count (pure functions; Spec 85)
             ├── lib/scheduleProbe.ts Pre-check display rules (pure functions; returns dictionary keys)
             ├── lib/scheduleDraft.ts Schedule form draft ⇄ wire round-trip (pure functions; the editing entry)
             ├── lib/contextUsage.ts  ratio and tone of the context-usage ring (pure functions, [Spec 49](specs/49_context-usage-ring.md))
@@ -205,7 +207,7 @@ Fuseforks/
                 ├── ImagePreview.vue                       Click an image in the chat to view it window-sized (rendered into body)
                 ├── FirstRunTour.vue                   First-launch guide (nine steps; shown only in an empty village; replay from Settings > User Interface > Guide)
                 ├── RoleDialog.vue                     Modal: roles (servant templates)
-                ├── SkillDialog.vue / SkillChecklist.vue   Modal: skills (create, import, edit, delete) / the skill checklist used in servant settings and roles (Spec 83)
+                ├── SkillDialog.vue / SkillChecklist.vue   Modal: skills (create, import, edit the files inside, delete) / the skill checklist used in servant settings and roles (Spec 83, 85)
                 ├── SoulMigrationCard.vue              The Soul.md migration notice in the servant settings (shown only while the old Construct.md / SKILL.md remain)
                 ├── GroupDialog.vue                    Modal: create / rename / delete groups ([Spec 51](specs/51_agent-groups.md))
                 ├── JudgeList.vue / JudgeDialog.vue    Left: the Judges list / Modal: editing judge.toml and "Try" (Spec 62)
@@ -274,7 +276,7 @@ The bridge is established via `compute::spawn_rayon` using a `oneshot` channel, 
 | Modal | Judge editor and "Try" (from the pencil on a row under "Judges" on the left, or a diamond node in Kizuna; [Spec 62](specs/62_judge-agents.md)) | Opened occasionally |
 | Modal | Drafting with AI (from "Draft with AI" on the Soul.md tab of the servant settings, in the skill dialog and in the judge editor; [Spec 63](specs/63_ai-draft-assist.md)). **It does not save** — save an applied draft with the save button of the screen you came from | Opened occasionally |
 | Modal | Role list, add, edit, and delete (from "Roles" in the title bar, [Spec 14](specs/14_role-label.md)) | Opened occasionally |
-| Modal | Skill list, create, import, edit, and delete (from "Skills" in the title bar, [Spec 83](specs/83_soul-and-skills.md)) | Opened occasionally |
+| Modal | Skill list, create, import, edit the files inside, and delete (from "Skills" in the title bar, [Spec 83](specs/83_soul-and-skills.md), [Spec 85](specs/85_skill-file-editing.md)) | Opened occasionally |
 | Modal | Command approval (from "Commands" in the title bar, [Spec 20](specs/20_command-approval.md)) | Opened occasionally |
 | Modal | Schedule list, addition, **editing**, deletion, pre-checks, acceptance checks and approvals (from "Schedule" in the title bar; two panes — list on the left, form on the right. 2026-08-30) | Opened occasionally |
 | Modal | System settings (from "System Settings" in the title bar, [Spec 13](specs/13_settings-dialog.md)) | Opened occasionally |
@@ -2225,7 +2227,7 @@ Agent settings reside in the OS application-data area.
   exports/{session_id}.jsonl  Conversation export destination (written by "Export" in the conversation list; the id is letters, digits, - and _ only, and the file is created only after the session is found)
   attachments/{uuid}.{ext}    Attachment bodies (webp / jpg / mp3 / wav / mp4 / pdf; jpg only for copies of generated images; auto-deleted after 30 days / above 500 MB total)
   skills/{name}/
-    SKILL.md                  A skill (frontmatter name and description + body; other files are free. From "Skills" in the title bar; Spec 83)
+    SKILL.md                  A skill (frontmatter name and description + body; other files are free, and text files can be edited on screen. From "Skills" in the title bar; Spec 83, 85)
   agents/{agent_id}/
     Soul.md                   Persona (goes into the prompt in full every turn; Spec 83)
     Memory.md
@@ -2595,8 +2597,33 @@ goes into the prompt; the body is read when used.**
 
 - **The entry is "Skills" in the title bar** (right of "Roles"): create (a SKILL.md template from a name and
   description) / import from a folder (a Claude Code skill folder works as is; a duplicate name is refused) /
-  edit SKILL.md / open the folder (handle the other files in the file explorer) / delete (to the trash; the
-  confirmation names the servants using it) / draft with AI
+  edit the files inside (next item) / open the folder / delete (to the trash; the
+  confirmation names the servants using it) / draft with AI (while `SKILL.md` is open)
+- **The files inside a skill folder can be edited in the same dialog** ([Spec 85](specs/85_skill-file-editing.md)). Under the selected skill the
+  list on the left shows its files (the root `SKILL.md` first), and each opens in the same editor on the right.
+  "Add file" (write a relative path separated by "/", such as `references/vocab.md`; folders on the way are
+  created) / "Rename" (moving to another folder is the same) / "Move to trash" (a folder left empty is removed;
+  restoring from the trash recreates it). **The root `SKILL.md` cannot be renamed or trashed** (delete the whole
+  skill instead). The screen passes only the skill name and a relative path
+  - **Only text files open** (up to 2 MiB, UTF-8, not binary — the same condition as the `skill` tool). For
+    anything else the reason is shown; use "Open folder"
+  - **Not listed**: links / the contents of hidden folders (`.git` and so on) / the contents of `node_modules`,
+    `target`, `dist`, `build`, `out` and `vendor` / anything past the first 500 files
+  - **Saving compares with what was read.** If the file was changed in an external editor, nothing is written and
+    you choose "Reload / Overwrite / Cancel". When the window comes back to the front the list is refreshed;
+    unsaved text is left alone
+  - Line endings are saved as LF (a CRLF file says so in the footer; opening alone writes nothing)
+  - **Past 12,000 characters the footer says so** (the `skill` tool returns only the first 12,000 characters per
+    call; `SKILL.md` is counted in full, frontmatter included). Saving is not blocked
+  - Editing these files changes no servant's prompt and no input cache (only the `SKILL.md` name and description
+    go into the catalog). The saved text is returned from the next `skill` call. If a rename or trash breaks a
+    path that `SKILL.md` mentions, the body is not rewritten
+  - Files under `scripts/` can be edited too, but placing or editing them runs nothing (execution only goes
+    through the `run` allow list and approval)
+  - **A skill whose folder is itself a link (symlink or junction) is not usable** (it appears in neither the list,
+    the catalog nor the `skill` tool; before Spec 85 the `skill` tool could read the link target, outside the village)
+  - The log line is `skill file: op=write|create|rename|delete skill=… chars=… outcome=ok|conflict|refused|error`
+    (no path, no content)
 - **Only the required agentskills.io rules are checked** — the frontmatter parses as YAML / `name` is 1–64
   lowercase letters, digits and hyphens and matches the folder name / `description` is 1–1024 characters.
   **A skill that fails is left out of the catalog and the dialog shows why**
