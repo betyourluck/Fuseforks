@@ -666,34 +666,6 @@ impl ConfigStore {
         out
     }
 
-    /// スキルの `SKILL.md` の生の本文（スキルのダイアログの編集用。無ければ空）。
-    ///
-    /// # Errors
-    /// 規則に合わない名前・I/O。
-    pub async fn read_skill_text(&self, name: &str) -> CoreResult<String> {
-        let path = self.skill_dir(name)?.join(crate::skills::SKILL_FILE);
-        match tokio::fs::read_to_string(&path).await {
-            Ok(text) => Ok(text),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
-            Err(err) => Err(Self::io_err(&path, err)),
-        }
-    }
-
-    /// スキルの `SKILL.md` を書く（フォルダが無ければ断る — 作るのは [`Self::create_skill`]）。
-    /// **検査に落ちる本文も書ける** — 直している途中を保存できないと、ダイアログで直せない。
-    /// 落ちている間は目録にも `/` にも出ない。
-    ///
-    /// # Errors
-    /// 規則に合わない名前・フォルダが無い・I/O。
-    pub async fn write_skill_text(&self, name: &str, text: &str) -> CoreResult<()> {
-        let dir = self.skill_dir(name)?;
-        if !tokio::fs::metadata(&dir).await.is_ok_and(|m| m.is_dir()) {
-            return Err(CoreError::InvalidSkill { reason: format!("`{name}` というスキルはありません") });
-        }
-        let path = dir.join(crate::skills::SKILL_FILE);
-        tokio::fs::write(&path, text).await.map_err(|e| Self::io_err(&path, e))
-    }
-
     /// 新しいスキルを雛形で作る（`skills/<name>/SKILL.md`）。同名があれば断る。
     ///
     /// # Errors

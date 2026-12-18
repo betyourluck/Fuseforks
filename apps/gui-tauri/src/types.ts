@@ -1984,3 +1984,37 @@ export interface SkillEntry {
   meta: SkillMeta | null;
   problem: SkillProblem | null;
 }
+
+/** スキルのフォルダの中のファイル 1 件（`skill_files::SkillFile`。Spec 85）。 */
+export interface SkillFile {
+  /** スキルのフォルダからの相対パス（区切りは `/`）。 */
+  path: string;
+  bytes: number;
+}
+
+/** スキルのフォルダの中のファイルの一覧（`skill_files::SkillFileList`）。 */
+export interface SkillFileList {
+  /** ルートの `SKILL.md` が先頭、残りは相対パスの文字列順。500 件まで。 */
+  files: SkillFile[];
+  /** ルートに `SKILL.md` が無い。 */
+  skillMdMissing: boolean;
+  /** 上限で切った。 */
+  truncated: boolean;
+  /** UTF-8 で表せない名前で落とした数。 */
+  skipped: number;
+}
+
+/** 読んだ結果（`skill_files::SkillFileContent`）。開けない理由は型で来る。 */
+export type SkillFileContent =
+  | { kind: "text"; text: string; stamp: string }
+  | { kind: "absent" }
+  | { kind: "tooLarge"; bytes: number }
+  | { kind: "notText" };
+
+/** 保存のときに渡す「読んだときの状態」（`skill_files::SkillFileExpected`）。 */
+export type SkillFileExpected = { kind: "stamp"; stamp: string } | { kind: "absent" } | { kind: "any" };
+
+/** 保存の結果（`skill_files::SkillFileWriteOutcome`）。食い違いは失敗ではなく結果として来る。 */
+export type SkillFileWriteOutcome =
+  | { kind: "saved"; stamp: string }
+  | { kind: "conflict"; now: "changed" | "missing" | "appeared" };

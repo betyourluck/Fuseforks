@@ -15,6 +15,10 @@ import { i18n } from "../i18n";
 import type {
   AgentId,
   SkillEntry,
+  SkillFileContent,
+  SkillFileExpected,
+  SkillFileList,
+  SkillFileWriteOutcome,
   AgentMcpStatus,
   AgentMessage,
   AgentSnapshot,
@@ -412,11 +416,26 @@ export const listJudges = () => call<JudgeView[]>("list_judges");
 
 /** 村のスキル（`{workspace}/skills/`）。検査に落ちたものも理由つきで返る。 */
 export const listSkills = () => call<SkillEntry[]>("list_skills");
-/** スキルの `SKILL.md` の生の本文。 */
-export const readSkillText = (name: string) => call<string>("read_skill_text", { name });
-/** スキルの `SKILL.md` を書く。検査に落ちる本文も保存できる（理由は一覧に出る）。 */
-export const writeSkillText = (name: string, text: string) =>
-  call<void>("write_skill_text", { name, text });
+/**
+ * スキルのフォルダの中のファイル（Spec 85）。**渡すのはスキルの名前と `/` 区切りの相対パスだけ** —
+ * 絶対パスを受ける口は無い。ルートの `SKILL.md` もこの口で読み書きする。
+ */
+export const listSkillFiles = (name: string) => call<SkillFileList>("list_skill_files", { name });
+/** 読む。開けない理由（無い・大きすぎる・文字でない）は型で返る。 */
+export const readSkillFile = (name: string, path: string) =>
+  call<SkillFileContent>("read_skill_file", { name, path });
+/** 書く。読んだときと食い違っていれば書かずに `conflict` を返す。検査に落ちる本文も保存できる。 */
+export const writeSkillFile = (name: string, path: string, text: string, expected: SkillFileExpected) =>
+  call<SkillFileWriteOutcome>("write_skill_file", { name, path, text, expected });
+/** 空のファイルを作る（途中のフォルダも作る）。 */
+export const createSkillFile = (name: string, path: string) =>
+  call<void>("create_skill_file", { name, path });
+/** 名前を変える・別のフォルダへ移す（ルートの `SKILL.md` は不可）。 */
+export const renameSkillFile = (name: string, from: string, to: string) =>
+  call<void>("rename_skill_file", { name, from, to });
+/** ごみ箱へ送る（ルートの `SKILL.md` は不可。スキルごと消すのは `deleteSkill`）。 */
+export const deleteSkillFile = (name: string, path: string) =>
+  call<void>("delete_skill_file", { name, path });
 /** 新しいスキルを雛形で作る。名前が規則に合わない・既にあると拒否される。 */
 export const createSkill = (name: string, description: string) =>
   call<void>("create_skill", { name, description });

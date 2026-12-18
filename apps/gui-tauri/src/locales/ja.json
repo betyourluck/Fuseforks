@@ -1928,6 +1928,48 @@
       "nameMismatch": "name「{name}」がフォルダ名「{dir}」と一致しません",
       "descriptionMissing": "前付けに description がありません（空も不可）",
       "descriptionTooLong": "description が {chars} 字で、上限 {max} 字を超えています"
+    },
+    "files": {
+      "add": "ファイルを追加",
+      "rename": "名前を変える",
+      "trash": "ごみ箱へ",
+      "missing": "（無い）",
+      "addLabel": "作るファイル",
+      "renameLabel": "新しい名前",
+      "renameSubmit": "変更",
+      "pathHelp": "スキルのフォルダからの相対パスを「/」区切りで書きます（例: references/vocab.md）。途中のフォルダは作られます。",
+      "pathProblem": {
+        "empty": "パスを入力してください",
+        "backslash": "区切りは「/」を使ってください（「\\」は使えません）",
+        "slashes": "ファイルの名前まで書いてください（先頭・末尾の「/」と「//」は使えません）",
+        "dots": "「.」と「..」は使えません",
+        "tooDeep": "フォルダが深すぎます（8 階層まで）",
+        "nameLength": "名前が長すぎます（1 つ 255 バイトまで）",
+        "nameChars": "名前に使えない文字が入っています（: * ? \" < > | と制御文字）",
+        "nameSpaces": "名前の先頭と末尾に空白は置けません",
+        "nameDot": "名前の末尾に「.」は置けません",
+        "reserved": "Windows の予約名（con、nul、com1 など）は使えません",
+        "skillMd": "SKILL.md と大文字小文字だけが違う名前は使えません",
+        "exists": "同じ名前のファイルかフォルダが既にあります（大文字小文字の違いは区別しません）"
+      },
+      "tooLarge": "このファイルは {size} あり、画面では開けません（{max} まで）。「フォルダを開く」から外のエディタで扱ってください。",
+      "notText": "文字のファイルではない（バイナリか、UTF-8 でない）ので、画面では開けません。「フォルダを開く」から扱ってください。",
+      "crlfNote": "改行が CRLF のファイルです。保存すると LF に揃います",
+      "chars": "{count} 字",
+      "overLimit": "skill ツールが 1 回に返すのは先頭 {max} 字までです",
+      "overLimitRoot": "skill ツールが 1 回に返すのは先頭 {max} 字までです（これは前付けを含む全文の字数）",
+      "conflict": {
+        "changed": "読んだ後に、このファイルが別の場所で書き換えられています。保存していません。",
+        "missing": "読んだ後に、このファイルが消されています。保存していません。",
+        "appeared": "無かったはずのファイルが、別の場所で作られています。保存していません。",
+        "reload": "読み直す（編集を捨てる）",
+        "overwrite": "上書きする",
+        "keep": "やめる"
+      },
+      "confirmTrashTitle": "「{path}」をごみ箱へ送りますか？",
+      "confirmTrashBody": "SKILL.md の本文がこのファイルを名指ししていても、本文は書き換えません。",
+      "truncated": "ファイルが多いため、先頭の 500 件だけを出しています",
+      "skipped": "名前を表示できないファイルが {count} 件あります"
     }
   },
   "soulMigration": {

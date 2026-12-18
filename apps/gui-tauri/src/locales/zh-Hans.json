@@ -1928,6 +1928,48 @@
       "nameMismatch": "name“{name}”与文件夹名“{dir}”不一致",
       "descriptionMissing": "前置信息中没有 description（也不可为空）",
       "descriptionTooLong": "description 为 {chars} 字，超过上限 {max} 字"
+    },
+    "files": {
+      "add": "添加文件",
+      "rename": "重命名",
+      "trash": "移到回收站",
+      "missing": "（不存在）",
+      "addLabel": "新建文件",
+      "renameLabel": "新名称",
+      "renameSubmit": "更改",
+      "pathHelp": "填写相对于技能文件夹的路径，用“/”分隔（例如 references/vocab.md）。途中的文件夹会自动创建。",
+      "pathProblem": {
+        "empty": "请输入路径",
+        "backslash": "分隔符请使用“/”（不能使用“\\”）",
+        "slashes": "请写到文件名为止（不能以“/”开头或结尾，也不能有“//”）",
+        "dots": "不能使用“.”和“..”",
+        "tooDeep": "文件夹层级过深（最多 8 层）",
+        "nameLength": "名称过长（每个最多 255 字节）",
+        "nameChars": "名称中含有不能使用的字符（: * ? \" < > | 和控制字符）",
+        "nameSpaces": "名称的开头和结尾不能有空格",
+        "nameDot": "名称不能以“.”结尾",
+        "reserved": "不能使用 Windows 的保留名称（con、nul、com1 等）",
+        "skillMd": "不能使用与 SKILL.md 仅大小写不同的名称",
+        "exists": "已存在同名的文件或文件夹（不区分大小写）"
+      },
+      "tooLarge": "此文件有 {size}，无法在此打开（最多 {max}）。请通过“打开文件夹”用外部编辑器处理。",
+      "notText": "此文件不是文本文件（二进制，或不是 UTF-8），无法在此打开。请通过“打开文件夹”处理。",
+      "crlfNote": "此文件的换行是 CRLF。保存后会统一为 LF",
+      "chars": "{count} 字",
+      "overLimit": "skill 工具每次只返回前 {max} 字",
+      "overLimitRoot": "skill 工具每次只返回前 {max} 字（此处是包含前置信息在内的全文字数）",
+      "conflict": {
+        "changed": "读取之后，此文件已在别处被修改。尚未保存。",
+        "missing": "读取之后，此文件已被删除。尚未保存。",
+        "appeared": "原本不存在的文件已在别处被创建。尚未保存。",
+        "reload": "重新读取（放弃编辑）",
+        "overwrite": "覆盖",
+        "keep": "取消"
+      },
+      "confirmTrashTitle": "要把“{path}”移到回收站吗？",
+      "confirmTrashBody": "即使 SKILL.md 的正文提到了此文件，也不会改写正文。",
+      "truncated": "文件较多，只列出前 500 个",
+      "skipped": "有 {count} 个文件的名称无法显示"
     }
   },
   "soulMigration": {

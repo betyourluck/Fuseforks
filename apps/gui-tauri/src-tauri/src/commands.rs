@@ -1242,16 +1242,58 @@ pub async fn list_skills(state: State<'_, AppState>) -> CoreResult<Vec<fuseforks
     state.host.orchestrator.list_skills().await
 }
 
-/// スキルの `SKILL.md` の生の本文（スキルのダイアログの編集用）。
+/// スキルのフォルダの中のファイルの一覧（Spec 85）。ルートの `SKILL.md` が先頭。
 #[tauri::command]
-pub async fn read_skill_text(state: State<'_, AppState>, name: String) -> CoreResult<String> {
-    state.host.orchestrator.read_skill_text(&name).await
+pub async fn list_skill_files(
+    state: State<'_, AppState>,
+    name: String,
+) -> CoreResult<fuseforks_core::skill_files::SkillFileList> {
+    state.host.orchestrator.list_skill_files(&name).await
 }
 
-/// スキルの `SKILL.md` を書く。
+/// スキルのファイルを読む。**受けるのはスキルの名前と相対パスだけ**（絶対パスの口は無い）。
 #[tauri::command]
-pub async fn write_skill_text(state: State<'_, AppState>, name: String, text: String) -> CoreResult<()> {
-    state.host.orchestrator.write_skill_text(&name, &text).await
+pub async fn read_skill_file(
+    state: State<'_, AppState>,
+    name: String,
+    path: String,
+) -> CoreResult<fuseforks_core::skill_files::SkillFileContent> {
+    state.host.orchestrator.read_skill_file(&name, &path).await
+}
+
+/// スキルのファイルを書く。読んだときと食い違っていれば書かずに `conflict` を返す。
+#[tauri::command]
+pub async fn write_skill_file(
+    state: State<'_, AppState>,
+    name: String,
+    path: String,
+    text: String,
+    expected: fuseforks_core::skill_files::SkillFileExpected,
+) -> CoreResult<fuseforks_core::skill_files::SkillFileWriteOutcome> {
+    state.host.orchestrator.write_skill_file(&name, &path, &text, expected).await
+}
+
+/// スキルのフォルダに空のファイルを作る。
+#[tauri::command]
+pub async fn create_skill_file(state: State<'_, AppState>, name: String, path: String) -> CoreResult<()> {
+    state.host.orchestrator.create_skill_file(&name, &path).await
+}
+
+/// スキルのファイルの名前を変える・移す（ルートの `SKILL.md` は不可）。
+#[tauri::command]
+pub async fn rename_skill_file(
+    state: State<'_, AppState>,
+    name: String,
+    from: String,
+    to: String,
+) -> CoreResult<()> {
+    state.host.orchestrator.rename_skill_file(&name, &from, &to).await
+}
+
+/// スキルのファイルをごみ箱へ送る（ルートの `SKILL.md` は不可）。
+#[tauri::command]
+pub async fn delete_skill_file(state: State<'_, AppState>, name: String, path: String) -> CoreResult<()> {
+    state.host.orchestrator.delete_skill_file(&name, &path).await
 }
 
 /// 新しいスキルを雛形で作る。

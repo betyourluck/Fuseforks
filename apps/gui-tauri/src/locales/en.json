@@ -1928,6 +1928,48 @@
       "nameMismatch": "The name \"{name}\" does not match the folder name \"{dir}\"",
       "descriptionMissing": "The frontmatter has no description (empty is not allowed)",
       "descriptionTooLong": "The description is {chars} characters, over the {max} limit"
+    },
+    "files": {
+      "add": "Add file",
+      "rename": "Rename",
+      "trash": "Move to trash",
+      "missing": "(missing)",
+      "addLabel": "New file",
+      "renameLabel": "New name",
+      "renameSubmit": "Rename",
+      "pathHelp": "A path relative to the skill folder, separated by \"/\" (for example references/vocab.md). Folders on the way are created.",
+      "pathProblem": {
+        "empty": "Enter a path",
+        "backslash": "Use \"/\" as the separator (\"\\\" is not accepted)",
+        "slashes": "Write the path down to the file name (no leading or trailing \"/\", no \"//\")",
+        "dots": "\".\" and \"..\" are not accepted",
+        "tooDeep": "Too many folder levels (8 at most)",
+        "nameLength": "A name is too long (255 bytes at most)",
+        "nameChars": "A name contains a character that is not accepted (: * ? \" < > | and control characters)",
+        "nameSpaces": "A name cannot start or end with a space",
+        "nameDot": "A name cannot end with \".\"",
+        "reserved": "Windows reserved names (con, nul, com1 and so on) are not accepted",
+        "skillMd": "A name that differs from SKILL.md only in letter case is not accepted",
+        "exists": "A file or folder with this name already exists (letter case is ignored)"
+      },
+      "tooLarge": "This file is {size} and cannot be opened here (up to {max}). Use \"Open folder\" and an external editor.",
+      "notText": "This is not a text file (binary, or not UTF-8), so it cannot be opened here. Use \"Open folder\".",
+      "crlfNote": "This file uses CRLF line endings. Saving converts them to LF",
+      "chars": "{count} characters",
+      "overLimit": "the skill tool returns only the first {max} characters per call",
+      "overLimitRoot": "the skill tool returns only the first {max} characters per call (this count includes the frontmatter)",
+      "conflict": {
+        "changed": "This file was changed elsewhere after it was read. Nothing was saved.",
+        "missing": "This file was removed after it was read. Nothing was saved.",
+        "appeared": "A file that did not exist was created elsewhere. Nothing was saved.",
+        "reload": "Reload (discard edits)",
+        "overwrite": "Overwrite",
+        "keep": "Cancel"
+      },
+      "confirmTrashTitle": "Move \"{path}\" to the trash?",
+      "confirmTrashBody": "SKILL.md is not rewritten, even if its text refers to this file.",
+      "truncated": "There are many files; only the first 500 are listed",
+      "skipped": "{count} file(s) have names that cannot be displayed"
     }
   },
   "soulMigration": {

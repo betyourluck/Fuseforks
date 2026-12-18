@@ -7489,7 +7489,7 @@ conversation_termination:
              Windows の予約名 (CON PRN AUX NUL COM1〜COM9 LPT1〜LPT9。大文字小文字を問わない) でない。OS を問わず同じ。
              宛先の最後の部品は、同じフォルダの既存の名前と小文字で比べて同じなら「既にある」(大文字小文字だけの
              改名は画面ではできない)。Unicode の正規化は扱わない
-      S85-8. **解決は 2 つの形で、実装は skills.rs の 1 箇所** (skill ツールと ConfigStore が呼ぶ。走査テストで留める)。
+      S85-8. **解決は 2 つの形で、実装は skill_files.rs の 1 箇所** (skill ツールと ConfigStore が呼ぶ。走査テストで留める)。
              読み (skill ツール) = フォルダの中へ解決されるリンクは辿り、canonicalize の後 Path::starts_with (部品単位) で
              確かめる (今と同じ)。編集 (ConfigStore の 5 本) = スキルのフォルダから最後の部品まで、どの部品もリンクなら
              断り、字句から組んだ論理パスを使う (canonicalize しない。切れたリンクも「在る」と読む)。

@@ -388,16 +388,6 @@ impl Orchestrator {
         self.shared.store.list_skills().await
     }
 
-    /// スキルの `SKILL.md` の生の本文。
-    pub async fn read_skill_text(&self, name: &str) -> CoreResult<String> {
-        self.shared.store.read_skill_text(name).await
-    }
-
-    /// スキルの `SKILL.md` を書く（検査に落ちる本文も書ける）。
-    pub async fn write_skill_text(&self, name: &str, text: &str) -> CoreResult<()> {
-        self.shared.store.write_skill_text(name, text).await
-    }
-
     /// 新しいスキルを雛形で作る（雛形の言語は村の言語）。
     pub async fn create_skill(&self, name: &str, description: &str) -> CoreResult<()> {
         let language = self.language().await;
