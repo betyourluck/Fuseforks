@@ -201,7 +201,7 @@ Fuseforks/
                 ├── BatchWorkDirDialog.vue             Modal: change work folders together (from the list footer)
                 ├── OrdinanceDialog.vue / McpDialog.vue / ScheduleDialog.vue   Modal: ordinance / MCP / schedule
                 ├── SettingsDialog.vue / SessionDialog.vue    Modal: system settings / conversation list
-                ├── DialogSizeButton.vue               Maximize / restore a dialog (left of `✕`; the 7 title-bar dialogs, servant settings, model templates, conversation list. Maximized fills the window below the title bar; each opening starts at the normal size)
+                ├── DialogSizeButton.vue               Maximize / restore a dialog (left of `✕`; the 7 title-bar dialogs, servant settings, model templates, conversation list, judge editor. Maximized fills the window below the title bar; each opening starts at the normal size)
                 ├── CausalTimelineDialog.vue           Modal: one request's flow chart (opened from a request message in the conversation pane; Spec 80)
                 ├── ImageGenSettingsPage.vue               System settings > Integration > Image generation (Spec 76)
                 ├── ImagePreview.vue                       Click an image in the chat to view it window-sized (rendered into body)

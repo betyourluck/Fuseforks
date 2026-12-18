@@ -201,7 +201,7 @@ Fuseforks/
                 ├── BatchWorkDirDialog.vue             モーダル: 作業フォルダの一括切り替え（一覧のフッターから）
                 ├── OrdinanceDialog.vue / McpDialog.vue / ScheduleDialog.vue   モーダル: 条例 / MCP / 予定
                 ├── SettingsDialog.vue / SessionDialog.vue    モーダル: システム設定 / 会話一覧
-                ├── DialogSizeButton.vue               ダイアログの最大化 / 元に戻す（`✕` の左。タイトルバーの 7 個・サーヴァント編集・モデル登録・会話一覧。最大化はタイトルバーの下から窓いっぱい・開くたびに通常の大きさから）
+                ├── DialogSizeButton.vue               ダイアログの最大化 / 元に戻す（`✕` の左。タイトルバーの 7 個・サーヴァント編集・モデル登録・会話一覧・判断役の編集。最大化はタイトルバーの下から窓いっぱい・開くたびに通常の大きさから）
                 ├── CausalTimelineDialog.vue           モーダル: 1 依頼の流れの図（会話ペインの依頼の発話から開く。Spec 80）
                 ├── ImageGenSettingsPage.vue               システム設定 ＞ 外部連携 ＞ 画像生成のページ（Spec 76）
                 ├── ImagePreview.vue                       会話の画像を押すと窓いっぱいに大きく見る（body へ出す）

@@ -3,7 +3,7 @@
  * 大きさのクラスの規則は `dialogSize.test.ts` が持つ。
  *
  * ここで留めるのは、型検査にも単体にも掛からない 3 つ:
- * - 対象の 10 個すべてが、見出しの `✕` の**直前**に `DialogSizeButton` を置くこと
+ * - 対象の 11 個すべてが、見出しの `✕` の**直前**に `DialogSizeButton` を置くこと
  * - 本体の大きさが `dialogSizeClass` を通ること（固定の寸法を class に直書きに戻すと、
  *   最大化もはみ出しの上限も黙って効かなくなる）
  * - 最大化の上端（38px）がタイトルバーの高さと一致すること（手で揃えている）
@@ -20,7 +20,7 @@ function read(rel: string): string {
   return readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8");
 }
 
-/** 最大化できるダイアログ。タイトルバーの 7 個 + サーヴァント編集・モデル登録・会話一覧。**足したらここに書く。** */
+/** 最大化できるダイアログ。タイトルバーの 7 個 + サーヴァント編集・モデル登録・会話一覧・判断役の編集。**足したらここに書く。** */
 const DIALOGS = [
   "OrdinanceDialog",
   "RoleDialog",
@@ -32,6 +32,7 @@ const DIALOGS = [
   "AgentSettingsDialog",
   "ModelTemplateDialog",
   "SessionDialog",
+  "JudgeDialog",
 ] as const;
 
 describe("ダイアログの最大化", () => {

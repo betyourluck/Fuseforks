@@ -174,7 +174,7 @@ Fuseforks/
                 ├── ModelTemplateDialog.vue            模态框: 模型
                 ├── BatchWorkDirDialog.vue             模态框: 批量切换工作目录（自列表页脚）
                 ├── OrdinanceDialog.vue / McpDialog.vue / ScheduleDialog.vue   模态框: 条例 / MCP / 定时任务
-                ├── DialogSizeButton.vue               对话框的最大化 / 恢复（位于 `✕` 左侧。标题栏的 7 个・仆从设置・模型注册・会话列表。最大化后占满标题栏以下的窗口・每次打开都从常规大小开始）
+                ├── DialogSizeButton.vue               对话框的最大化 / 恢复（位于 `✕` 左侧。标题栏的 7 个・仆从设置・模型注册・会话列表・判断者编辑。最大化后占满标题栏以下的窗口・每次打开都从常规大小开始）
                 ├── McpSecretsButton.vue / McpSecretsDialog.vue   模态框: MCP 的密钥值（从共享 MCP 与仆从的 mcp.json 标签打开）
                 ├── McpOAuthControls.vue      MCP 状态行中的 OAuth（授权 / 取消 / 撤销授权）
                 ├── SettingsDialog.vue / SessionDialog.vue    模态框: 系统设置 / 会话列表

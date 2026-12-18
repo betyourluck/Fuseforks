@@ -17,9 +17,11 @@ import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
 import AssistPanel from "./AssistPanel.vue";
+import DialogSizeButton from "./DialogSizeButton.vue";
 import CodeEditor from "./CodeEditor.vue";
 import { askConfirm } from "../composables/useConfirm";
 import { useOrchestrator } from "../composables/useOrchestrator";
+import { dialogSizeClass } from "../lib/dialogSize";
 import { formatError } from "../lib/errorText";
 import * as ipc from "../lib/ipc";
 import { judgeSpecOf, judgeStatusText, linkedGroupOf } from "../lib/judges";
@@ -52,6 +54,9 @@ const dirty = computed(() => text.value !== saved.value);
 
 /** 「AI で作成」（Spec 63）。下書きは `text` へ流し込むだけで、保存は下の既存の保存ボタン。 */
 const assistOpen = ref(false);
+
+/** 最大化しているか（見出しの `DialogSizeButton`）。開くたびに通常の大きさから始まる。 */
+const maximized = ref(false);
 
 onMounted(async () => {
   try {
@@ -220,7 +225,8 @@ const statusView = computed(() => {
     @click.self="requestClose"
   >
     <div
-      class="flex h-[720px] max-h-[92vh] w-[760px] max-w-[94vw] flex-col overflow-hidden rounded-lg border border-line bg-surface-1 shadow-2xl"
+      class="flex flex-col overflow-hidden border border-line bg-surface-1 shadow-2xl"
+      :class="dialogSizeClass('h-[720px] w-[760px]', maximized)"
       data-judge-dialog
     >
       <header class="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2.5 text-xs">
@@ -241,6 +247,7 @@ const statusView = computed(() => {
         >
           {{ $t("judges.delete") }}
         </button>
+        <DialogSizeButton v-model="maximized" />
         <button class="px-1 text-ink-dim hover:text-ink" :aria-label="$t('common.close')" @click="requestClose">✕</button>
       </header>
 
@@ -296,7 +303,13 @@ const statusView = computed(() => {
               {{ $t("assist.open") }}
             </button>
           </div>
-          <CodeEditor v-model="text" class="h-72" language="plain" @save="saveFromEditor" />
+          <!-- 高さは固定。最大化したときだけ窓に合わせて伸ばす（伸ばさないと下が空くだけになる）。 -->
+          <CodeEditor
+            v-model="text"
+            :class="maximized ? 'h-[55vh]' : 'h-72'"
+            language="plain"
+            @save="saveFromEditor"
+          />
           <p v-if="saveError" class="selectable mt-1.5 text-[11px] text-fail">{{ saveError }}</p>
 
           <!-- 試す（配送はしない。押したときだけ Jev へ送る）。 -->
