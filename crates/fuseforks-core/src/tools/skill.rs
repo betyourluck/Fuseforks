@@ -7,7 +7,7 @@
 //!
 //! 提示は `rag` と同じく `enabledTools` の外で、選んだ検査済みのスキルが 1 つ以上あるときだけ。
 
-use std::path::{Component, Path};
+use std::path::Path;
 
 use async_trait::async_trait;
 use serde_json::Value;
@@ -15,6 +15,7 @@ use serde_json::Value;
 use super::fs::{MAX_FILE_BYTES, MAX_OUTPUT_CHARS, looks_binary};
 use crate::error::CoreResult;
 use crate::llm::ToolSpec;
+use crate::skill_files::{ReadRefusal, resolve_for_read};
 use crate::tool::{AgentTool, ToolContext};
 use crate::world::Language;
 
@@ -169,22 +170,14 @@ impl Refused {
     }
 }
 
-/// スキルのフォルダの中のファイルを読む。絶対パス・`..` は入口で断り、canonicalize の後の前方一致で
-/// もう一度確かめる（シンボリックリンクで外へ出る形も止める）。
+/// スキルのフォルダの中のファイルを読む。パスの解決は [`resolve_for_read`]（Spec 85 — 囲いの検査は
+/// `skill_files.rs` の 1 箇所。絶対パス・`..`・外へ出るリンク・リンクのスキルのフォルダを断る）。
 fn read_inside(dir: &Path, relative: &str) -> Result<String, Refused> {
-    let rel = Path::new(relative);
-    if rel.is_absolute() || rel.components().any(|c| !matches!(c, Component::Normal(_) | Component::CurDir)) {
-        return Err(Refused::Outside);
-    }
-    let root = dir.canonicalize().map_err(|e| Refused::Io(e.to_string()))?;
-    let target = match dir.join(rel).canonicalize() {
-        Ok(target) => target,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Err(Refused::Missing),
-        Err(err) => return Err(Refused::Io(err.to_string())),
-    };
-    if !target.starts_with(&root) {
-        return Err(Refused::Outside);
-    }
+    let target = resolve_for_read(dir, relative).map_err(|refusal| match refusal {
+        ReadRefusal::Outside => Refused::Outside,
+        ReadRefusal::Missing => Refused::Missing,
+        ReadRefusal::Io(reason) => Refused::Io(reason),
+    })?;
     let meta = std::fs::metadata(&target).map_err(|e| Refused::Io(e.to_string()))?;
     if !meta.is_file() {
         return Err(Refused::NotAFile);

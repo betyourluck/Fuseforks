@@ -94,6 +94,7 @@ pub mod schedule_probe;
 pub mod secret;
 pub mod sender_envelope;
 pub mod session_store;
+pub mod skill_files;
 pub mod skills;
 pub mod stats;
 pub mod template_probe;

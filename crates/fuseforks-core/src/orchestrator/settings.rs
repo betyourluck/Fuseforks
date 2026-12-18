@@ -420,6 +420,68 @@ impl Orchestrator {
         Ok(())
     }
 
+    // ---- スキルの付属ファイル（Spec 85） ----------------------------------------
+    //
+    // 計器は変更系の 4 つだけ（一覧と読みは、ダイアログを開くたびに並ぶので出さない）。
+    // **パスと中身は書かない**（`tool:` 行が引数の字数だけを書くのと同じ線）。
+
+    /// スキルのフォルダの中のファイルの一覧。
+    pub async fn list_skill_files(&self, name: &str) -> CoreResult<crate::skill_files::SkillFileList> {
+        Ok(self.shared.store.list_skill_files(name).await?)
+    }
+
+    /// 付属ファイルを読む。
+    pub async fn read_skill_file(&self, name: &str, path: &str) -> CoreResult<crate::skill_files::SkillFileContent> {
+        Ok(self.shared.store.read_skill_file(name, path).await?)
+    }
+
+    /// 付属ファイルを書く。食い違いは結果（`Conflict`）として返る。
+    pub async fn write_skill_file(
+        &self,
+        name: &str,
+        path: &str,
+        text: &str,
+        expected: crate::skill_files::SkillFileExpected,
+    ) -> CoreResult<crate::skill_files::SkillFileWriteOutcome> {
+        use crate::skill_files::SkillFileWriteOutcome;
+        let chars = text.chars().count();
+        let result = self.shared.store.write_skill_file(name, path, text, expected).await;
+        let outcome = match &result {
+            Ok(SkillFileWriteOutcome::Saved { .. }) => "ok",
+            Ok(SkillFileWriteOutcome::Conflict { .. }) => "conflict",
+            Err(err) => err.outcome(),
+        };
+        note!("skill file: op=write skill={name} chars={chars} outcome={outcome}");
+        Ok(result?)
+    }
+
+    /// 空の付属ファイルを作る。
+    pub async fn create_skill_file(&self, name: &str, path: &str) -> CoreResult<()> {
+        let result = self.shared.store.create_skill_file(name, path).await;
+        note!("skill file: op=create skill={name} chars=- outcome={}", result.as_ref().map_or_else(|e| e.outcome(), |()| "ok"));
+        Ok(result?)
+    }
+
+    /// 付属ファイルの名前を変える（移す）。
+    pub async fn rename_skill_file(&self, name: &str, from: &str, to: &str) -> CoreResult<()> {
+        let result = self.shared.store.rename_skill_file(name, from, to).await;
+        note!("skill file: op=rename skill={name} chars=- outcome={}", result.as_ref().map_or_else(|e| e.outcome(), |_| "ok"));
+        if let Some(warning) = result? {
+            note!("WARN skill file cleanup: skill={name} {warning}");
+        }
+        Ok(())
+    }
+
+    /// 付属ファイルを OS のごみ箱へ送る。
+    pub async fn delete_skill_file(&self, name: &str, path: &str) -> CoreResult<()> {
+        let result = self.shared.store.delete_skill_file(name, path).await;
+        note!("skill file: op=delete skill={name} chars=- outcome={}", result.as_ref().map_or_else(|e| e.outcome(), |_| "ok"));
+        if let Some(warning) = result? {
+            note!("WARN skill file cleanup: skill={name} {warning}");
+        }
+        Ok(())
+    }
+
     // ---- MCP -----------------------------------------------------------------
 
     /// `mcp.json` の宣言を読む。

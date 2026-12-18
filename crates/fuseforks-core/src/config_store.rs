@@ -639,7 +639,13 @@ impl ConfigStore {
         let Ok(dir) = self.skill_dir(name) else {
             return Err(crate::skills::SkillProblem::NameInvalid { name: name.to_owned() });
         };
-        if !tokio::fs::metadata(&dir).await.is_ok_and(|m| m.is_dir()) {
+        // **リンクのスキルのフォルダは使わない**（Spec 85 S85-8）。`metadata` はリンクを辿るので、
+        // `skills/<name>` が村の外へのリンクだと `skill` ツールが外を読めた。一覧（`list_skills`）は
+        // 元からリンクを数えない。
+        let real_dir = tokio::fs::symlink_metadata(&dir)
+            .await
+            .is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink());
+        if !real_dir {
             return Err(crate::skills::SkillProblem::MissingFile);
         }
         let parsed = Self::read_skill_at(&dir, name).await?;
@@ -745,6 +751,102 @@ impl ConfigStore {
             .await
             .map_err(|e| CoreError::Compute(e.to_string()))?
             .map_err(|e| CoreError::InvalidSkill { reason: format!("ごみ箱へ送れませんでした: {e}") })
+    }
+
+    // ---- スキルの付属ファイル（Spec 85・`skills_contract` の S85） ----------------
+    //
+    // 受けるのはスキルの名前と `/` 区切りの相対パスだけ（絶対パスを受ける口は作らない）。
+    // 検査と操作の本体は `skill_files.rs`。同期の I/O なので `spawn_blocking` へ逃がす。
+
+    async fn skill_file_op<T, F>(&self, name: &str, op: F) -> Result<T, crate::skill_files::FileError>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Path) -> Result<T, crate::skill_files::FileError> + Send + 'static,
+    {
+        use crate::skill_files::FileError;
+        if !crate::skills::is_valid_name(name) {
+            return Err(FileError::Refused(format!("`{name}` はスキルの名前の規則に合いません")));
+        }
+        let dir = self.skills_dir().join(name);
+        tokio::task::spawn_blocking(move || op(&dir)).await.unwrap_or_else(|err| Err(FileError::Io(err.to_string())))
+    }
+
+    /// スキルのフォルダの中のファイルの一覧（ルートの `SKILL.md` が先頭）。
+    ///
+    /// # Errors
+    /// 規則に合わない名前・スキルのフォルダが使えない。
+    pub async fn list_skill_files(
+        &self,
+        name: &str,
+    ) -> Result<crate::skill_files::SkillFileList, crate::skill_files::FileError> {
+        self.skill_file_op(name, crate::skill_files::list).await
+    }
+
+    /// 付属ファイルを読む。開けない理由は型で返る。
+    ///
+    /// # Errors
+    /// 無い（ルートの `SKILL.md` 以外）・ふつうのファイルでない・リンクを通る・I/O。
+    pub async fn read_skill_file(
+        &self,
+        name: &str,
+        path: &str,
+    ) -> Result<crate::skill_files::SkillFileContent, crate::skill_files::FileError> {
+        let path = path.to_owned();
+        self.skill_file_op(name, move |dir| crate::skill_files::read(dir, &path)).await
+    }
+
+    /// 付属ファイルを書く（読んだときの指紋と比べる。無い宛先は作る）。
+    ///
+    /// # Errors
+    /// 本文か既存のファイルが編集できない・名前の規則・リンクを通る・I/O。
+    pub async fn write_skill_file(
+        &self,
+        name: &str,
+        path: &str,
+        text: &str,
+        expected: crate::skill_files::SkillFileExpected,
+    ) -> Result<crate::skill_files::SkillFileWriteOutcome, crate::skill_files::FileError> {
+        let (path, text) = (path.to_owned(), text.to_owned());
+        self.skill_file_op(name, move |dir| crate::skill_files::write(dir, &path, &text, &expected)).await
+    }
+
+    /// 空の付属ファイルを作る。
+    ///
+    /// # Errors
+    /// 既にある・名前の規則・リンクを通る・I/O。
+    pub async fn create_skill_file(&self, name: &str, path: &str) -> Result<(), crate::skill_files::FileError> {
+        let path = path.to_owned();
+        self.skill_file_op(name, move |dir| crate::skill_files::create(dir, &path)).await
+    }
+
+    /// 付属ファイルの名前を変える（移す）。戻りは後始末の失敗の文（本体は成功）。
+    ///
+    /// # Errors
+    /// 元がふつうのファイルでない・ルートの `SKILL.md`・宛先が既にある・名前の規則・I/O。
+    pub async fn rename_skill_file(
+        &self,
+        name: &str,
+        from: &str,
+        to: &str,
+    ) -> Result<crate::skill_files::CleanupWarning, crate::skill_files::FileError> {
+        let (from, to) = (from.to_owned(), to.to_owned());
+        self.skill_file_op(name, move |dir| crate::skill_files::rename(dir, &from, &to)).await
+    }
+
+    /// 付属ファイルを OS のごみ箱へ送る。戻りは後始末の失敗の文（本体は成功）。
+    ///
+    /// # Errors
+    /// ふつうのファイルでない・ルートの `SKILL.md`・ごみ箱へ送れない。
+    pub async fn delete_skill_file(
+        &self,
+        name: &str,
+        path: &str,
+    ) -> Result<crate::skill_files::CleanupWarning, crate::skill_files::FileError> {
+        let path = path.to_owned();
+        self.skill_file_op(name, move |dir| {
+            crate::skill_files::delete(dir, &path, |target| trash::delete(target).map_err(|err| err.to_string()))
+        })
+        .await
     }
 
     /// 判断役のファイルの置き場（`{workspace}/judges`）。**囲い（`ToolContext::judges_dir`）の基準**。
