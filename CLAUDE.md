@@ -995,7 +995,8 @@ repos/betyourluck/winget-pkgs/git/refs/heads/master -f sha=<本家の先頭> -F 
 0.8.0 = PR #501787（2026-12-09 18:51 UTC 提出 = publish の 45 秒後。wingetcreate で通った。2026-12-10 00:59 UTC マージ = publish の 6 時間 9 分後）/
 0.8.1 = PR #504794（2026-12-12 20:59 UTC 提出 = publish の 40 秒後。wingetcreate で通った。2026-12-12 22:14 UTC マージ = publish の 1 時間 16 分後）/
 0.8.2 = PR #505718（2026-12-13 23:40 UTC 提出 = publish の 44 秒後。wingetcreate で通った。2026-12-14 00:41 UTC マージ = publish の 1 時間 2 分後）/
-0.8.3 = PR #509125（2026-12-17 05:19 UTC 提出 = publish の 41 秒後。wingetcreate で通った。2026-12-17 06:45 UTC マージ = publish の 1 時間 27 分後）。** 所要を測れた update PR
+0.8.3 = PR #509125（2026-12-17 05:19 UTC 提出 = publish の 41 秒後。wingetcreate で通った。2026-12-17 06:45 UTC マージ = publish の 1 時間 27 分後）/
+0.8.4 = PR #510105（2026-12-18 04:29 UTC 提出 = publish の約 40 秒後。wingetcreate で通った。マージ待ち）。** 所要を測れた update PR
 （0.1.12 / 0.2.0〜0.2.5 / 0.3.2〜0.3.7 / 0.4.0 / 0.5.0 / 0.6.0〜0.6.9 / 0.7.0〜0.7.9 / 0.8.0〜0.8.3）は、**0.3.4 を除く全部が 46 分〜6 時間 9 分・
 中央値 1 時間前後、0.3.4 だけ 29 時間**。自動検証は毎回 1 時間以内に終わり、幅を作っているのは人の承認の待ち。
 **古い版は壊れずに止まる**（エラーが出ないので気づく契機が無い）ので、
@@ -3385,6 +3386,8 @@ P2（画面 — IPC 6 本・旧い `read_skill_text` / `write_skill_text` を撤
 リンク（シンボリックリンク・ジャンクション）で置いている村では、そのスキルが使えなくなる（村の外を `skill` ツールで読めた穴を塞いだため）。**踏んだこと 2 つ**: Docker の Linux のテストと Windows の全テストを同時に回すと、
 Windows の側が `link.exe` の 1104 とコンパイラの内部エラーで 1 本も走らずに落ちた（別々に回す）/ `docker run --rm` を裏で回して
 手元の待ち受けが切れると、コンテナは走り続けるがログが残らない（出力はコンテナの外のファイルへ書く）。
+
+**同日 `v0.8.4` = `d632801` を 4 経路で配った**（Spec 85 と判断役のダイアログの最大化が初めて配布物に入った。1 度目のタグは macOS のごみ箱のテストで赤になり、テストを直して付け直した。タグ履歴が正。publish 04:28:51 UTC / winget PR #510105 / tap `9335a2d`）。同日、FXトレーダーの台帳（`records.md`）をスキルの中に置けないかという問いに、サーヴァントはスキルのフォルダへ書けない（`skill` ツールは読むだけ・`file` は作業フォルダの中だけ）と答え、利用者は台帳を作業フォルダの `fx-trader/asset-journal/data/` に作らせた。**次の一手**: winget 0.8.4（PR #510105）のマージ確認 → タグ履歴と winget の節へ書き戻し / `skill file:` の行にパスを足すか（未決）/未修正のまま残る 2 件（MCP の `isError` が `tool:` 行で `ok=true`・転送した依頼を次の `ask` に入れ直す）。
 
 ## 現在地（2026-12-14 更新）
 
@@ -5834,6 +5837,21 @@ P4 は D12 どおり単独コミット = revert 単位が撤去に一致）。
   **タグは利用者、publish・winget・tap は Neo** — winget 0.7.3 = PR #491181（`gh repo sync` → `wingetcreate update … --out` で生成して確かめてから
   `wingetcreate submit --token`。`InstallerLocale` 無し・ProductCode は `{6A5AC8BF-…}`・`InstallerSha256` は Release の digest と一致。13:47:51 UTC 提出 =
   publish の 52 秒後。14:39:51 UTC マージ = publish の 53 分後）/ tap `e0ea261`（sha256 は Release API の `digest`）/ LP は `releases/latest` なので触らない
+- **`v0.8.4` = `d632801`（2026-12-18 JST タグ。10 コミット・うちコードは 4 本 — [Spec 85](specs/85_skill-file-editing.md)（スキルのフォルダの中の
+  ファイルをダイアログで編集する）の P1・P2 / 判断役の編集ダイアログの最大化ボタン（`ae7447c`）/ ごみ箱のテストの修正（`d632801`））**。
+  3 OS 緑・アセット 7 件・publish 2026-12-18 04:28:51 UTC。**1 度目のタグ（利用者が `0a06d79` に打った）は macOS だけ赤** — Spec 85 で足した
+  `a_single_file_goes_to_the_real_trash` が、実物のごみ箱へ送った後も `references/` フォルダが残っていて落ちた（1,148 本通過・1 本失敗）。
+  見立ては「macOS のごみ箱送りは Finder を通り、Finder がフォルダに `.DS_Store` を残す」（手元に Mac が無く、残ったファイルの名前は見ていない。
+  偽のごみ箱を渡すテストは macOS でも通っていた）。利用者裁定「テストだけ直す」— ファイルが消えたことを確かめ、フォルダが残っていたら中身が
+  `.DS_Store` だけであることを確かめる形にし、draft（Ubuntu と Windows のアセット 5 件）とタグを消して付け直した。2 度目は 3 OS 緑
+  （フォルダが消えたのか `.DS_Store` だけ残ったのかは CI からは分からない）。**Docker の Linux では通っていたテストが macOS で落ちた** —
+  実物のごみ箱のように OS の部品を呼ぶテストは、Linux を回しても macOS の代わりにならない。ノートは英・中・日の 3 部で、主題はスキルの
+  ファイルの編集、「利用者が負う条件」8 つ（フォルダ自体がリンクのスキルは使えなくなる / UTF-8 だけ / 保存すると改行は LF /
+  macOS では空になったフォルダが残ることがある / スクリプトは実行されない / 入力キャッシュに影響しない / 新しい送り先なし・旧い版でも開ける /
+  手で確かめたのは Windows の開発ビルド）。キャラクター名は出していない。**タグの 1 度目と push は利用者、付け直し・ノート・publish・winget・tap は Neo** —
+  winget 0.8.4 = PR #510105（`gh repo sync` → `wingetcreate update … --out` で生成して確かめてから `wingetcreate submit --token`。
+  `InstallerLocale` 無し・ProductCode は `{A2CBF888-…}`・`InstallerSha256` は Release の digest と一致。04:29 UTC 提出 = publish の約 40 秒後）/
+  tap `9335a2d`（sha256 は Release API の `digest`）/ LP は `releases/latest` なので触らない
 - **`v0.8.3` = `b18d230`（2026-12-17 JST タグ。22 コミット・うちコードは 6 本 — OS の通知を押したら窓を前面へ（`79ba083`）/
   [Spec 84](specs/84_mid-turn-steering.md)（作業中の発話を今のターンへ渡す）の P1・P2 / Meta の画像生成で `muse-image-2.0`（`7ee40bd`）/
   Spec 84 の予算切れの周のテスト / グラウンディングの来歴を件数が多いときだけ畳む（`1b6f6d3`））**。3 OS 緑（1 度目で通った・約 35 分）・
