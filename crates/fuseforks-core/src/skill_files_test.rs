@@ -370,7 +370,19 @@ fn a_single_file_goes_to_the_real_trash() {
         trash::delete(path).map_err(|e| e.to_string())
     });
     match result {
-        Ok(_) => assert!(!at(&dir, "references").exists()),
+        Ok(_) => {
+            assert!(!at(&dir, "references/p1-fuseforks-skillfile-test.md").exists(), "ファイルは消えている");
+            // 実物のごみ箱は、送った後のフォルダに OS のファイルを残すことがある（macOS の Finder の
+            // `.DS_Store`）。その場合フォルダは空でないので残る。残っていたら、中身が OS のファイルだけで
+            // あることを確かめる（違えば名前を出して落ちる）。空になったフォルダを消すこと自体は、
+            // 偽のごみ箱を渡す上のテストが留めている。
+            if let Ok(entries) = std::fs::read_dir(at(&dir, "references")) {
+                let left: Vec<String> =
+                    entries.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+                assert!(left.iter().all(|name| name == ".DS_Store"), "残ったもの: {left:?}");
+                assert!(!left.is_empty(), "空なのにフォルダが残っている");
+            }
+        }
         // ごみ箱の無い環境（コンテナなど）では送れない。ファイルが残っていることだけを見る。
         Err(FileError::Io(_)) => assert!(at(&dir, "references/p1-fuseforks-skillfile-test.md").is_file()),
         Err(other) => panic!("{other:?}"),
