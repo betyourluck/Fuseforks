@@ -96,6 +96,7 @@ Fuseforks/
 │       │       ├── responses_input.rs  Responses 2 本が共有する input 列の組み立て
 │       │       ├── retry.rs         再試行の純関数（分類・待ちの式・Retry-After。Spec 52）
 │       │       ├── client.rs        HTTP 核（URL・ヘッダ・再試行）
+│       │       ├── local.rs         この端末のモデル（呼び出しのたびにサーバーの URL と鍵を引く口。Spec 86）
 │       │       └── error.rs         LlmError（再試行可否の判断軸）
 │       ├── tests/orchestrator.rs    結合テスト（ネットワーク不要）
 │       └── tests/external_ask.rs    結合テスト: 外の LLM からの依頼（Spec 25）
@@ -111,6 +112,8 @@ Fuseforks/
 │       │   ├── pricing_source.rs    単価表の取得元（押したときだけ取りに行く。Spec 41）
 │       │   ├── jev_settings.rs      ツール結果の圧縮の設定と採点器の差し込み（Spec 59）。鍵があれば判断役の判断モデルも差し込む（Spec 62）
 │       │   ├── image_gen_settings.rs 画像生成の設定（image_gen.json）・接続先ごとの鍵・いま効いているか・接続確認（Spec 76）
+│       │   ├── local_llm/           ローカルモデル（fetch.rs = 取得と sha256 / archive.rs = 展開 / runtime.rs = 固定した版の
+│       │   │                        推論サーバー / server.rs = 起動・停止・鍵 / manage.rs = 画面から使う口と進み。Spec 86）
 │       │   ├── probe_approvals.rs   前判定をこの端末で実行してよいかの記録（Spec 28）
 │       │   └── settings_file.rs     上の棚 5 つの読み書きの共通部分（無いファイルだけを未作成とし、保存は一時ファイル + rename。Spec 77）
 │       └── tests/                   扉のワイヤ / 村のロック / bake / OAuth の認可の流れ
@@ -158,6 +161,7 @@ Fuseforks/
             ├── lib/assist.ts        AI 下書き補助のテンプレートの選び方・反映前の差（純関数。Spec 63）
             ├── lib/templateDraft.ts モデルテンプレートの下書きが保存済みと違うか（純関数。接続テストの門）
             ├── lib/templateProbe.ts 接続テストのボタンの門・結果の区画の色と辞書の鍵（純関数。Spec 68）
+            ├── lib/localModels.ts   ローカルモデルの推奨リスト・作るテンプレートの値・止まった理由の辞書の鍵（純関数。Spec 86）
             ├── lib/closeConfirm.ts  閉じる確認の中身と、✕ で窓を隠すかの判定（純関数。Spec 69）
             ├── lib/startupSettings.ts 起動と終了のページの注記の判定（純関数。Spec 69）
             ├── lib/kizunaLink.ts    地図の上で絆を張る起点の判定・双方向の線のどの向きを切るか（純関数）
@@ -175,6 +179,7 @@ Fuseforks/
             ├── locales/ja.json / en.json / zh-Hans.json  UI 文言の辞書（3 言語の鍵集合の一致をテストで保証）
             ├── composables/useOrchestrator.ts   単一ストア
             ├── composables/useUiSettings.ts     この画面の設定（端末に保存）
+            ├── composables/useLocalModels.ts    ローカルモデルの一覧と取得の進み（ダイアログを閉じても続く。Spec 86）
             ├── composables/useChatClear.ts      会話ペインの表示クリア（表示だけ・会話ごと）
             ├── composables/useWaveClear.ts      作業状況タブの表示クリア（表示だけ・終わった波だけ）
             ├── composables/useNow.ts      相対表示を進める画面に 1 つの時計（30 秒ごと・読む部品があるときだけ動く）
@@ -198,6 +203,7 @@ Fuseforks/
                 ├── GroundingNote.vue                  発話に添えるグラウンディングの来歴
                 ├── AgentSettingsDialog.vue / MarkdownEditor.vue   モーダル: 設定
                 ├── ModelTemplateDialog.vue            モーダル: モデル
+                ├── LocalModelsPane.vue                モデル登録の「ローカルモデル」（ダウンロード・一覧・テンプレートを作る。Spec 86）
                 ├── BatchWorkDirDialog.vue             モーダル: 作業フォルダの一括切り替え（一覧のフッターから）
                 ├── OrdinanceDialog.vue / McpDialog.vue / ScheduleDialog.vue   モーダル: 条例 / MCP / 予定
                 ├── SettingsDialog.vue / SessionDialog.vue    モーダル: システム設定 / 会話一覧
@@ -2533,6 +2539,60 @@ Agent API（`/v1/agent`）の OpenAI 互換エイリアスで、以前は OpenAI
 
 ---
 
+### ローカルモデル（[Spec 86](specs/86_local-llm-download.md)）
+
+モデルをこの端末へダウンロードし、llama.cpp 公式の推論サーバー `llama-server` をアプリの子プロセスとして起こして使う。
+ワイヤは今までの OpenAI 互換のままで、ツール呼び出し・トークン制限・打ち切り・接続テストもそのまま効く。
+Ollama や LM Studio のように**自分で立てたサーバーへ `baseUrl` で繋ぐ使い方は、これとは別に今までどおり使える**。
+
+**使い方**: 「モデル登録」の左下「ローカルモデル…」→ 推奨の 3 つ（Qwen3 の 0.6B / 1.7B / 4B）か、Hugging Face のリポジトリと
+ファイル名（ファイルのページの URL を貼ってもよい）で「ダウンロード」→「テンプレートを作る」→ 保存 → サーヴァントに当てる。
+最初の 1 回は推論サーバー（約 30 MB）も取る。取得は同時に 1 つで、画面を閉じても続き、アプリを終了すると取り消される。
+
+**速さを先に知っておく。** Windows と Linux では CPU で動く。開発機（Ryzen 7 PRO 4750U）で入力の処理にかかった時間:
+
+| モデル（IQ4_XS） | 入力 4,000 | 入力 16,000 | 入力 38,000 |
+|---|---|---|---|
+| Qwen3 0.6B（368 MB） | 24 秒 | 約 5 分 | **約 22 分** |
+| Qwen3 1.7B（1.01 GB） | 34 秒 | 測っていない | 測っていない |
+| Qwen3 4B Instruct 2507（2.27 GB） | 89 秒 | 測っていない | 測っていない |
+
+単位はトークン。開発機の村では、サーヴァントがターンの最初に送る入力の中央値が約 39,000 トークンだった。**普段のサーヴァントを
+置き換えるものではなく**、人格・スキル・MCP の少ない個体か、外へ送れない資料を読む個体に向く。
+
+- **作られるテンプレートの値は外の接続先と違う** — コンテキスト長 16,384 / 最大出力 4,096 / タイムアウト 1,800 秒 / 試行 1 回。
+  入力の処理だけで分単位かかるので、既定の 300 秒では動いている途中で切れる。コンテキスト長を大きくするほど、起動のときに
+  確保するメモリが増える。入力がコンテキスト長を超えると、サーバーが 400（`exceed_context_size_error`）で断る
+- **接続先・プロトコル・API キーの欄は無い。** 保存するときにコアが固定する（`baseUrl` は必ず失敗する
+  `http://127.0.0.1:0/v1`。この機能を知らない古い版で村を開いても、別のプログラムへ送らない）。呼び出しのたびに、
+  動いているサーバーの URL と鍵をメモリの表から引いて差し込む
+- **サーバーはモデル 1 つに 1 つ。** 最初の呼び出しか接続テストで起こすので、そのターンだけ読み込みを待つ（開発機で 1〜15 秒、
+  上限 120 秒）。使う個体が居なくなると止まり、アプリの終了でも止める。落ちていたら次の呼び出しで 1 回だけ起こし直す。
+  同じモデルを使う個体の要求は 1 つずつ処理される
+- **サーバーは自分の端末からしか届かない。** `127.0.0.1` の空きポートで待ち受け、起こすたびに作る使い捨ての鍵が無い要求は
+  401 で断る。鍵はメモリだけにあり、コマンド行にもログにも出ない。同じ利用者として動くプログラムから鍵を守るものではない。
+  利用者の環境変数は渡さない（`llama-server` は 167 個の環境変数を引数として読み、その中にシェルを実行する組み込みツールの
+  スイッチもある）
+- **取ったファイルは sha256 を確かめてから使う。** モデルの sha256 は Hugging Face の API から引き、推論サーバーは版と sha256 を
+  コードに固定してある（一致しなければ展開しない）。転送先のホストも各段で確かめる
+- **置き場は `{app_local_data_dir}/local_llm/`**（Windows は `%LOCALAPPDATA%`、macOS と Linux はほかの設定と同じフォルダ）。
+  村のフォルダの外なので、**村を配ってもモデルは付いて行かない**。受け取った人の端末にモデルが無いテンプレートは、
+  編集画面で名指しして、ダウンロードの欄へ案内する
+- 消すのは「ごみ箱へ」。動いているサーヴァントが使っているモデルは消せない。推論サーバーの版が Fuseforks の更新で変わると
+  取り直しが要り、古い版のフォルダは自動では消さない
+- **GUI なし（`fuseforks-cli`）とコンテナでは動かない。** 起動前の検査が `LOCAL_MODEL_UNAVAILABLE` で拒否する。`bake` もモデルを写さない
+- **使えないもの**: 分割された GGUF（`-00001-of-0000N`）/ 利用規約への同意が要るモデル / GPU（macOS の公式の配布物だけは Metal を含む。
+  Vulkan 版は扱わない）/ ダウンロードの途中からの再開
+- **Linux は `libgomp1` が要る**（最小の Debian ではさらに `libssl3`）。足りなければ、その旨をエラーに出す。
+  **macOS では実機で確かめていない**（ダウンロードした実行ファイルを Gatekeeper が止める可能性がある。止められても、
+  検査を外して起こすことはしない）
+- 統計の「おおよその金額」には入らない（単価が無いモデルとして数えられる）
+- ログは `local llm download: repo=… file=… bytes=… secs=… outcome=…` / `local llm runtime: version=… outcome=…` /
+  `local llm server: model=… event=start|ready|stop|crash|bind_retry port=… ms=…`。サーバー自身のログは `local_llm/server.log`
+  （起こすときに 8 MB を超えていれば空から）
+
+外へ送るものは [PRIVACY.md](PRIVACY.md) の 4-7。
+
 ### API キーの置き場
 
 API キーは **OS の資格情報ストア**に保存する（Windows 資格情報マネージャー /
@@ -2543,7 +2603,7 @@ macOS キーチェーン / freedesktop Secret Service）。`ModelTemplate` が�
 ```rust
 pub enum CredentialSource {
     Unset,        // 未設定（既定）。送信前に弾く
-    NotRequired,  // 認証不要だとユーザーが明示した（ローカル推論サーバ）
+    NotRequired,  // 認証不要だとユーザーが明示した（自分で立てたローカルの推論サーバ）
     Keyring,      // OS の資格情報ストア。キーはテンプレート ID
 }
 ```
@@ -2680,6 +2740,9 @@ base URL に届かない / 応答の形がプロトコルと違う / テンプ�
 {app_data_dir}/pricing.json          単価表の取得元 URL（Spec 41）
 {app_data_dir}/jev.json              ツール結果の圧縮の有効/無効・アカウント ID・強さ（Spec 59）
 {app_data_dir}/image_gen.json        画像生成の接続先・接続先ごとのモデル / URL / タイムアウト・既定の縦横比と解像度（Spec 76）
+{app_data_dir}/startup.json          閉じるとトレイに隠れるか・起動したら一括起動するか（Spec 69）
+{app_data_dir}/editor.json           外部エディタのコマンドと引数のひな形
+{app_local_data_dir}/local_llm/      ローカルモデル・推論サーバー・一覧 models.json・server.log（Spec 86。Windows は %LOCALAPPDATA%）
 ```
 
 村を配るときに渡すのはワークスペースなので、**これらが外にあることで
@@ -3351,7 +3414,7 @@ PingFang SC）を先に立てる（フォントは同梱しない）。**旧版�
 | 閉じるとトレイに隠れる | ✕（と OS の閉じる操作）で窓を隠し、プロセスは動き続ける。サーヴァント・予定・MCP の扉は止まらない。窓はトレイのアイコン（Windows / Linux は左クリック、macOS はメニューの「Fuseforks を表示」）か、もう一度起動すると戻る。トレイのアイコンはこの設定が ON の間だけ出る | `{app_data_dir}/startup.json` |
 | 起動したら一括起動 | 起動したとき、一覧の ▶ と同じ対象を 1 回だけ、1 体ずつ順に起こす。1 体が起きなくても残りは起こす。画面の再読み込み（F5）では起こさない | 同上 |
 | サインインしたら起動 | OS へのサインインで Fuseforks を起動する。「閉じるとトレイに隠れる」が ON なら窓を出さずに起動する | OS の登録そのもの（下） |
-| 終了する前に確認 | 終了の前に、止まるもの（稼働中のサーヴァント・扉・予定）を並べて確認する。トレイに隠れる間は ✕ では確認せず、トレイの「終了」で確認する | 端末の画面の設定（`localStorage`） |
+| 終了する前に確認 | 終了の前に、止まるもの（稼働中のサーヴァント・ローカルモデルのダウンロード・扉・予定）を並べて確認する。トレイに隠れる間は ✕ では確認せず、トレイの「終了」で確認する | 端末の画面の設定（`localStorage`） |
 
 - **起こすだけでは課金されない**（待機中のサーヴァントは LLM を呼ばない）。払いが始まるのは予定や外部からの依頼が
   届いたとき。3 つとも ON にすると、**サインインするだけで、誰も見ていない間に予定が発火する** — ページの下に
@@ -3476,6 +3539,7 @@ fuseforks-cli serve --data-dir /data --start batch     --secrets env
 | 拒否 | `ask` で窓口が未設定・削除済み |
 | 拒否 | 起動する個体の作業フォルダが無い（ファイル系のツールが全部失敗する）/ `--door-port` を渡したのに扉の合鍵が無い |
 | 拒否 | 有効な OAuth の MCP サーバー（`"auth": "oauth"`）に認可の記録が無い（`MCP_OAUTH_REQUIRED`。ブラウザが無いのでここでは認可できない — GUI で認可してから）/ `--secrets env` で有効な OAuth の MCP サーバーがある（`MCP_OAUTH_HEADLESS`。リフレッシュトークンは更新のたびに入れ替わり、環境変数には書き戻せないので、記録があっても止める） |
+| 拒否 | 起動する個体のテンプレートがローカルモデル（`LOCAL_MODEL_UNAVAILABLE`。推論サーバーを起こすのは GUI だけ）。ほかのテンプレートへ変えるか、その個体を起動する集合から外す |
 | 警告 | 予定の宛先が起動する集合の外 / コマンドの承認が「承認が必要」で `run` を持つ個体が居る（未承認のコマンドでターンが止まり、`ask` は 12。`--run-approval` で変えられる）/ 前判定・後判定がこの端末で未承認 / 判断役や圧縮があるのに Jev の鍵が無い |
 | 警告 | `rag` の宣言フォルダが無い / 有効な stdio の MCP サーバーのコマンドが見つからない / `run` で許可したコマンドが PATH に無い（**同じ名前の別のプログラムは見分けない**）/ 毎日・毎週の予定があり、時刻帯が `bake.json` の `sourceTimeZone` と違う |
 | 情報 | 窓口の委譲先が起動する集合の外（`ask` では `--verbose` のときだけ出す — cron で毎回並ぶと本当の警告が埋もれる） |
@@ -3565,7 +3629,7 @@ fuseforks-cli bake --data-dir "$env:APPDATA\jp.outcasts.fuseforks" --out deploy\
   `--env-out` も認可の記録は書き出さない。使わないエントリは `enabled: false` にする
 - 前判定・後判定の承認は、置き換えた `cwd` で鍵を計算し直して写しへ運ぶ（コマンド行は 1 文字も変えない）
 - 端末の棚のうち `jev.json` / `pricing.json` / `image_gen.json` は写しへそのまま写す（自分の村を自分のコンテナへ写す操作なので、
-  村を他の人へ配るときとは違って設定が付いていく。鍵は写さない — `--env-out` で書き出す）
+  村を他の人へ配るときとは違って設定が付いていく。鍵は写さない — `--env-out` で書き出す）。`local_llm/` は写さない
 - 写しの直下に `bake.json`（`sourceTimeZone` と `--map`）を書く。コンテナの `TZ` はこの値に合わせる
 - **`--env-out <path>` を渡すと、資格情報ストアの鍵をコンテナの `.env` の形で書き出す**（[Spec 66](specs/66_bake-env-out.md)）。
   写しの外だけ（写しと同じか下なら 2）。書くのは村が要る鍵だけ — 個体が使うテンプレート・有効な http の MCP の `${secret:…}`・

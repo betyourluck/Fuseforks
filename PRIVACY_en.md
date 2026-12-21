@@ -1,6 +1,6 @@
 # Privacy Policy — Outcasts Fuseforks
 
-**Last updated: 2026-12-13**
+**Last updated: 2026-12-22**
 
 日本語版: [PRIVACY.md](PRIVACY.md)
 
@@ -19,8 +19,12 @@
 
 The app communicates externally with **two kinds of destination**: the ones **you configure
 yourself**, and the **model price table** (for an MCP server you chose to authorize with OAuth, this includes the
-authorization server that MCP server names; see 4-3). **The exception is web fetching (see 4-6)** — when you turn it
-on for an agent, the app itself goes to web pages that agent's model chooses. It is off by default.
+authorization server that MCP server names; see 4-3). **There are two exceptions:**
+
+- **Web fetching** (see 4-6) — when you turn it on for an agent, the app itself goes to web pages that agent's
+  model chooses. It is off by default
+- **Downloading local models** (see 4-7) — only when you press a download button, the app fetches files from
+  Hugging Face and GitHub
 
 **About the price-table fetch** (used to fill in per-model rates on screen):
 
@@ -79,6 +83,7 @@ is transmitted anywhere.
 | `image_gen.json` | Image-generation settings (see 4-5) — the chosen provider, each provider's model, URL and timeout, the default aspect ratio and resolution (no API keys) |
 | `startup.json` | Startup and exit settings — whether closing hides the app in the tray, and whether it batch-starts servants on launch (both off by default) |
 | `editor.json` | The external editor's command and argument template (used by "Open in editor" on a file location in the conversation or on the blackboard; empty by default) |
+| `local_llm/` | Only if you use local models (see 4-7) — the models and the inference server (llama.cpp) you downloaded, the list of installed models, and the inference server's log `server.log` (see 6). On Windows, unlike the other settings, this sits under `%LOCALAPPDATA%`, which is not synced |
 
 **These live outside the village (workspace).** Handing your village to someone else
 never puts their copy in a state where it talks to a destination they do not know about.
@@ -125,6 +130,10 @@ secret could be written was removed from the structure itself.
 
 Credentials are also never written to the diagnostic log.
 
+Local models (see 4-7) have no API key of yours. To make it harder for other programs to use the inference server the
+app starts, the app creates a throwaway key each time it starts that server. The key exists **only in the memory of the app
+and the inference server**; it is saved neither to a file nor to the credential store.
+
 ### When running without the GUI (`fuseforks-cli`)
 
 The `fuseforks-cli` executable, which you build from source, **sends the same things as the GUI**.
@@ -166,7 +175,8 @@ not written out.
 
 The app communicates **only with destinations you configure**. You decide both
 where data goes and what goes there. **The one exception: for an agent with web fetching on (see 4-6), that
-agent's model chooses the URL** (whether to turn it on is your decision).
+agent's model chooses the URL** (whether to turn it on is your decision). **For local model downloads (see 4-7) the
+destinations are fixed by the app**, and you decide whether to press the button.
 
 ### 4-1. AI model providers
 
@@ -185,6 +195,7 @@ When you register a model, the following is sent to that provider:
 
 The destination is whatever endpoint you registered — for example Anthropic,
 OpenAI, Google, xAI, or any compatible server (including one you run yourself).
+**If you registered a local model (see 4-7), none of the above leaves your device.**
 
 **Conversation history can include messages written by other agents.** If you assign
 models from different providers to different agents, text written by one provider's model
@@ -371,6 +382,30 @@ The retrieved text is sent to that agent's model provider as a tool result (see 
 (such as Docker's fetch), its behaviour depends on that MCP server (see 4-3). The diagnostic log (section 6)
 records **only the host name** — never the URL's path and query, nor the text.
 
+### 4-7. Local models
+
+This downloads an AI model to your device and runs it there. **If you do not use it, this transmission path does not exist.**
+
+**Data is sent only when you press a download button under "Local models" in "Register model".** Nothing is sent at
+startup, when the screen opens, or while a model is in use. There is no update check.
+
+| Destination | Purpose |
+|---|---|
+| `huggingface.co`, and the `*.hf.co` hosts it redirects to | The model file, and a query for its size and sha256 |
+| `github.com`, and `release-assets.githubusercontent.com` it redirects to | The inference server (llama.cpp's official build), only when it is not on this device yet |
+
+Only HTTP GETs and the User-Agent `Fuseforks/<version>` are sent. The other side sees **which model file was requested**
+(it is part of the URL), your device's IP address and the User-Agent. Conversation content, village data, API keys and any
+Hugging Face account information are not sent. If a request is redirected to a host not in the table, it stops there.
+
+**For an agent that uses a local model, requests to the model never leave your device.** The app has the inference server
+listen only on `127.0.0.1` (your own machine) and does not go through a proxy. The inference server is started with a setting
+that keeps it from fetching anything from the network itself (`--offline`).
+
+**Only the requests to the model stay on the device.** The tools that agent uses — MCP servers (see 4-3), web fetching
+(see 4-6), image generation (see 4-5), tool-result pruning and judges (see 4-4) — still communicate externally as before.
+Also, when the agent's answer is passed to another agent, it is sent to that agent's model provider (see 4-1).
+
 ---
 
 ## 5. Operations performed on your device
@@ -385,6 +420,10 @@ Agents perform local operations only within limits you set.
 - **Command execution** runs only commands matching the **allow list you wrote for
   that agent**. Requests outside it are not executed; they are only recorded as
   pending your approval. Nothing is allowed by default.
+- **Local models** (see 4-7): the app **starts the inference server it downloaded (a llama.cpp executable) on your
+  device**. The version is fixed in the app, and unless the downloaded file's sha256 matches the value written in the app,
+  it is neither unpacked nor started. It starts when a call or a connection test uses a local model, and it is stopped when
+  the app exits (outside Windows it may remain if the app crashes).
 
 ---
 
@@ -403,6 +442,8 @@ tool names and result sizes, and errors.
   saved, and any cost fields the provider returned are recorded)
 - The path and query of URLs fetched with `fetch`, and the text retrieved (only the host name and the status, byte count,
   character count, extraction mode, encoding, redirect count, elapsed time and outcome class are recorded)
+- The exchange with a local model (only the model's name, the download's size, elapsed time and outcome class, the
+  inference server starting and stopping, and its port number are recorded)
 - Credentials (for OAuth authorization only the server identifier and the kind of outcome are recorded — never tokens,
   authorization codes or client IDs)
 
@@ -411,6 +452,12 @@ These are **held only in the app's memory** and are gone when the app exits.
 Nothing new is written to the diagnostic log or to the saved conversation for this display.
 
 The log stays on your device and rotates once when it exceeds 8MB. It is never transmitted.
+
+If you use local models, the inference server (llama.cpp) writes a separate `server.log` (in `local_llm/`, see 2). Its
+contents are decided by llama.cpp: the location of the model file (which may include your user name), token counts, timings
+and errors. As far as we checked with the way this app uses it, requests, conversations and keys were not written.
+An error line may, however, contain a fragment of the arguments passed to a tool. If the file is over 8MB when the server
+starts, it is started over from empty. It is never transmitted.
 
 ---
 
@@ -437,7 +484,11 @@ sharing a workspace with someone else does not enable intake on their machine.
   delete it from the app's model registration screen.
 - **Revoking OAuth authorization**: "Revoke authorization" in the MCP settings deletes the local record and asks
   the authorization server to revoke the token.
-- **Stopping transmission**: if you register no model, nothing is sent anywhere. Image generation stops when you set
+- **Deleting local models**: "Move to trash" under "Local models" in "Register model" sends a model to the system trash.
+  To remove the inference server and its log as well, delete the `local_llm/` folder (see 2). It is outside the workspace,
+  so deleting the workspace leaves it in place.
+- **Stopping transmission**: if you register no model, nothing is sent anywhere (except downloading a local model, which
+  happens when you press the button). Image generation stops when you set
   the provider to "Don't use" on the image-generation settings page or delete its API key. Web fetching stops when
   you uncheck `fetch` in the agent's settings.
 - **Removing launch at sign-in**: turn off "Launch Fuseforks when you sign in" under System Settings > General >

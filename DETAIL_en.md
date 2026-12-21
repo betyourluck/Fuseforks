@@ -2,7 +2,7 @@
 
 # Outcasts Fuseforks — Details
 
-[README](README_en.md) covers what the app does and how to build it. This document
+[README](README.md) covers what the app does and how to build it. This document
 covers **how it is put together** — directories, the concurrency model, the screen,
 the bundled tools, the LLM wire layer, and the operational specifics.
 
@@ -96,6 +96,7 @@ Fuseforks/
 │       │       ├── responses_input.rs  input list shared by both Responses wires
 │       │       ├── retry.rs         Retry pure functions (classification, wait formula, Retry-After; Spec 52)
 │       │       ├── client.rs        HTTP core (URL / headers / retry)
+│       │       ├── local.rs         Models on this device (looks up the server's URL and key on every call; Spec 86)
 │       │       └── error.rs         LlmError (retry decision axis)
 │       ├── tests/orchestrator.rs    Integration tests (no network required)
 │       └── tests/external_ask.rs    Integration tests: requests from external LLMs (Spec 25)
@@ -111,6 +112,8 @@ Fuseforks/
 │       │   ├── pricing_source.rs    Where the price table is fetched from (only when pressed; Spec 41)
 │       │   ├── jev_settings.rs      Tool-result pruning settings and scorer installation (Spec 59); with a key, also installs the judge model (Spec 62)
 │       │   ├── image_gen_settings.rs Image-generation settings (image_gen.json), a key per provider, whether it is active, the connection check (Spec 76)
+│       │   ├── local_llm/           Local models (fetch.rs = download and sha256 / archive.rs = unpacking / runtime.rs = the pinned
+│       │   │                        inference server / server.rs = start, stop, key / manage.rs = what the screen uses, and progress; Spec 86)
 │       │   ├── probe_approvals.rs   Whether a pre-check may run on this machine (Spec 28)
 │       │   └── settings_file.rs     Shared read/write for the five settings files above (only a missing file counts as "not created yet"; saves go through a temp file + rename; Spec 77)
 │       └── tests/                   Door wire / village lock / bake / the OAuth authorization flow
@@ -158,6 +161,7 @@ Fuseforks/
             ├── lib/assist.ts        AI drafting: picking the template, the before-apply difference (pure; Spec 63)
             ├── lib/templateDraft.ts Whether a model template draft differs from the saved one (pure; the connection test's gate)
             ├── lib/templateProbe.ts Connection test button gate, result tone and dictionary keys (pure; Spec 68)
+            ├── lib/localModels.ts   Local models: recommended list, values of the created template, failure dictionary keys (pure; Spec 86)
             ├── lib/closeConfirm.ts  What the close confirmation says, and whether ✕ hides the window (pure; Spec 69)
             ├── lib/startupSettings.ts Notes on the Startup and exit page (pure; Spec 69)
             ├── lib/kizunaLink.ts    Who can start a tie on the map, and which direction of a bidirectional tie is cut (pure)
@@ -175,6 +179,7 @@ Fuseforks/
             ├── locales/ja.json / en.json / zh-Hans.json  UI text dictionaries (three-language key-set parity enforced by test)
             ├── composables/useOrchestrator.ts   Single store
             ├── composables/useUiSettings.ts     This-screen settings (stored on the device)
+            ├── composables/useLocalModels.ts    Installed local models and download progress (continues after the dialog closes; Spec 86)
             ├── composables/useChatClear.ts      Clearing the chat view (display only, per conversation)
             ├── composables/useWaveClear.ts      Clearing the Work Status view (display only, finished waves only)
             ├── composables/useNow.ts      The single clock that moves relative timestamps forward (every 30 s, only while a component reads it)
@@ -198,6 +203,7 @@ Fuseforks/
                 ├── GroundingNote.vue                  Grounding provenance attached to utterances
                 ├── AgentSettingsDialog.vue / MarkdownEditor.vue   Modal: settings
                 ├── ModelTemplateDialog.vue            Modal: model templates
+                ├── LocalModelsPane.vue                "Local models" in Register model (download, list, create template; Spec 86)
                 ├── BatchWorkDirDialog.vue             Modal: change work folders together (from the list footer)
                 ├── OrdinanceDialog.vue / McpDialog.vue / ScheduleDialog.vue   Modal: ordinance / MCP / schedule
                 ├── SettingsDialog.vue / SessionDialog.vue    Modal: system settings / conversation list
@@ -2137,6 +2143,66 @@ provider-specific skills off, so it cannot detect this.
 
 ---
 
+### Local models ([Spec 86](specs/86_local-llm-download.md))
+
+Download a model to this device and use it through llama.cpp's official inference server, `llama-server`, which the app
+starts as a child process. The wire is the existing OpenAI-compatible one, so tool calls, the token limit, interruption and
+the connection test all work as usual. **Connecting to a server you run yourself (Ollama, LM Studio) by `baseUrl` is
+separate from this and still works as before.**
+
+**How to use it**: "Local models…" at the bottom left of "Register model" → "Download" one of the three recommended models
+(Qwen3 0.6B / 1.7B / 4B), or a Hugging Face repository and file name (you can paste the URL of the file's page) → "Create
+template" → save → assign it to a servant. The first download also fetches the inference server (about 30 MB). One download
+runs at a time; it continues after you close the window and is cancelled when you quit the app.
+
+**Know the speed first.** On Windows and Linux it runs on the CPU. Time to process the input on the development machine
+(Ryzen 7 PRO 4750U):
+
+| Model (IQ4_XS) | 4,000 input | 16,000 input | 38,000 input |
+|---|---|---|---|
+| Qwen3 0.6B (368 MB) | 24 s | about 5 min | **about 22 min** |
+| Qwen3 1.7B (1.01 GB) | 34 s | not measured | not measured |
+| Qwen3 4B Instruct 2507 (2.27 GB) | 89 s | not measured | not measured |
+
+Units are tokens. In the development machine's village, the median input a servant sends at the start of a turn was about
+39,000 tokens. **This does not replace your everyday servants**; it suits ones with little persona, few skills and few MCP
+servers, or ones that read material you cannot send out.
+
+- **The created template's values differ from those for external endpoints** — context length 16,384 / max output 4,096 /
+  timeout 1,800 s / one attempt. Processing the input alone takes minutes, so the default 300 seconds would cut a call that is
+  still working. A longer context length reserves more memory at startup. Input beyond the context length is refused by the
+  server with a 400 (`exceed_context_size_error`)
+- **There are no endpoint, protocol or API key fields.** The core fixes them on save (`baseUrl` is `http://127.0.0.1:0/v1`,
+  which always fails, so an older version that does not know this feature never sends to some other program). On every call,
+  the running server's URL and key are looked up from a table in memory
+- **One server per model.** It starts on the first call or connection test, so that turn waits for the model to load (1–15 s
+  on the development machine, 120 s at most). It stops when no servant uses it, and when the app exits. If it has died, the
+  next call restarts it once. Requests from servants sharing a model are processed one at a time
+- **The server can only be reached from your own machine.** It listens on a free port on `127.0.0.1` and answers 401 to
+  requests without a throwaway key created at each start. The key exists only in memory, never on a command line or in a log.
+  It does not protect against programs running as the same user. Your environment variables are not passed on (`llama-server`
+  reads 167 of them as arguments, including a switch for built-in tools that run a shell)
+- **Files are used only after their sha256 is verified.** A model's sha256 comes from the Hugging Face API; the inference
+  server's version and sha256 are fixed in the code (on a mismatch it is not unpacked). Every redirect's host is checked too
+- **Files live in `{app_local_data_dir}/local_llm/`** (`%LOCALAPPDATA%` on Windows; the same folder as the other settings on
+  macOS and Linux). That is outside the village folder, so **models do not travel with a shared village**. If a template's model
+  is not on the recipient's device, the editor says so and leads to the download form
+- Delete with "Move to trash". A model used by a running servant cannot be deleted. When a Fuseforks update changes the
+  inference server's version it has to be fetched again; the old version's folder is not removed automatically
+- **Not available without the GUI (`fuseforks-cli`) or in a container.** The pre-start check rejects it with
+  `LOCAL_MODEL_UNAVAILABLE`, and `bake` does not copy models
+- **Not supported**: split GGUF files (`-00001-of-0000N`) / models that require accepting terms / GPUs (only the official macOS
+  build includes Metal; the Vulkan builds are not used) / resuming a download
+- **Linux needs `libgomp1`** (a minimal Debian also needs `libssl3`); if a library is missing, the error says so.
+  **It has not been tried on a real Mac** (Gatekeeper may block the downloaded executable; if it does, the app does not
+  remove the check to get around it)
+- It is not part of the statistics' approximate cost (it counts as a model without rates)
+- Log lines: `local llm download: repo=… file=… bytes=… secs=… outcome=…` / `local llm runtime: version=… outcome=…` /
+  `local llm server: model=… event=start|ready|stop|crash|bind_retry port=… ms=…`. The server's own log is
+  `local_llm/server.log` (started over if it exceeds 8 MB when the server starts)
+
+What is sent out is in section 4-7 of [PRIVACY_en.md](PRIVACY_en.md).
+
 ### Where API Keys Live
 
 API keys are stored in the **OS credential store** (Windows Credential Manager / macOS Keychain / freedesktop Secret Service). `ModelTemplate` holds only `credential` (the retrieval source); **no field exists that can contain a secret**. At the type level, there is no path for a secret to enter plaintext `world.json`.
@@ -2144,7 +2210,7 @@ API keys are stored in the **OS credential store** (Windows Credential Manager /
 ```rust
 pub enum CredentialSource {
     Unset,        // Not configured (default). Rejected before sending.
-    NotRequired,  // User explicitly declared no authentication is required (local inference server).
+    NotRequired,  // User explicitly declared no authentication is required (a local inference server you run yourself).
     Keyring,      // OS credential store. The key is the template ID.
 }
 ```
@@ -2250,6 +2316,9 @@ Agent settings reside in the OS application-data area.
 {app_data_dir}/pricing.json          Where the price table is fetched from (Spec 41)
 {app_data_dir}/jev.json              Tool-result pruning enabled/disabled, account ID, strength (Spec 59)
 {app_data_dir}/image_gen.json        Image-generation provider, each provider's model / URL / timeout, default aspect and resolution (Spec 76)
+{app_data_dir}/startup.json          Whether closing hides the app in the tray, whether it batch-starts on launch (Spec 69)
+{app_data_dir}/editor.json           The external editor's command and argument template
+{app_local_data_dir}/local_llm/      Local models, the inference server, the list models.json, server.log (Spec 86; %LOCALAPPDATA% on Windows)
 ```
 
 What you hand over when sharing a village is the workspace, so **keeping these outside
@@ -2897,7 +2966,7 @@ the village — opening a shared village never wakes its servants by itself.
 | Hide in the tray when closed | ✕ (and the OS close action) hides the window and the process keeps running. Servants, schedules and the MCP door do not stop. The tray icon (left click on Windows / Linux; "Show Fuseforks" in the menu on macOS) or starting Fuseforks again brings the window back. The tray icon is shown only while this is on | `{app_data_dir}/startup.json` |
 | Batch start on launch | When Fuseforks starts, wake the same servants as the ▶ in the list, once, one at a time. One failure does not stop the rest. Reloading the page (F5) does not wake them again | Same |
 | Launch at sign-in | Start Fuseforks when you sign in to the OS. With "Hide in the tray" on, it starts without showing the window | The OS registration itself (below) |
-| Confirm before quitting | Before quitting, list what stops (running servants, the door, schedules) and ask. While hiding in the tray, ✕ does not ask; the tray's Quit does | Screen setting on the device (`localStorage`) |
+| Confirm before quitting | Before quitting, list what stops (running servants, a local model download, the door, schedules) and ask. While hiding in the tray, ✕ does not ask; the tray's Quit does | Screen setting on the device (`localStorage`) |
 
 - **Waking servants costs nothing by itself** (idle servants do not call the LLM). Spending starts when a schedule or an
   outside request arrives. With all three on, **signing in alone fires schedules while nobody is watching** — the page
@@ -3028,6 +3097,7 @@ are named here:
 | Reject | For `ask`, the reception is unset or deleted |
 | Reject | A starting servant's work folder does not exist (every file tool would fail) / `--door-port` was given but there is no door key |
 | Reject | An enabled OAuth MCP server (`"auth": "oauth"`) has no authorization record (`MCP_OAUTH_REQUIRED`; there is no browser here to authorize — authorize in the GUI first) / an enabled OAuth MCP server with `--secrets env` (`MCP_OAUTH_HEADLESS`; the refresh token is replaced on every refresh and cannot be written back to an environment variable, so it stops even with a record) |
+| Reject | A starting servant's template is a local model (`LOCAL_MODEL_UNAVAILABLE`; only the GUI starts the inference server). Switch it to another template, or leave that servant out of the start set |
 | Warn | A schedule's target is outside the start set / command approval is "approval required" and a servant has `run` (an unapproved command stops the turn and `ask` exits 12; change it with `--run-approval`) / a pre- or post-check is unapproved on this machine / judges or pruning exist but there is no Jev key |
 | Warn | A `rag` declaration folder does not exist / the command of an enabled stdio MCP server cannot be found / a command allowed for `run` is not on PATH (**a different program with the same name is not told apart**) / there are daily or weekly schedules and the time zone differs from `sourceTimeZone` in `bake.json` |
 | Info | The reception's delegates are outside the start set (for `ask`, shown only with `--verbose` — repeated on every cron run, it would bury the real warnings) |
@@ -3116,7 +3186,7 @@ fuseforks-cli bake --data-dir "$env:APPDATA\jp.outcasts.fuseforks" --out deploy\
 - Pre- and post-check approvals are carried over with their keys recomputed for the rewritten `cwd` (the command line is not changed by
   a single character)
 - Of the device shelf, `jev.json` / `pricing.json` / `image_gen.json` are copied into the copy as they are (this copies your own village
-  into your own container, so unlike sharing a village with someone, the settings travel; keys are not copied — `--env-out` writes them)
+  into your own container, so unlike sharing a village with someone, the settings travel; keys are not copied — `--env-out` writes them). `local_llm/` is not copied
 - `bake.json` (`sourceTimeZone` and `--map`) is written at the top of the copy. Set the container's `TZ` to this value
 - **`--env-out <path>` writes the keys from the credential store as a container `.env`** ([Spec 66](specs/66_bake-env-out.md)).
   Only outside the copy (the same path or one under it exits 2). Only the keys the village needs — templates servants use, the

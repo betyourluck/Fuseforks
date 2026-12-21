@@ -89,6 +89,7 @@ Fuseforks/
 │       │   │   ├── responses_input.rs  2 个 Responses 共享的 input 列构建
 │       │   │   ├── retry.rs         重试纯函数（分类·等待公式·Retry-After。Spec 52）
 │       │   │   ├── client.rs        HTTP 核心（URL·标头·重试）
+│       │   │   ├── local.rs         此设备上的模型（每次调用时取得服务器的 URL 与密钥。Spec 86）
 │       │   │   └── error.rs         LlmError（重试可行性的判断轴）
 │       │   ├── tests/orchestrator.rs    集成测试（不需要网络）
 │       │   └── tests/external_ask.rs    集成测试: 外部 LLM 的请求（Spec 25）
@@ -97,6 +98,7 @@ Fuseforks/
 │                                    preflight.rs（启动前检查）/ mcp_server.rs（Spec 25）/ pricing_source.rs（Spec 41）/
 │                                    jev_settings.rs（Spec 59 / 62）/ probe_approvals.rs（Spec 28）/ bake.rs（Spec 65）/
 │                                    mcp_oauth_flow.rs（OAuth 授权流程。Spec 67）/ image_gen_settings.rs（图像生成的设置。Spec 76）/
+│                                    local_llm/（本地模型的下载・解压・推理服务器・画面用的入口。Spec 86）/
 │                                    settings_file.rs（上述 5 个设置文件的共用读写。只有文件不存在才算“尚未创建”，保存经由临时文件 + rename。Spec 77）
 │
 ├── deploy/                          在容器中运行的参考配置（Spec 65）。Dockerfile / compose / Caddyfile / README
@@ -132,6 +134,7 @@ Fuseforks/
             ├── lib/paneLayout.ts    收起左侧和中央面板的规则（网格的列・显示哪些分隔条・竖栏上的个体・读取保存值。纯函数）
             ├── lib/jevThreshold.ts  工具结果压缩的阈值与标签键（纯函数。值以 Rust 为准，由扫描测试比对）
             ├── lib/templateProbe.ts 连接测试按钮的门槛・结果区的颜色与字典键（纯函数。Spec 68）
+            ├── lib/localModels.ts   本地模型的推荐列表・所创建模板的数值・失败原因的字典键（纯函数。Spec 86）
             ├── lib/closeConfirm.ts  关闭确认的内容，以及 ✕ 是否隐藏窗口（纯函数。Spec 69）
             ├── lib/startupSettings.ts 启动与退出页面的提示判定（纯函数。Spec 69）
             ├── lib/kizunaLink.ts    在地图上牵羁绊的起点判定・双向连线切断哪个方向（纯函数）
@@ -150,6 +153,7 @@ Fuseforks/
             ├── locales/ja.json / en.json / zh-Hans.json  UI 文案字典（通过测试保证 3 种语言的键集合一致）
             ├── composables/useOrchestrator.ts   单一 Store
             ├── composables/useUiSettings.ts     本界面的设置（保存在终端中）
+            ├── composables/useLocalModels.ts    已安装的本地模型与下载进度（关闭对话框后仍继续。Spec 86）
             ├── composables/useChatClear.ts      会话面板的显示清空（仅显示·按会话）
             ├── composables/useWaveClear.ts      工作情况标签页的显示清空（仅显示·仅已结束的波）
             ├── composables/useNow.ts      推进相对显示的唯一时钟（每 30 秒，仅在有组件读取时运行）
@@ -172,6 +176,7 @@ Fuseforks/
                 ├── GroundingNote.vue                  发话附带的 Grounding 来源
                 ├── AgentSettingsDialog.vue / MarkdownEditor.vue   模态框: 设置
                 ├── ModelTemplateDialog.vue            模态框: 模型
+                ├── LocalModelsPane.vue                注册模型中的“本地模型”（下载・列表・创建模板。Spec 86）
                 ├── BatchWorkDirDialog.vue             模态框: 批量切换工作目录（自列表页脚）
                 ├── OrdinanceDialog.vue / McpDialog.vue / ScheduleDialog.vue   模态框: 条例 / MCP / 定时任务
                 ├── DialogSizeButton.vue               对话框的最大化 / 恢复（位于 `✕` 左侧。标题栏的 7 个・仆从设置・模型注册・会话列表・判断者编辑。最大化后占满标题栏以下的窗口・每次打开都从常规大小开始）
@@ -684,6 +689,37 @@ Soul.md 标签、技能对话框与判断者编辑对话框中的“用 AI 创�
 - 搜索结果计入输入（每次搜索约 1 万 token）。**搜索费（每 1,000 次 $10）另行计费，不计入 token 上限和统计**。
 - 搜索的块只在同一回合内原样返回给下一轮（`replay`），不保存，也不带到之后的回合。
 
+### 本地模型（[Spec 86](specs/86_local-llm-download.md)）
+
+把模型下载到此设备，由应用以子进程方式启动 llama.cpp 官方的推理服务器 `llama-server` 来使用。线路仍是原有的 OpenAI 兼容线路，工具调用・token 上限・中断・连接测试照常有效。**用 `baseUrl` 连接自己搭建的服务器（Ollama、LM Studio）与此无关，仍可照旧使用。**
+
+**用法**：“注册模型”左下角的“本地模型…” → 下载 3 个推荐模型之一（Qwen3 0.6B / 1.7B / 4B），或指定 Hugging Face 的仓库与文件名（也可粘贴文件页面的 URL）→ “创建模板” → 保存 → 分配给仆从。首次下载还会获取推理服务器（约 30 MB）。同时只进行 1 个下载，关闭窗口后继续，退出应用则取消。
+
+**请先了解速度。** 在 Windows 和 Linux 上使用 CPU。开发机（Ryzen 7 PRO 4750U）处理输入所需的时间：
+
+| 模型（IQ4_XS） | 输入 4,000 | 输入 16,000 | 输入 38,000 |
+|---|---|---|---|
+| Qwen3 0.6B（368 MB） | 24 秒 | 约 5 分钟 | **约 22 分钟** |
+| Qwen3 1.7B（1.01 GB） | 34 秒 | 未测 | 未测 |
+| Qwen3 4B Instruct 2507（2.27 GB） | 89 秒 | 未测 | 未测 |
+
+单位是 token。开发机的村庄中，仆从在回合开始时发送的输入中位数约为 39,000 token。**它不能取代平时使用的仆从**，适合人格・技能・MCP 较少的个体，或需要阅读不能外发资料的个体。
+
+- **所创建模板的数值与外部连接端不同**：上下文长度 16,384 / 最大输出 4,096 / 超时 1,800 秒 / 尝试 1 次。仅处理输入就需要几分钟，默认的 300 秒会切断仍在运行的调用。上下文长度越大，启动时占用的内存越多；输入超过上下文长度时，服务器以 400（`exceed_context_size_error`）拒绝
+- **没有连接端・协议・API 密钥的栏位**，由核心在保存时固定（`baseUrl` 为必定失败的 `http://127.0.0.1:0/v1`，用不认识此功能的旧版打开也不会发给别的程序）。每次调用时从内存中的表取得正在运行的服务器的 URL 与密钥
+- **每个模型 1 个服务器**。在首次调用或连接测试时启动，因此该回合要等待加载（开发机上 1〜15 秒，上限 120 秒）。没有仆从使用时停止，退出应用时也停止；若已崩溃，下次调用时重启 1 次。共用同一模型的仆从，其请求逐个处理
+- **服务器只能从本机访问**：监听 `127.0.0.1` 的空闲端口，没有每次启动新建的一次性密钥就返回 401。密钥只在内存中，不出现在命令行和日志里（不能防范以同一用户身份运行的程序）。不传递用户的环境变量（`llama-server` 会把 167 个环境变量当作参数读取，其中包括会执行 shell 的内置工具的开关）
+- **验证 sha256 后才使用**：模型的 sha256 取自 Hugging Face 的 API；推理服务器的版本与 sha256 固定在代码中（不一致则不解压）。每次重定向都检查主机
+- **存放位置是 `{app_local_data_dir}/local_llm/`**（Windows 为 `%LOCALAPPDATA%`，macOS 与 Linux 与其他设置同一文件夹）。它在村庄文件夹之外，**分享村庄时模型不会一起带走**；接收者的设备上没有该模型时，编辑画面会指出并引导到下载栏
+- 删除用“移到回收站”，正在运行的仆从所使用的模型不能删除。Fuseforks 更新后若推理服务器的版本改变，需要重新获取；旧版本的文件夹不会自动删除
+- **无需 GUI 的运行（`fuseforks-cli`）和容器中不能使用**：启动前检查以 `LOCAL_MODEL_UNAVAILABLE` 拒绝，`bake` 也不复制模型
+- **不支持**：分卷 GGUF（`-00001-of-0000N`）/ 需要同意条款的模型 / GPU（只有 macOS 官方版包含 Metal；不使用 Vulkan 版）/ 断点续传
+- **Linux 需要 `libgomp1`**（最小的 Debian 还需要 `libssl3`），缺少时会在错误中说明。**macOS 尚未在真机上验证**（Gatekeeper 可能阻止下载的可执行文件；即使被阻止，应用也不会绕过检查）
+- 不计入统计的“大致金额”（按没有单价的模型计）
+- 日志：`local llm download:` / `local llm runtime:` / `local llm server:` 各一行。服务器自身的日志是 `local_llm/server.log`（启动时超过 8 MB 则从空开始）
+
+发送到外部的内容见 [PRIVACY_en.md](PRIVACY_en.md) 的 4-7。
+
 ### API 密钥的存放位置
 
 API 密钥保存在 **OS 的凭据存储**中（Windows 凭据管理器 / macOS 钥匙串 / freedesktop Secret Service）。`ModelTemplate` 仅持有密钥的“存在与否”这一布尔状态，实际的字符串绝不写入配置文件（`world.json` 等），也绝不保存在日志中。
@@ -845,7 +881,7 @@ Fuseforks 提供了一个内建的 HTTP 服务器网关（配合合键认证）�
 - `ask <请求>`：向窗口发送 1 条消息，**只把回答写到标准输出**后关闭（`-` 从标准输入读取）。默认新建会话（`--continue-session` 续接当前会话）
 - `serve`：常驻并运行计划与大门（MCP 服务器），Ctrl+C / SIGTERM 关闭
 - `--data-dir` 与 `--start`（`batch` / `reception` / `<id>,<id>,…`）为必填，没有默认值。`ask` 无论取何值都会加入窗口
-- `ask` 与 `serve` 也一定先做同样的检查。拒绝：计划确认为 ON 且勾选了“允许分工”的个体在启动集合中（`--bypass-plan-review` 放行。取消了“允许分工”的个体无法调用 `plan`，因此不拒绝）/ 模板的 API 密钥或 MCP `headers` 的 `${secret:…}` 不在所选存放位置 / `ask` 时窗口未设置或已删除 / 启动个体的工作文件夹不存在 / 给了 `--door-port` 却没有大门密钥 / 启用的 OAuth MCP 服务器没有授权记录（`MCP_OAUTH_REQUIRED`，请先在 GUI 中授权）/ 用 `--secrets env` 时有启用的 OAuth MCP 服务器（`MCP_OAUTH_HEADLESS`，刷新令牌每次刷新都会更换，无法写回环境变量）
+- `ask` 与 `serve` 也一定先做同样的检查。拒绝：计划确认为 ON 且勾选了“允许分工”的个体在启动集合中（`--bypass-plan-review` 放行。取消了“允许分工”的个体无法调用 `plan`，因此不拒绝）/ 模板的 API 密钥或 MCP `headers` 的 `${secret:…}` 不在所选存放位置 / `ask` 时窗口未设置或已删除 / 启动个体的工作文件夹不存在 / 给了 `--door-port` 却没有大门密钥 / 启用的 OAuth MCP 服务器没有授权记录（`MCP_OAUTH_REQUIRED`，请先在 GUI 中授权）/ 用 `--secrets env` 时有启用的 OAuth MCP 服务器（`MCP_OAUTH_HEADLESS`，刷新令牌每次刷新都会更换，无法写回环境变量）/ 启动个体的模板是本地模型（`LOCAL_MODEL_UNAVAILABLE`，只有 GUI 会启动推理服务器）
 - 密钥：`--secrets keyring`（默认）或 `env`。`env` 读取 `FUSEFORKS_SECRET_` + 把键（模板 ID）转大写、非字母数字改为 `_` 的变量（`claude_sonnet` → `FUSEFORKS_SECRET_CLAUDE_SONNET`；MCP 的 `${secret:NAME}` 为 `FUSEFORKS_SECRET_MCP_<NAME>`，大门密钥为 `FUSEFORKS_SECRET_DOOR_TOKEN`）。启动时读取一次，不可写入
 - 退出码：0 成功 / 1 核心错误 / 2 参数错误 / 3 检查拒绝 / 4 村庄被其他进程打开 / 5 组装失败（含 `--data-dir` 下没有村庄。此时不创建任何东西）/ 6 未得到回答 / 7 超时 / 8 被中断 / 9 达到预算上限 / 12 因命令等待批准而停止（批准模式为“需要批准”时。[Spec 72](specs/72_approval-stops-the-turn.md)。无人批准，请改 `--run-approval` 或在 `run.json` 的 `allow` 中添加）
 - `--events jsonl` 时标准错误的每一行都是 JSON（CoreEvent / `{"type":"cli"}` / `{"type":"log"}`）
