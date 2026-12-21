@@ -206,3 +206,36 @@ fn a_template_without_a_local_model_does_not_write_the_field() {
     let back: ModelTemplate = serde_json::from_value(json).unwrap();
     assert_eq!(back.local_model, Some(model()));
 }
+
+/// 保存の入口が 3 欄を固定する（契約 2）。画面の下書きがどんな値を送っても、外の接続先と鍵の要求は残らない。
+#[tokio::test]
+async fn saving_a_local_template_pins_where_it_connects() {
+    use fuseforks_core::llm::Provider;
+    use fuseforks_core::{ConfigStore, CredentialSource, FixedBackendFactory, Orchestrator, OrchestratorConfig};
+    let dir = std::env::temp_dir().join(format!("ff-local-pin-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let orchestrator = Orchestrator::bootstrap(
+        ConfigStore::new(&dir),
+        Arc::new(FixedBackendFactory::echo("[echo]")),
+        Arc::new(InMemorySecretStore::new()),
+        OrchestratorConfig { run_schedules: false, ..OrchestratorConfig::default() },
+    )
+    .await
+    .unwrap();
+    let mut local = local_template();
+    local.base_url = "https://api.openai.com/v1".to_owned();
+    local.provider = Some(Provider::Gemini);
+    orchestrator.upsert_template(local).await.unwrap();
+    let mut remote = ModelTemplate::new("remote", "外", "gpt");
+    remote.base_url = "https://example.test/v1".to_owned();
+    orchestrator.upsert_template(remote).await.unwrap();
+
+    let saved = orchestrator.templates().await;
+    let find = |id: &str| saved.iter().find(|t| t.id.as_str() == id).unwrap();
+    let local = find("local");
+    assert_eq!(local.base_url, fuseforks_core::LOCAL_MODEL_BASE_URL);
+    assert_eq!(local.provider, Some(Provider::OpenAiCompat));
+    assert_eq!(local.credential, CredentialSource::NotRequired);
+    assert_eq!(find("remote").base_url, "https://example.test/v1", "ローカルでないものには触らない");
+    let _ = std::fs::remove_dir_all(&dir);
+}

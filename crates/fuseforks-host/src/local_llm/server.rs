@@ -110,6 +110,16 @@ impl LocalServers {
         out
     }
 
+    /// いま動いているモデル（待たない）。**起こしている間（最大 120 秒）は錠が塞がるので、そのときは空を返す** —
+    /// 画面の一覧がサーバーの起動を待って固まらないようにする。
+    pub fn running_now(&self) -> HashSet<LocalModelRef> {
+        let Ok(mut servers) = self.servers.try_lock() else { return HashSet::new() };
+        servers
+            .iter_mut()
+            .filter_map(|(m, r)| matches!(r.child.try_wait(), Ok(None)).then(|| m.clone()))
+            .collect()
+    }
+
     /// そのモデルのサーバーを止める。
     pub async fn stop(&self, model: &LocalModelRef) {
         let running = self.servers.lock().await.remove(model);

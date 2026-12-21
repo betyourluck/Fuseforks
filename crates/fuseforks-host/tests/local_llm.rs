@@ -20,6 +20,9 @@ use std::time::Duration;
 use fuseforks_core::llm::local::{LocalModelHost, LocalModelReason};
 use fuseforks_core::LocalModelRef;
 use fuseforks_host::local_llm::fetch::{self, FetchError, HostPolicy, Progress};
+use fuseforks_host::local_llm::manage::{
+    DownloadSource, DownloadState, DownloadStep, FailureReason, LocalDownload, LocalModels, StartOutcome, TrashOutcome,
+};
 use fuseforks_host::local_llm::runtime::{self, ArchiveKind, RuntimeAsset, RuntimeError};
 use fuseforks_host::local_llm::server::{LocalServers, ServerOptions};
 use fuseforks_host::local_llm::{archive, download_model, Catalog, LocalLlmPaths};
@@ -550,4 +553,228 @@ async fn missing_pieces_are_named() {
         matches!(err.reason, LocalModelReason::MissingRuntime),
         "{err:?}"
     );
+}
+
+// ---------------------------------------------------------------------------
+// 画面から使う口（P2 — `local_llm::manage`）
+
+/// 配布物とモデルの両方を返すスタブを指す取得元。`hang` のときはモデルの本文を返さない（接続を握ったまま）。
+async fn source_stub(dir: &Path, body: &[u8], hang: bool) -> DownloadSource {
+    let zip_path = dir.join("stub-rt.zip");
+    make_zip(&zip_path, &[(runtime::server_file_name(), b"exe")]);
+    let zip = std::fs::read(&zip_path).unwrap();
+    let mut routes = HashMap::new();
+    routes.insert("/rt.zip".to_owned(), ok(zip.clone()));
+    routes.insert(
+        "/api/models/owner/name/tree/main".to_owned(),
+        ok(tree_json("model.gguf", body.len(), &sha_hex(body))),
+    );
+    if hang {
+        // 受けたまま何も返さないポートへ渡す。
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            let mut held = Vec::new();
+            while let Ok((socket, _)) = listener.accept().await {
+                held.push(socket);
+            }
+        });
+        routes.insert(
+            "/owner/name/resolve/main/model.gguf".to_owned(),
+            redirect(&format!("http://127.0.0.1:{port}/slow")),
+        );
+    } else {
+        routes.insert("/owner/name/resolve/main/model.gguf".to_owned(), ok(body.to_vec()));
+    }
+    let port = spawn_stub(routes).await;
+    DownloadSource {
+        hf_base: format!("http://127.0.0.1:{port}"),
+        hf_policy: loopback_policy(),
+        runtime: Some(RuntimeAsset {
+            version: "b-stub",
+            asset: "rt.zip",
+            bytes: zip.len() as u64,
+            sha256: Box::leak(sha_hex(&zip).into_boxed_str()),
+            kind: ArchiveKind::Zip,
+        }),
+        runtime_policy: loopback_policy(),
+        runtime_url: Some(format!("http://127.0.0.1:{port}/rt.zip")),
+    }
+}
+
+fn local_models(dir: &Path, source: DownloadSource) -> LocalModels {
+    let servers = LocalServers::new(LocalLlmPaths::new(dir), ServerOptions::default());
+    LocalModels::new(Arc::new(servers), source, "0.0.0-test")
+}
+
+/// 条件を満たす姿になるまで待つ（10 秒）。
+async fn wait_for(models: &LocalModels, what: &str, pred: impl Fn(&LocalDownload) -> bool) -> LocalDownload {
+    let mut rx = models.watch();
+    let found = tokio::time::timeout(
+        Duration::from_secs(10),
+        rx.wait_for(|d| d.as_ref().is_some_and(&pred)),
+    )
+    .await
+    .unwrap_or_else(|_| panic!("{what} にならない"));
+    found.unwrap().clone().unwrap()
+}
+
+async fn village(dir: &Path) -> Arc<fuseforks_core::Orchestrator> {
+    use fuseforks_core::{AgentId, AgentSpec, ConfigStore, FixedBackendFactory, InMemorySecretStore, ModelTemplate, OrchestratorConfig};
+    let orchestrator = fuseforks_core::Orchestrator::bootstrap(
+        ConfigStore::new(dir.join("workspace")),
+        Arc::new(FixedBackendFactory::echo("[echo]")),
+        Arc::new(InMemorySecretStore::new()),
+        OrchestratorConfig { run_schedules: false, ..OrchestratorConfig::default() },
+    )
+    .await
+    .unwrap();
+    let mut template = ModelTemplate::new("local", "ローカル", "model");
+    template.local_model = Some(model_ref());
+    orchestrator.upsert_template(template).await.unwrap();
+    orchestrator
+        .create_agent(AgentSpec::new(AgentId::new("agent_1"), "ザリ", "local"))
+        .await
+        .unwrap();
+    Arc::new(orchestrator)
+}
+
+#[tokio::test]
+async fn the_first_model_brings_the_runtime_with_it() {
+    let dir = temp_dir("mg-ok");
+    let body = b"GGUF bytes".repeat(500);
+    let models = local_models(&dir, source_stub(&dir, &body, false).await);
+    let village = village(&dir).await;
+
+    let before = models.view(&village).await;
+    assert!(!before.runtime.unwrap().installed);
+    assert!(before.models.is_empty() && before.download.is_none(), "見るだけでは何も取らない");
+
+    assert_eq!(models.start(Some(model_ref())), StartOutcome::Started);
+    let end = wait_for(&models, "完了", |d| d.state != DownloadState::Running).await;
+    assert_eq!((end.state, end.step), (DownloadState::Done, DownloadStep::Model), "{:?}", end.failure);
+
+    let after = models.view(&village).await;
+    assert!(after.runtime.unwrap().installed, "推論サーバーも取った");
+    assert_eq!(after.models.len(), 1);
+    let model = &after.models[0];
+    assert_eq!((model.present, model.running, model.in_use), (true, false, false));
+    assert_eq!(model.sha256, sha_hex(&body));
+
+    models.dismiss();
+    assert!(models.view(&village).await.download.is_none(), "結末は片付けられる");
+}
+
+#[tokio::test]
+async fn only_one_download_runs_and_cancelling_leaves_no_partial() {
+    let dir = temp_dir("mg-cancel");
+    let models = local_models(&dir, source_stub(&dir, b"never sent", true).await);
+    assert_eq!(models.start(Some(model_ref())), StartOutcome::Started);
+    assert_eq!(models.start(None), StartOutcome::Busy, "続けて押した 2 回目は始めない");
+    wait_for(&models, "モデルの段", |d| d.step == DownloadStep::Model).await;
+    models.dismiss();
+    assert!(models.watch().borrow().is_some(), "取っている最中は片付けない");
+
+    models.cancel();
+    let end = wait_for(&models, "取り消し", |d| d.state == DownloadState::Failed).await;
+    assert_eq!(end.failure.unwrap().reason, FailureReason::Cancelled);
+    let file = LocalLlmPaths::new(&dir).model_file(&model_ref()).unwrap();
+    assert!(!file.exists() && !fetch::partial_path(&file).exists());
+    // 終わっていれば、また始められる。
+    assert_eq!(models.start(Some(model_ref())), StartOutcome::Started);
+    // アプリの終了は取り消して待つ。
+    models.shutdown().await;
+    assert_eq!(models.watch().borrow().as_ref().unwrap().state, DownloadState::Failed);
+}
+
+#[tokio::test]
+async fn a_download_that_cannot_start_says_why() {
+    let dir = temp_dir("mg-names");
+    let mut source = source_stub(&dir, b"x", false).await;
+    let models = local_models(&dir, source.clone());
+    let split = LocalModelRef { repo: "owner/name".into(), file: "m-00001-of-00002.gguf".into() };
+    assert_eq!(models.start(Some(split)), StartOutcome::BadName);
+    let climbing = LocalModelRef { repo: "../x".into(), file: "m.gguf".into() };
+    assert_eq!(models.start(Some(climbing)), StartOutcome::BadName);
+    let absent = LocalModelRef { repo: "owner/name".into(), file: "other.gguf".into() };
+    assert_eq!(models.start(Some(absent)), StartOutcome::Started);
+    let end = wait_for(&models, "失敗", |d| d.state == DownloadState::Failed).await;
+    assert_eq!(end.failure.unwrap().reason, FailureReason::FileNotFound);
+
+    source.runtime = None;
+    assert_eq!(local_models(&dir, source).start(None), StartOutcome::Unsupported);
+}
+
+/// 前回の書きかけは次の取得で消える。ほかのファイルには触らない。
+#[tokio::test]
+async fn leftover_partials_are_swept_when_a_download_starts() {
+    let dir = temp_dir("mg-sweep");
+    let paths = LocalLlmPaths::new(&dir);
+    let other = LocalModelRef { repo: "a/b".into(), file: "old.gguf".into() };
+    let kept = paths.model_file(&other).unwrap();
+    let stale = fetch::partial_path(&kept);
+    std::fs::create_dir_all(kept.parent().unwrap()).unwrap();
+    std::fs::write(&stale, b"half").unwrap();
+    std::fs::write(&kept, b"whole").unwrap();
+    let models = local_models(&dir, source_stub(&dir, b"x", false).await);
+    models.start(None);
+    wait_for(&models, "完了", |d| d.state == DownloadState::Done).await;
+    assert!(!stale.exists());
+    assert!(kept.exists());
+}
+
+/// 取得の間に消したモデルが、取得の完了で一覧へ戻らない。
+#[tokio::test]
+async fn a_model_removed_during_a_download_stays_removed() {
+    let dir = temp_dir("mg-race");
+    let paths = LocalLlmPaths::new(&dir);
+    let other = LocalModelRef { repo: "a/b".into(), file: "old.gguf".into() };
+    let mut catalog = Catalog::default();
+    catalog.upsert(fuseforks_host::local_llm::CatalogEntry {
+        repo: other.repo.clone(),
+        file: other.file.clone(),
+        sha256: "aa".into(),
+        bytes: 1,
+        fetched_at_ms: 1,
+    });
+    catalog.save(&paths).unwrap();
+
+    let body = b"GGUF".to_vec();
+    let port = model_stub(&body, &sha_hex(&body)).await;
+    let during = {
+        let (paths, other) = (paths.clone(), other.clone());
+        move |_: Progress| {
+            let mut catalog = Catalog::load(&paths).unwrap();
+            catalog.remove(&other);
+            catalog.save(&paths).unwrap();
+        }
+    };
+    download_model(
+        &paths,
+        &client(),
+        &format!("http://127.0.0.1:{port}"),
+        &loopback_policy(),
+        &model_ref(),
+        &during,
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    let left: Vec<_> = Catalog::load(&paths).unwrap().models.iter().map(|m| m.file.clone()).collect();
+    assert_eq!(left, vec!["model.gguf".to_owned()]);
+}
+
+#[tokio::test]
+async fn a_model_in_use_by_a_running_agent_is_not_trashed() {
+    let dir = temp_dir("mg-inuse");
+    let models = local_models(&dir, source_stub(&dir, b"x", false).await);
+    let village = village(&dir).await;
+    let agent = fuseforks_core::AgentId::new("agent_1");
+    let file = LocalLlmPaths::new(&dir).model_file(&model_ref()).unwrap();
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, b"x").unwrap();
+
+    village.start_agent(&agent).await.unwrap();
+    assert_eq!(models.trash(&village, &model_ref()).await, TrashOutcome::InUse);
+    assert!(file.exists());
 }

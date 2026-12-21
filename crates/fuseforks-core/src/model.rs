@@ -1076,6 +1076,20 @@ fn discard_retired<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<
 }
 
 impl ModelTemplate {
+    /// ローカルのモデルを指すテンプレートの 3 欄を固定する（`local_llm_contract` 2）。指していなければ何もしない。
+    ///
+    /// 接続先は [`LOCAL_MODEL_BASE_URL`]（必ず失敗する値）・プロトコルは OpenAI 互換・認証は不要。**保存の入口
+    /// （`World::upsert_template`）が通す** — 画面の下書きに任せると、別の値のまま保存する経路が 1 つ生えただけで
+    /// 契約が破れる。
+    pub fn pin_local_model(&mut self) {
+        if self.local_model.is_none() {
+            return;
+        }
+        self.base_url = LOCAL_MODEL_BASE_URL.to_owned();
+        self.provider = Some(crate::llm::Provider::OpenAiCompat);
+        self.credential = CredentialSource::NotRequired;
+    }
+
     /// 実際に使われるワイヤプロトコル。`provider` が未指定なら `base_url` から判定する。
     pub fn effective_provider(&self) -> crate::llm::Provider {
         self.provider

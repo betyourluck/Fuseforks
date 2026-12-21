@@ -104,9 +104,12 @@ pub enum FetchError {
     /// 取り消した。
     #[error("取り消しました")]
     Cancelled,
-    /// 応答の形が期待と違う（tree API にファイルが無い・sha256 が無い）。
+    /// 応答の形が期待と違う（tree API の応答に sha256 が無い など）。
     #[error("応答の形が期待と違います: {0}")]
     Unexpected(String),
+    /// repo にそのファイルが無い。
+    #[error("repo にそのファイルがありません")]
+    FileNotFound,
     /// 接続の失敗（DNS・TLS・切断）。
     #[error("接続に失敗しました: {0}")]
     Network(String),
@@ -127,6 +130,7 @@ impl FetchError {
             Self::SizeMismatch { .. } => "size_mismatch".to_owned(),
             Self::Cancelled => "cancelled".to_owned(),
             Self::Unexpected(_) => "unexpected".to_owned(),
+            Self::FileNotFound => "file_not_found".to_owned(),
             Self::Network(_) => "network".to_owned(),
             Self::Io(_) => "io".to_owned(),
         }
@@ -366,7 +370,7 @@ pub async fn hf_file_info(
     let item = items
         .iter()
         .find(|it| it.get("path").and_then(|p| p.as_str()) == Some(file))
-        .ok_or_else(|| FetchError::Unexpected("repo にそのファイルがありません".to_owned()))?;
+        .ok_or(FetchError::FileNotFound)?;
     let size = item
         .get("size")
         .and_then(serde_json::Value::as_u64)

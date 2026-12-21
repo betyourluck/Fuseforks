@@ -131,11 +131,17 @@ pub struct Host {
     /// ローカルのモデルのサーバー（Spec 86）。`HostPaths` に `{app_local_data_dir}` が無い起動では `None`。
     /// 終了の経路で [`Host::shutdown_local_llm`] を呼ぶ（`local_llm_contract` 13）。
     pub local_llm: Option<Arc<crate::local_llm::server::LocalServers>>,
+    /// ローカルのモデルの取得・一覧・削除（Spec 86 P2 — 画面が読む口）。`local_llm` と同じ起動でだけ持つ。
+    pub local_models: Option<Arc<crate::local_llm::manage::LocalModels>>,
 }
 
 impl Host {
     /// ローカルのモデルのサーバーを全部止める（アプリの終了 — 契約 13）。持っていなければ何もしない。
     pub async fn shutdown_local_llm(&self) {
+        // 取得を先に止める（書きかけの `.partial` を消してから終わる）。
+        if let Some(models) = &self.local_models {
+            models.shutdown().await;
+        }
         if let Some(servers) = &self.local_llm {
             servers.stop_all().await;
         }
@@ -434,6 +440,15 @@ pub async fn build_host(paths: &HostPaths, opts: HostBootOptions) -> Result<Host
         crate::local_llm::spawn_reconcile(&orchestrator, Arc::clone(servers));
     }
 
+    // 組み立てでは 1 バイトも取りに行かない（取得は画面の操作だけ — `local_llm_contract` 3・15）。
+    let local_models = local_llm.as_ref().map(|servers| {
+        Arc::new(crate::local_llm::manage::LocalModels::new(
+            Arc::clone(servers),
+            crate::local_llm::manage::DownloadSource::official(),
+            opts.app_version.clone(),
+        ))
+    });
+
     Ok(Host {
         _lock: lock,
         orchestrator,
@@ -449,6 +464,7 @@ pub async fn build_host(paths: &HostPaths, opts: HostBootOptions) -> Result<Host
         secrets,
         mcp_oauth_flows: crate::mcp_oauth_flow::McpOAuthFlows::new(),
         local_llm,
+        local_models,
     })
 }
 

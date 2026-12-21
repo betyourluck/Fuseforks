@@ -114,6 +114,21 @@ pub fn spawn_event_bridge(app: AppHandle, orchestrator: Arc<Orchestrator>) {
     });
 }
 
+/// ローカルのモデルの取得の進み（Spec 86 P2）。画面が購読する名前（`useLocalModels.ts` と同じ — 走査テストが突き合わせる）。
+pub const LOCAL_DOWNLOAD_EVENT: &str = "local-llm://download";
+
+/// 取得の進みと結末をウィンドウへ中継する。**`watch` は最後の値だけを運ぶ**ので、画面が遅れても溜まらず、
+/// 結末は必ず届く。画面を閉じても取得は続く（状態はホストが持つ）。
+pub fn spawn_local_download_bridge(app: AppHandle, models: &fuseforks_host::local_llm::manage::LocalModels) {
+    let mut rx = models.watch();
+    tauri::async_runtime::spawn(async move {
+        while rx.changed().await.is_ok() {
+            let download = rx.borrow_and_update().clone();
+            let _ = app.emit(LOCAL_DOWNLOAD_EVENT, &download);
+        }
+    });
+}
+
 /// 型推論のためだけに使う。[`CoreEvent`] が `Serialize` であることをこの層で固定する。
 const _: fn() = || {
     fn assert_serialize<T: serde::Serialize>() {}

@@ -1150,6 +1150,7 @@ impl World {
     /// 実値は OS の資格情報ストアにしか入らないため、
     /// この経路を通って平文の設定ファイルへ秘密が入ることは構造上ありえない。
     pub fn upsert_template(&mut self, mut template: ModelTemplate) {
+        template.pin_local_model();
         // 既存を差し替えるときは、未知の欄を既存の側から引き継ぐ（#112）。
         if let Some(existing) = self.templates.get_mut(&template.id) {
             template.unknown = std::mem::take(&mut existing.unknown);

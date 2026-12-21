@@ -107,6 +107,9 @@ pub fn run() {
                     Ok(app_state) => {
                         let orchestrator = std::sync::Arc::clone(&app_state.host.orchestrator);
                         state::spawn_event_bridge(handle.clone(), std::sync::Arc::clone(&orchestrator));
+                        if let Some(models) = &app_state.host.local_models {
+                            state::spawn_local_download_bridge(handle.clone(), models);
+                        }
                         handle.manage(app_state);
                         after_boot(&handle, orchestrator, hidden).await;
                     }
@@ -302,6 +305,12 @@ pub fn run() {
             commands::set_editor_settings,
             commands::open_in_editor,
             commands::show_os_notice,
+            // ローカルのモデル（Spec 86）
+            commands::get_local_llm,
+            commands::start_local_download,
+            commands::cancel_local_download,
+            commands::dismiss_local_download,
+            commands::trash_local_model,
             commands::get_autostart,
             commands::set_autostart,
         ])

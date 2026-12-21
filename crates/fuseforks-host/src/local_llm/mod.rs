@@ -4,6 +4,7 @@
 //!   sha256 → rename・空き容量・取り消し・進捗）
 //! - [`archive`] — 推論サーバーの配布物の展開（項目名とリンクの検査）
 //! - [`runtime`] — 版と sha256 を定数で固定した `llama-server` の取得
+//! - [`manage`] — 画面から使う口。取得を 1 つずつ走らせて進捗と結末を持ち、一覧と削除を出す
 //! - [`server`] — モデルごとに 1 つのサーバーを起こし・止め・落ちたら 1 回だけ起こし直す（コアの
 //!   [`fuseforks_core::llm::local::LocalModelHost`] の実装）
 //!
@@ -12,6 +13,7 @@
 
 pub mod archive;
 pub mod fetch;
+pub mod manage;
 pub mod runtime;
 pub mod server;
 
@@ -303,8 +305,11 @@ async fn download_model_inner(
     cancel: &tokio_util::sync::CancellationToken,
 ) -> Result<CatalogEntry, fetch::FetchError> {
     let dest = paths.model_file(model).map_err(fetch::FetchError::Unexpected)?;
-    let info = fetch::hf_file_info(client, hf_base, policy, &model.repo, &model.file).await?;
-    let mut catalog = Catalog::load(paths).map_err(fetch::FetchError::Io)?;
+    let info = tokio::select! {
+        info = fetch::hf_file_info(client, hf_base, policy, &model.repo, &model.file) => info?,
+        _ = cancel.cancelled() => return Err(fetch::FetchError::Cancelled),
+    };
+    let catalog = Catalog::load(paths).map_err(fetch::FetchError::Io)?;
     if dest.is_file()
         && let Some(existing) = catalog
             .models
@@ -330,9 +335,41 @@ async fn download_model_inner(
             .map(|d| d.as_millis() as u64)
             .unwrap_or(0),
     };
-    catalog.upsert(entry.clone());
-    catalog.save(paths).map_err(|err| fetch::FetchError::Io(err.to_string()))?;
+    // **一覧は取り終えてから読み直す。** 取得は数分かかるので、始める前に読んだ写しを書き戻すと、その間に
+    // 画面から消したモデルが一覧に戻る。
+    edit_catalog(paths, |catalog| catalog.upsert(entry.clone())).map_err(fetch::FetchError::Io)?;
     Ok(entry)
+}
+
+/// 前回のアプリが取得の途中で落ちて残した書きかけ（`.partial`）を消す。GB 単位のファイルが、どの画面にも
+/// 出ないまま残るのを防ぐ。**取得を始めるときだけ呼ぶ** — 同時に 1 つしか取らないので、生きている書きかけは無い。
+fn sweep_partials(paths: &LocalLlmPaths) {
+    fn walk(dir: &Path, depth: usize) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            let Ok(kind) = entry.file_type() else { continue };
+            let path = entry.path();
+            if kind.is_dir() && depth > 0 {
+                walk(&path, depth - 1);
+            } else if kind.is_file() && path.extension().is_some_and(|e| e == "partial") {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+    }
+    // models/<owner>/<name>/*.partial と runtime/*.partial だけ（リンクは辿らない）。
+    walk(&paths.root().join("models"), 2);
+    walk(&paths.root().join("runtime"), 0);
+}
+
+/// 一覧の読み直し → 変更 → 書き込みを 1 つずつにする錠（取得の完了と削除は別のスレッドで重なりうる）。
+static CATALOG_EDIT: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// 一覧を読み直して変え、書く。読めなければ書かない。
+fn edit_catalog(paths: &LocalLlmPaths, edit: impl FnOnce(&mut Catalog)) -> Result<(), String> {
+    let _guard = CATALOG_EDIT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut catalog = Catalog::load(paths)?;
+    edit(&mut catalog);
+    catalog.save(paths).map_err(|err| err.to_string())
 }
 
 /// モデルをごみ箱へ送り、一覧から外す（Fuseforks の規律 = 完全削除の経路を作らない）。
@@ -341,14 +378,14 @@ async fn download_model_inner(
 /// 名前の検査に落ちる・一覧が読めない・ごみ箱へ送れない場合（理由の文）。
 pub fn trash_model(paths: &LocalLlmPaths, model: &LocalModelRef) -> Result<(), String> {
     let file = paths.model_file(model)?;
-    let mut catalog = Catalog::load(paths)?;
+    // 一覧が読めないならファイルにも触らない。
+    Catalog::load(paths)?;
     if file.exists() {
         trash::delete(&file).map_err(|err| err.to_string())?;
     }
-    if catalog.remove(model) {
-        catalog.save(paths).map_err(|err| err.to_string())?;
-    }
-    Ok(())
+    edit_catalog(paths, |catalog| {
+        catalog.remove(model);
+    })
 }
 
 #[cfg(test)]

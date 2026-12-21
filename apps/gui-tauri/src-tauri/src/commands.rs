@@ -2255,3 +2255,73 @@ pub fn open_in_editor(
 pub fn show_os_notice(app: tauri::AppHandle, title: String, body: Option<String>) -> Result<(), String> {
     crate::os_notice::show(&app, &title, body.as_deref())
 }
+
+// ---- ローカルのモデル（Spec 86 P2） ---------------------------------------------
+
+/// ローカルのモデルの口。GUI は `{app_local_data_dir}` を必ず渡すので、無いのは組み立ての誤りだけ。
+fn local_models(
+    state: &State<'_, AppState>,
+) -> CoreResult<std::sync::Arc<fuseforks_host::local_llm::manage::LocalModels>> {
+    state.host.local_models.clone().ok_or_else(|| CoreError::ConfigIo {
+        path: fuseforks_host::local_llm::LOCAL_LLM_DIR.to_owned(),
+        source: std::io::Error::other("ローカルのモデルの置き場がありません"),
+    })
+}
+
+/// 推論サーバー・入れたモデル・取得の今の姿。**手元だけを見る**（外へ出ない）。
+///
+/// # Errors
+/// 置き場が無い場合。
+#[tauri::command]
+pub async fn get_local_llm(
+    state: State<'_, AppState>,
+) -> CoreResult<fuseforks_host::local_llm::manage::LocalLlmView> {
+    Ok(local_models(&state)?.view(&state.host.orchestrator).await)
+}
+
+/// 取得を始める（`model` が無ければ推論サーバーだけ）。終わりは待たず、進みと結末は
+/// [`crate::state::LOCAL_DOWNLOAD_EVENT`] で届く。
+///
+/// **押したときだけ呼ぶ**（起動経路・画面遷移・タイマーから呼ばない — `local_llm_contract` 3・15）。
+///
+/// # Errors
+/// 置き場が無い場合。始められなかった理由は `Err` ではなく結果の値で返る。
+#[tauri::command]
+pub async fn start_local_download(
+    state: State<'_, AppState>,
+    model: Option<fuseforks_core::LocalModelRef>,
+) -> CoreResult<fuseforks_host::local_llm::manage::StartOutcome> {
+    Ok(local_models(&state)?.start(model))
+}
+
+/// 取得を取り消す。取っていなければ何もしない。
+///
+/// # Errors
+/// 置き場が無い場合。
+#[tauri::command]
+pub async fn cancel_local_download(state: State<'_, AppState>) -> CoreResult<()> {
+    local_models(&state)?.cancel();
+    Ok(())
+}
+
+/// 終わった取得の結末を片付ける。
+///
+/// # Errors
+/// 置き場が無い場合。
+#[tauri::command]
+pub async fn dismiss_local_download(state: State<'_, AppState>) -> CoreResult<()> {
+    local_models(&state)?.dismiss();
+    Ok(())
+}
+
+/// モデルをごみ箱へ送る。使っている個体が動いていれば `in_use` で断る。
+///
+/// # Errors
+/// 置き場が無い場合。
+#[tauri::command]
+pub async fn trash_local_model(
+    state: State<'_, AppState>,
+    model: fuseforks_core::LocalModelRef,
+) -> CoreResult<fuseforks_host::local_llm::manage::TrashOutcome> {
+    Ok(local_models(&state)?.trash(&state.host.orchestrator, &model).await)
+}
