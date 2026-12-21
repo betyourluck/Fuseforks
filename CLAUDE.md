@@ -9352,6 +9352,14 @@ FSF の立場では派生物で逃げられず、MPL 2.0 にすれば**ファイ
 
 ## Spec の状態
 
+- [Spec 86](specs/86_local-llm-download.md)（ローカル LLM をダウンロードしてモデルとして登録する — `llama-server` を子プロセスで起こし、今の互換ワイヤで繋ぐ）:
+  **Draft rev1**（2026-12-21 起票。査読はまだ・未決 9）。起点は利用者 —「Ember のように Local LLM をダウンロードしてモデルとして登録したい」。
+  別セッションの検証（ブランチ `probe/local-llm` `4589ea0`・`probes/local-llm/FINDINGS.md`）で、HF から GGUF を取り sha256 を確かめ、
+  `llama-server --jinja` を子プロセスで起こして本物の `HttpLlmBackend` + `OpenAiCompat` でツールの往復が通った（ワイヤは無改変）。
+  Ember の形（`llama-cpp-2` をアプリにリンク）は +47 crate・C++・ツール呼び出しを自前で書くので採らない。骨格 = 置き場は端末の棚
+  `{app_data_dir}/local_llm/`・テンプレートは `local_model` の参照と必ず失敗する `baseUrl` / 実行ファイルは版と sha256 をコードに固定 /
+  リダイレクトは各段でホストを検査 / モデル 1 つにサーバー 1 つ・アプリの終了で必ず止める。**速さ**: CPU・0.6B で入力 171 トークン/秒、
+  村の 1 周目の中央値 39K に約 230 秒 — 小さな村や一部の個体向け
 - [Spec 85](specs/85_skill-file-editing.md)（スキルの付属ファイルを画面で編集する — `references/` を外のエディタに出ずに直す）:
   **Done**（2026-12-18。**起票から Done まで同日**。P4 = 開発ビルドで実機 8 項目 — 追加・改名・ごみ箱と食い違いの `conflict` を
   `skill file:` の行で、入力キャッシュを保存の前後で `system_digest` が同じことで確かめた。記録は Spec の「P4 実機記録」。以下は経緯 —
