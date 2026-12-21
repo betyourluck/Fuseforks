@@ -374,6 +374,19 @@ impl HttpLlmBackend {
         Ok(Self { config, http })
     }
 
+    /// **プロキシを通さない**クライアントで組む（Spec 86 — 端末の中のローカルのサーバーへ送る経路）。
+    ///
+    /// reqwest の既定のクライアントはシステムのプロキシ設定に従うので、`127.0.0.1` へ向かう要求でも
+    /// プロキシへ送りうる — そのとき要求と鍵が端末の外へ出る（`local_llm_contract` 15）。
+    pub fn new_direct(config: LlmConfig) -> Result<Self, LlmError> {
+        let http = reqwest::Client::builder()
+            .timeout(config.request_timeout)
+            .no_proxy()
+            .build()
+            .map_err(LlmError::from)?;
+        Ok(Self { config, http })
+    }
+
     /// 1 回ぶんの往復。再試行は [`HttpLlmBackend::chat`] 側が担う。
     ///
     /// タイムアウトで切れた失敗には、切った待ち時間（テンプレートの「タイムアウト(秒)」）を付けて返す

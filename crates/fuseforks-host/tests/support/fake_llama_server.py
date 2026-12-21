@@ -1,0 +1,91 @@
+"""llama-server の代わり（Spec 86 P1 の結合テスト専用）。
+
+`llama-server` と同じ引数（`-m <file> --host 127.0.0.1 --port N ...`）を受け、
+- 受け取った環境変数の名前を `<model>.env.json` へ、引数を `<model>.args.json` へ書く
+- モデルのファイルの中身で振る舞いを変える:
+  - `ok` — 普通に起動する
+  - `libgomp` — `llama-server` が共有ライブラリを読めないときと同じ 1 行を標準エラーへ出して終わる
+  - `bind-once` — 1 回目だけ「couldn't bind」を出して終わる（印のファイルで 2 回目を見分ける）
+  - `never-ready` — `/health` に 503 を返し続ける
+- `/health` は鍵なしで 200、それ以外は `Authorization: Bearer <LLAMA_API_KEY>` が無ければ 401（P0 実測と同じ）
+"""
+import http.server
+import json
+import os
+import sys
+
+args = sys.argv[1:]
+model = args[args.index("-m") + 1]
+port = int(args[args.index("--port") + 1])
+mode = open(model, encoding="utf-8").read().strip()
+
+with open(model + ".env.json", "w", encoding="utf-8") as f:
+    json.dump(sorted(os.environ.keys()), f)
+with open(model + ".args.json", "w", encoding="utf-8") as f:
+    json.dump(args, f)
+
+if mode == "libgomp":
+    sys.stderr.write("./llama-server: error while loading shared libraries: libgomp.so.1: "
+                     "cannot open shared object file: No such file or directory\n")
+    sys.exit(127)
+
+if mode == "bind-once":
+    marker = model + ".bound"
+    if not os.path.exists(marker):
+        open(marker, "w").close()
+        sys.stderr.write("0.00.1 E srv start: couldn't bind HTTP server socket, hostname: 127.0.0.1, "
+                         f"port: {port}\n")
+        sys.exit(1)
+
+KEY = os.environ.get("LLAMA_API_KEY", "")
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _send(self, code, body):
+        data = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _authorized(self):
+        return KEY and self.headers.get("Authorization", "") == f"Bearer {KEY}"
+
+    def do_GET(self):
+        if self.path == "/health":
+            if mode == "never-ready":
+                self._send(503, {"error": "loading"})
+            else:
+                self._send(200, {"status": "ok"})
+            return
+        if not self._authorized():
+            self._send(401, {"error": {"message": "Invalid API Key"}})
+            return
+        if self.path == "/quit":
+            # 落ちた形を作る（テストがプロセスの外から終わらせる代わり）。
+            self._send(200, {"bye": True})
+            self.wfile.flush()
+            os._exit(3)
+        self._send(200, {"data": [{"id": "fake", "meta": {"n_ctx_train": 40960}}]})
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        self.rfile.read(length)
+        if not self._authorized():
+            self._send(401, {"error": {"message": "Invalid API Key"}})
+            return
+        self._send(200, {
+            "id": "x", "object": "chat.completion",
+            "choices": [{"index": 0, "message": {"role": "assistant", "content": "偽のサーバーの答え"},
+                         "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8},
+        })
+
+
+sys.stderr.write(f"listening on http://localhost:{port}\n")
+sys.stderr.flush()
+http.server.HTTPServer(("127.0.0.1", port), Handler).serve_forever()

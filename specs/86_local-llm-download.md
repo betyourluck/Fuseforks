@@ -1,6 +1,6 @@
 # Spec 86: ローカル LLM をダウンロードしてモデルとして登録する — `llama-server` を子プロセスで起こし、今の互換ワイヤで繋ぐ
 
-- 状態: **rev3・未決 0 → P0 完了**（2026-12-22。記録は末尾の「P0 実測記録」、契約は `data_contract.yaml` の `local_llm_contract`。次は P1）（2026-12-21 起票 → 同日 rev2 → 同日 rev3 = 利用者「推奨どおりで P0 へ」で未決 10 を推しのとおりに閉じた。査読の窓は開けていない）
+- 状態: **rev3・未決 0 → P1 完了**（2026-12-22。P0 = 末尾の「P0 実測記録」、P1 = 「P1 実装記録」。契約は `data_contract.yaml` の `local_llm_contract`。次は P2 = 画面）（2026-12-21 起票 → 同日 rev2 → 同日 rev3 = 利用者「推奨どおりで P0 へ」で未決 10 を推しのとおりに閉じた。査読の窓は開けていない）
   - rev2 = 検証セッションの草稿との差分 3 点（置き場を `{app_local_data_dir}` へ / サーバーを起動ごとの乱数の鍵で守る /
     サーバーが居ないときの案内を `ErrorPayload` の印で）と、P0 の項目のうち検証で測れた 4 つ（Range 206 / `fs4` +3 /
     配布物のリダイレクト先 / `b13557` の 3 OS の digest）を書き足した。利用者「Spec 86 へ書き足す」
@@ -79,7 +79,7 @@
 ### D2. 置き場 — 端末の棚。村には参照だけ
 
 - モデルとサーバーの実行ファイルは **`{app_local_data_dir}/local_llm/`** に置く（rev2。rev1 は `{app_data_dir}`）。
-  `models/<owner>__<repo>/<file>.gguf` と `runtime/<llama.cpp の版>/`。GB 単位なので村を配るときに付いて回らない（`bake` は写さない）
+  `models/<owner>/<name>/<file>.gguf`（P1 で `<owner>__<repo>` から変えた — `_` が両方に使えるので重なりうる）と `runtime/<llama.cpp の版>/`。GB 単位なので村を配るときに付いて回らない（`bake` は写さない）
   - **`{app_data_dir}` にしない理由**: Windows では `%APPDATA%`（Roaming）で、ドメイン環境の移動プロファイルではサインインと
     サインアウトのたびにサーバーと同期される。GB 単位のモデルをそこに置かない。`{app_local_data_dir}` は Windows で
     `%LOCALAPPDATA%`（同期されない）。macOS と Linux では `{app_data_dir}` と同じ場所になる（Tauri の `dirs` の規則。
@@ -366,6 +366,73 @@ macOS と Linux では `world.json` などの棚と同じフォルダに `local_
   所有者だけ。コマンド行と違う）ので、守れる範囲は同じでディスクに残らない
 - `--cors-origins localhost` と `--offline` を引数に、子の環境を閉じることを契約に足した（rev3 の D5 には無かった）
 - 未決 3（CPU 版か GPU 版か）は CPU 版で始める。Vulkan 版はこの P0 で測っていない（決定は変えない）
+
+## P1 実装記録（2026-12-22）
+
+コミットは `9fbbb8b`（コア）と、この記録のコミット（ホストと GUI の配線・台帳）。
+
+### コア（`crates/fuseforks-core`）
+
+- `model.rs` — `LocalModelRef { repo, file }` と `ModelTemplate.local_model`（**`None` は書き出さない** = ローカルを使わない
+  村の `world.json` はバイト等価）。`LOCAL_MODEL_BASE_URL = "http://127.0.0.1:0/v1"`（必ず失敗する値）
+- `llm/local.rs` — `LocalModelHost`（ホストが実装する口）/ `LocalLlmBackend`（**呼び出しのたびに**入口を引き、入口が同じなら
+  HTTP バックエンドを使い回す。`chat` / `chat_cancellable` / `chat_once` の 3 つとも同じ口を通る）/ `LocalModelReason`（閉じた 5 値）。
+  `LocalEndpoint` の `Debug` は鍵を伏せる
+- `HttpLlmBackend::new_direct` — **プロキシを通さない**クライアント。reqwest の既定はシステムのプロキシ設定に従うので、
+  `127.0.0.1` へ向かう要求と鍵をプロキシへ送りうる（P1 で気づいて契約 15 に足した）
+- `LlmError::LocalModel`（code `LLM_LOCAL_MODEL`・非一過性）/ `ErrorPayload.local_model = { model, reason }`（文は画面）/
+  `HttpBackendFactory::with_local_models`（ホストが無い起動では `not_running`）/ 接続テストの判定は `Config` へ写す
+- `headless.rs` — 拒否 `LOCAL_MODEL_UNAVAILABLE`（秘密の検査は重ねない）
+
+### ホスト（`crates/fuseforks-host/src/local_llm/`）
+
+- `mod.rs` — `LocalLlmPaths`（`{app_local_data_dir}/local_llm/`）/ 名前の検査 `validate_ref` / `models.json` の一覧 /
+  `download_model`（tree API → 取得 → 一覧へ記録。同じ sha256 のファイルが既にあれば取り直さない）/ `trash_model`（ごみ箱）/
+  `spawn_reconcile`（個体の状態が変わるたびに、起動中・稼働中の個体が使わないサーバーを止める）
+- `fetch.rs` — `HostPolicy`（閉じたホストの表 2 つ + テスト用の `Custom`）/ リダイレクトの各段の検査 / `.partial` → sha256 と大きさ →
+  rename / 空き容量（`fs4`）/ 取り消しと 1 MiB ごとの進捗
+- `archive.rs` — zip は平ら、tar は先頭の 1 階層を落とす。全項目を検査してから書く（断ったら 1 項目も書かない）。
+  リンクは同じ階層の通常ファイルに届くものだけ（Windows では行き先の中身を写す）。合計 256 MiB・512 項目まで
+- `runtime.rs` — `b13557` の 3 OS の版・アセット名・大きさ・sha256 の定数 / `install`（取得 → `.extracting/` へ展開 → rename）
+- `server.rs` — `LocalServers`（`LocalModelHost` の実装）。環境を閉じて鍵だけを渡す・閉じた引数・空きポートと bind の選び直し
+  （3 回）・`/health` の待ち（120 秒）・落ちていたら次の呼び出しで 1 回だけ起こし直す・`server.log` の末尾から
+  `missing_library` / bind を読む・Windows はジョブオブジェクトで木ごと止まる（`kill_on_drop`）
+- `HostPaths::with_local_data_dir` / `Host.local_llm` / `Host::shutdown_local_llm`
+- GUI — `app_local_data_dir()` を渡す / `RunEvent::Exit` で `shutdown_local_llm`
+
+依存はホストに `zip`（展開だけ = `deflate-flate2`）・`tar`・`flate2`・`fs4`・`sha2`・`command-group`・`async-trait`・`trash`。
+ホストの一意な crate は 266 → 275（+9。`zip` の `deflate` は圧縮側の zopfli / zlib-rs まで連れてくるので外した）
+
+### Spec から変えたこと
+
+- **モデルの置き場を `models/<owner>__<repo>/` から `models/<owner>/<name>/` へ**（契約 1）— owner と name の両方に `_` が
+  使えるので、`__` でつなぐと別の repo が同じフォルダに重なりうる
+- **サーバーは最初の呼び出しで起こす**（D5 の「使う個体が起動したとき」ではない）。起動の時点で起こすと、使わずに止める個体の
+  ためにも数 GB を読み込む。代償は最初のターンが読み込みを待つこと（P0 実測 1〜15 秒）。止めるのは D5 のとおり、個体の状態が
+  変わったときに使われていなければ
+- 同じモデルを別のコンテキスト長のテンプレートで使うと起こし直す（`-c` は起動時にしか決められない）
+- 鍵は UUID v4 を 2 つ（244 bit。扉の合鍵と同じ源）。契約の「32 バイト」を直した
+
+### テスト
+
+- コア: 結合 `tests/local_model_backend.rs` 4 本（鍵の差し込み・入口の切り替え・`chat_once` も同じ口・印と理由・ホストなしは
+  `not_running`・欄を書き出さない）+ 単体 1 本（起動前検査）
+- ホスト: 結合 `tests/local_llm.rs` 11 本 + 単体 9 本。偽のサーバーは Python（`tests/support/fake_llama_server.py`。`-I` で起こす）—
+  `llama-server` と同じ引数を受け、受け取った環境変数の名前を書き残し、鍵の無い要求に 401 を返し、`/quit` で落ちる
+- **変異 7 つのうち 6 つは予測どおり**（環境を閉じない / ホストの検査を外す / sha256 を見ない（2 本）/ zip の名前を見ない /
+  bind を読まない / 落ちたのを見ない）。**M7（リンクの行き先が素の名前かの検査を外す）は生き残った** — 外を指す行き先は、
+  そのあと「アーカイブ内の通常ファイルに届くか」でも必ず落ちる（行き先の候補は検査済みの素の名前だけ）。二重の網として両方残す
+- 最初は「落ちたら起こし直す」を `stop()`（表から外す）で確かめており、**プロセスが外で落ちた経路を通っていなかった**。
+  偽のサーバーに `/quit` を足して直した（M6 はその後に回して赤）
+- Windows: コアの単体 1,151 本・影響のある結合 10 バイナリ・ホスト 8 バイナリ 135 本・clippy 0。Linux（Docker `rust:1-bookworm`。
+  `libdbus-1-dev` を入れて）: ホストの単体 84 本と結合 11 本・コアの結合 4 本（本物のシンボリックリンクと権限 0755 を含む）
+
+### P1 で残したもの（P2 以降）
+
+- 取得の進捗と取り消しを画面へ運ぶ IPC とイベント、推奨リスト、「このモデルでテンプレートを作る」（P2）
+- macOS の quarantine と Gatekeeper は未実測のまま（P4 / CI）
+- **Unix でアプリが落ちたときはサーバーが残りうる**（Windows のジョブオブジェクトに当たる仕組みが無い。正常な終了の経路では止める）
+- 起こしている間（最大 120 秒）は、ほかのモデルの入口を引く呼び出しも待つ（表の Mutex が 1 本）
 
 ## Notes
 

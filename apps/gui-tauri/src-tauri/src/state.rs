@@ -78,8 +78,14 @@ pub async fn build_state(app: &AppHandle) -> Result<AppState, BootFailure> {
     })?;
     // GUI は常に keyring・予定を回す・扉を設定どおりに開く（ヘッドレスの `ask` /
     // `check` だけがそれぞれを外す）。
+    // 端末に留める大きな棚（Spec 86 D2 — ローカル LLM のモデルと推論サーバー）。Windows は `%LOCALAPPDATA%`
+    // （移動プロファイルで同期されない）。macOS / Linux は `app_data_dir` と同じ場所。
+    let local_data_dir = app.path().app_local_data_dir().map_err(|err| BootFailure {
+        code: None,
+        message: err.to_string(),
+    })?;
     let host = build_host(
-        &HostPaths::new(data_dir),
+        &HostPaths::new(data_dir).with_local_data_dir(local_data_dir),
         HostBootOptions::gui(app.package_info().version.to_string()),
     )
     .await

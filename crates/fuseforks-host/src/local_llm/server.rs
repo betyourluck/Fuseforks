@@ -1,0 +1,483 @@
+//! ローカルのモデルのサーバー（Spec 86 D5・契約 8〜14）。コアの [`LocalModelHost`] を実装する。
+//!
+//! - **モデル 1 つにサーバー 1 つ**。使う個体の呼び出し（と接続テスト）で起こし、使う個体が 0 になったら
+//!   [`LocalServers::retain`] で止め、アプリの終了で [`LocalServers::stop_all`] が必ず止める。Windows では
+//!   ジョブオブジェクトの `KILL_ON_JOB_CLOSE` で、アプリが落ちても木ごと止まる（`command-group` の
+//!   `kill_on_drop`）。Unix にはこの仕組みが無く、落ちたときはサーバーが残りうる
+//! - **子プロセスの環境は閉じる**（契約 8 — `llama-server` は 167 個の環境変数を引数として読み、
+//!   `LLAMA_ARG_TOOLS` はシェル実行を含む組み込みツールを有効にする）。渡すのは Windows の `SystemRoot` /
+//!   `windir` / `TEMP` / `TMP`（無いと Winsock が bind に失敗する — P0 実測）と鍵の `LLAMA_API_KEY` だけ
+//! - **引数は閉じた並び**（契約 9）。`--offline` と `--cors-origins localhost` を必ず付ける
+//! - **鍵は起こすたびの乱数**。メモリの表にだけ置き、ディスク・コマンド行・ログに出さない（契約 10）
+//! - **ポートは起こす直前に選んで渡し**、bind に失敗して終わったときだけ選び直す（3 回まで — 契約 11）
+//! - **起動の待ちは鍵なしの `/health` が 200 を返すまで**、上限 120 秒（契約 12）
+//! - 落ちていたら次の呼び出しで 1 回だけ起こし直す。起こせなければその呼び出しは理由つきで失敗する（契約 13）
+//! - 標準出力と標準エラーは `server.log` へ（`fuseforks.log` に流さない）。起動できなかった理由はその
+//!   ログの末尾から読む（`error while loading shared libraries: X` → `missing_library`）
+
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::{Duration, Instant};
+
+use async_trait::async_trait;
+use command_group::{AsyncCommandGroup, AsyncGroupChild};
+use fuseforks_core::llm::local::{LocalEndpoint, LocalModelHost, LocalModelReason, LocalModelUnavailable};
+use fuseforks_core::LocalModelRef;
+
+use super::{runtime, LocalLlmPaths};
+
+/// 起動の待ちの上限（契約 12）。P0 実測は 1〜15 秒で、最初の読み込みと遅いディスクを見込んだ値。
+pub const READY_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// bind に失敗したときに選び直す回数（契約 11）。
+const BIND_ATTEMPTS: usize = 3;
+
+/// 子へ渡す環境変数（Windows）。鍵は別に足す。
+#[cfg(windows)]
+const BASE_ENV: &[&str] = &["SystemRoot", "windir", "TEMP", "TMP"];
+/// 子へ渡す環境変数（Unix）。P0 実測で `env -i` でも起動した。
+#[cfg(not(windows))]
+const BASE_ENV: &[&str] = &[];
+
+/// 鍵の環境変数名（`llama-server --help` の `(env: LLAMA_API_KEY)`。P0 実測）。
+const KEY_ENV: &str = "LLAMA_API_KEY";
+
+/// 何を起こすか。本番は `program = None`（固定した版の `llama-server`）。
+#[derive(Debug, Clone)]
+pub struct ServerOptions {
+    /// 結合テストの偽のサーバー（実行ファイルと、その前に置く引数）。**本番の組み立てはこの値を作らない。**
+    pub program: Option<(PathBuf, Vec<OsString>)>,
+    /// 起動の待ちの上限。
+    pub ready_timeout: Duration,
+}
+
+impl Default for ServerOptions {
+    fn default() -> Self {
+        Self {
+            program: None,
+            ready_timeout: READY_TIMEOUT,
+        }
+    }
+}
+
+struct Running {
+    child: AsyncGroupChild,
+    endpoint: LocalEndpoint,
+    context_length: u32,
+    port: u16,
+}
+
+/// モデルごとのサーバー。
+pub struct LocalServers {
+    paths: LocalLlmPaths,
+    opts: ServerOptions,
+    /// 起こすのも止めるのもこの 1 本で直列にする（同じモデルを 2 つ起こさない）。
+    servers: tokio::sync::Mutex<HashMap<LocalModelRef, Running>>,
+}
+
+/// 起こせなかった理由（内側）。bind の失敗だけは選び直す。
+enum StartFailure {
+    Bind,
+    Unavailable(LocalModelUnavailable),
+}
+
+impl LocalServers {
+    /// 置き場と起こし方から作る。まだ何も起こさない。
+    pub fn new(paths: LocalLlmPaths, opts: ServerOptions) -> Self {
+        Self {
+            paths,
+            opts,
+            servers: tokio::sync::Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// 置き場。
+    pub fn paths(&self) -> &LocalLlmPaths {
+        &self.paths
+    }
+
+    /// いま動いているモデル。
+    pub async fn running(&self) -> Vec<LocalModelRef> {
+        let mut servers = self.servers.lock().await;
+        let mut out: Vec<_> = servers
+            .iter_mut()
+            .filter_map(|(m, r)| matches!(r.child.try_wait(), Ok(None)).then_some((m, r)))
+            .map(|(m, _)| m.clone())
+            .collect();
+        out.sort();
+        out
+    }
+
+    /// そのモデルのサーバーを止める。
+    pub async fn stop(&self, model: &LocalModelRef) {
+        let running = self.servers.lock().await.remove(model);
+        if let Some(running) = running {
+            shut(model, running).await;
+        }
+    }
+
+    /// 使っているモデル以外のサーバーを止める（使う個体が 0 になったら止める — D5）。
+    pub async fn retain(&self, in_use: &HashSet<LocalModelRef>) {
+        let stale: Vec<(LocalModelRef, Running)> = {
+            let mut servers = self.servers.lock().await;
+            let keys: Vec<_> = servers.keys().filter(|m| !in_use.contains(*m)).cloned().collect();
+            keys.into_iter()
+                .filter_map(|m| servers.remove(&m).map(|r| (m, r)))
+                .collect()
+        };
+        for (model, running) in stale {
+            shut(&model, running).await;
+        }
+    }
+
+    /// 全部止める（アプリの終了 — 契約 13）。
+    pub async fn stop_all(&self) {
+        let all: Vec<(LocalModelRef, Running)> = self.servers.lock().await.drain().collect();
+        for (model, running) in all {
+            shut(&model, running).await;
+        }
+    }
+
+    fn program(&self) -> Result<(PathBuf, Vec<OsString>), LocalModelUnavailable> {
+        if let Some(program) = &self.opts.program {
+            return Ok(program.clone());
+        }
+        let Some(asset) = runtime::current() else {
+            return Err(LocalModelUnavailable::new(
+                LocalModelReason::MissingRuntime,
+                "この OS / アーキテクチャ向けの推論サーバーはありません",
+            ));
+        };
+        let exe = runtime::server_exe(&self.paths, &asset);
+        if !exe.is_file() {
+            return Err(LocalModelUnavailable::new(
+                LocalModelReason::MissingRuntime,
+                format!("推論サーバー（llama.cpp {}）をまだ取得していません", asset.version),
+            ));
+        }
+        Ok((exe, Vec::new()))
+    }
+
+    async fn start(&self, model: &LocalModelRef, context_length: u32) -> Result<Running, LocalModelUnavailable> {
+        let (program, prefix) = self.program()?;
+        let model_path = self
+            .paths
+            .model_file(model)
+            .map_err(|why| LocalModelUnavailable::new(LocalModelReason::MissingModel, why))?;
+        if !model_path.is_file() {
+            return Err(LocalModelUnavailable::new(
+                LocalModelReason::MissingModel,
+                "この端末にモデルのファイルがありません",
+            ));
+        }
+        for attempt in 1..=BIND_ATTEMPTS {
+            match self
+                .start_once(model, &program, &prefix, &model_path, context_length)
+                .await
+            {
+                Ok(running) => return Ok(running),
+                Err(StartFailure::Bind) => {
+                    fuseforks_core::note!(
+                        "local llm server: model={} event=bind_retry attempt={attempt}",
+                        model.label()
+                    );
+                }
+                Err(StartFailure::Unavailable(err)) => return Err(err),
+            }
+        }
+        Err(LocalModelUnavailable::new(
+            LocalModelReason::StartFailed,
+            format!("ポートの確保に {BIND_ATTEMPTS} 回失敗しました"),
+        ))
+    }
+
+    async fn start_once(
+        &self,
+        model: &LocalModelRef,
+        program: &Path,
+        prefix: &[OsString],
+        model_path: &Path,
+        context_length: u32,
+    ) -> Result<Running, StartFailure> {
+        let port = free_port().map_err(|err| unavailable(LocalModelReason::StartFailed, err))?;
+        let key = new_key();
+        let log_path = self.paths.server_log();
+        if let Some(dir) = log_path.parent() {
+            std::fs::create_dir_all(dir).map_err(|err| unavailable(LocalModelReason::StartFailed, err))?;
+        }
+        let log = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log_path)
+            .map_err(|err| unavailable(LocalModelReason::StartFailed, err))?;
+        let log_start = log.metadata().map(|m| m.len()).unwrap_or(0);
+        let log_err = log
+            .try_clone()
+            .map_err(|err| unavailable(LocalModelReason::StartFailed, err))?;
+
+        let mut cmd = tokio::process::Command::new(program);
+        cmd.args(prefix);
+        cmd.args(server_args(model_path, port, context_length));
+        cmd.env_clear();
+        for name in BASE_ENV {
+            if let Some(value) = std::env::var_os(name) {
+                cmd.env(name, value);
+            }
+        }
+        cmd.env(KEY_ENV, &key);
+        if let Some(dir) = program.parent() {
+            cmd.current_dir(dir);
+        }
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::from(log))
+            .stderr(Stdio::from(log_err));
+        let mut group = cmd.group();
+        group.kill_on_drop(true);
+        #[cfg(windows)]
+        {
+            // GUI から起こすとコンソールの窓が出る（mcp.rs の stdio サーバーと同じ手当て）。
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            group.creation_flags(CREATE_NO_WINDOW);
+        }
+        let started = Instant::now();
+        let mut child = group
+            .spawn()
+            .map_err(|err| unavailable(LocalModelReason::StartFailed, err))?;
+        fuseforks_core::note!(
+            "local llm server: model={} event=start port={port} ms=0",
+            model.label()
+        );
+
+        let health = health_client();
+        let url = format!("http://127.0.0.1:{port}/health");
+        loop {
+            if let Ok(Some(_)) = child.try_wait() {
+                let tail = read_log_tail(&log_path, log_start);
+                let failure = classify_exit(&tail);
+                fuseforks_core::note!(
+                    "local llm server: model={} event=crash port={port} ms={}",
+                    model.label(),
+                    started.elapsed().as_millis()
+                );
+                return Err(failure);
+            }
+            if let Ok(resp) = health.get(&url).send().await
+                && resp.status().is_success() {
+                    fuseforks_core::note!(
+                        "local llm server: model={} event=ready port={port} ms={}",
+                        model.label(),
+                        started.elapsed().as_millis()
+                    );
+                    return Ok(Running {
+                        child,
+                        endpoint: LocalEndpoint {
+                            base_url: format!("http://127.0.0.1:{port}/v1"),
+                            api_key: key,
+                        },
+                        context_length,
+                        port,
+                    });
+                }
+            if started.elapsed() >= self.opts.ready_timeout {
+                let _ = child.kill().await;
+                let _ = child.wait().await;
+                return Err(unavailable(
+                    LocalModelReason::StartFailed,
+                    format!("{} 秒以内に準備ができませんでした", self.opts.ready_timeout.as_secs()),
+                ));
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
+}
+
+#[async_trait]
+impl LocalModelHost for LocalServers {
+    async fn endpoint(
+        &self,
+        model: &LocalModelRef,
+        context_length: u32,
+    ) -> Result<LocalEndpoint, LocalModelUnavailable> {
+        let mut servers = self.servers.lock().await;
+        if let Some(running) = servers.get_mut(model) {
+            match running.child.try_wait() {
+                Ok(None) if running.context_length == context_length => return Ok(running.endpoint.clone()),
+                Ok(None) => {
+                    // 同じモデルを別のコンテキスト長で使う — 起こし直す（`-c` は起動時にしか決められない）。
+                    if let Some(old) = servers.remove(model) {
+                        shut(model, old).await;
+                    }
+                }
+                _ => {
+                    // 落ちていた。この呼び出しで 1 回だけ起こし直す（契約 13）。
+                    if let Some(old) = servers.remove(model) {
+                        fuseforks_core::note!(
+                            "local llm server: model={} event=crash port={} ms=0",
+                            model.label(),
+                            old.port
+                        );
+                    }
+                }
+            }
+        }
+        let running = self.start(model, context_length).await?;
+        let endpoint = running.endpoint.clone();
+        servers.insert(model.clone(), running);
+        Ok(endpoint)
+    }
+}
+
+/// 閉じた引数の並び（契約 9）。`--tools` / `--ui-mcp-proxy` / `--path` / `-hf` / `-mu` / `--models-dir` /
+/// `--api-key` は渡さない（鍵は環境変数で渡す — コマンド行はプロセスの一覧から読める）。
+pub fn server_args(model_path: &Path, port: u16, context_length: u32) -> Vec<OsString> {
+    let mut args: Vec<OsString> = vec!["-m".into(), model_path.as_os_str().to_owned()];
+    for arg in [
+        "--host",
+        "127.0.0.1",
+        "--port",
+        &port.to_string(),
+        "--offline",
+        "-c",
+        &context_length.to_string(),
+        "-np",
+        "1",
+        "--jinja",
+        "--cors-origins",
+        "localhost",
+    ] {
+        args.push(arg.into());
+    }
+    args
+}
+
+async fn shut(model: &LocalModelRef, mut running: Running) {
+    let _ = running.child.kill().await;
+    let _ = running.child.wait().await;
+    fuseforks_core::note!(
+        "local llm server: model={} event=stop port={} ms=0",
+        model.label(),
+        running.port
+    );
+}
+
+fn unavailable(reason: LocalModelReason, detail: impl std::fmt::Display) -> StartFailure {
+    StartFailure::Unavailable(LocalModelUnavailable::new(reason, detail.to_string()))
+}
+
+/// 127.0.0.1 の空きポート。選んだ直後に手放すので、起こすまでの間に取られうる（bind に失敗したら選び直す）。
+fn free_port() -> std::io::Result<u16> {
+    let socket = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+    Ok(socket.local_addr()?.port())
+}
+
+/// 起こすたびの鍵。UUID v4 を 2 つ（244 bit の乱数。扉の合鍵と同じ源）。
+fn new_key() -> String {
+    format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    )
+}
+
+/// `/health` を叩くクライアント。**プロキシを通さない** — システムのプロキシ設定が 127.0.0.1 へ向かう要求を
+/// プロキシへ送ると、要求が端末の外へ出る（契約 15）。
+fn health_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(2))
+        .build()
+        .unwrap_or_default()
+}
+
+/// この起動で書かれた `server.log` の末尾（最大 16 KiB）。
+fn read_log_tail(path: &Path, from: u64) -> String {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut file) = std::fs::File::open(path) else { return String::new() };
+    let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    let start = from.max(len.saturating_sub(16 * 1024));
+    if file.seek(SeekFrom::Start(start)).is_err() {
+        return String::new();
+    }
+    let mut buf = Vec::new();
+    let _ = file.read_to_end(&mut buf);
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
+/// 終わった理由をログの末尾から読む。
+fn classify_exit(tail: &str) -> StartFailure {
+    if tail.contains("couldn't bind HTTP server socket") {
+        return StartFailure::Bind;
+    }
+    if let Some(line) = tail
+        .lines()
+        .find(|l| l.contains("error while loading shared libraries"))
+    {
+        // `…: error while loading shared libraries: libgomp.so.1: cannot open shared object file: …`
+        let name = line
+            .split("error while loading shared libraries:")
+            .nth(1)
+            .and_then(|rest| rest.split(':').next())
+            .map(str::trim)
+            .unwrap_or("");
+        return unavailable(LocalModelReason::MissingLibrary, name);
+    }
+    let last = tail
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("サーバーが準備の前に終わりました");
+    unavailable(LocalModelReason::StartFailed, last.chars().take(300).collect::<String>())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_arguments_are_a_closed_list() {
+        let args: Vec<String> = server_args(Path::new("m.gguf"), 4321, 8192)
+            .into_iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            args,
+            [
+                "-m", "m.gguf", "--host", "127.0.0.1", "--port", "4321", "--offline", "-c", "8192", "-np", "1",
+                "--jinja", "--cors-origins", "localhost"
+            ]
+        );
+        for forbidden in ["--tools", "--ui-mcp-proxy", "--path", "-hf", "-mu", "--models-dir", "--api-key"] {
+            assert!(!args.iter().any(|a| a == forbidden), "{forbidden}");
+        }
+    }
+
+    #[test]
+    fn exits_are_classified_from_the_log_tail() {
+        assert!(matches!(
+            classify_exit("0.00.1 E srv start: couldn't bind HTTP server socket, hostname: 127.0.0.1, port: 1"),
+            StartFailure::Bind
+        ));
+        let StartFailure::Unavailable(err) = classify_exit(
+            "./llama-server: error while loading shared libraries: libgomp.so.1: cannot open shared object file: No such file or directory\n",
+        ) else {
+            panic!("bind ではない")
+        };
+        assert_eq!(err.reason, LocalModelReason::MissingLibrary);
+        assert_eq!(err.detail, "libgomp.so.1");
+        let StartFailure::Unavailable(err) = classify_exit("a\nllama_model_load: error loading model\n\n") else {
+            panic!()
+        };
+        assert_eq!(err.reason, LocalModelReason::StartFailed);
+        assert_eq!(err.detail, "llama_model_load: error loading model");
+    }
+
+    #[test]
+    fn keys_are_long_and_fresh() {
+        let (a, b) = (new_key(), new_key());
+        assert_eq!(a.len(), 64);
+        assert_ne!(a, b);
+    }
+}

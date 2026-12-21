@@ -3652,6 +3652,7 @@ entities:
       # CoreError::is_retryable と stops_the_agent に分かれている
       - LLM_OUTPUT_TRUNCATED
       - LLM_BLOCKED
+      - LLM_LOCAL_MODEL             # Spec 86 P1。ローカルのモデルを使えない (理由は ErrorPayload.localModel)。非一過性
       - LLM_NO_STRUCTURED_OUTPUT
       - LLM_PARSE
       - IPC_FAILED                  # TS 側のみ（Tauri ブリッジ自体の失敗）
@@ -8014,7 +8015,9 @@ conversation_termination:
 
     不変条件:
       1. **置き場は端末の `{app_local_data_dir}/local_llm/`** (Windows = `%LOCALAPPDATA%\jp.outcasts.fuseforks`。
-         macOS / Linux は `dirs` の規則で `{app_data_dir}` と同じ場所)。`models/<owner>__<repo>/<file>.gguf` /
+         macOS / Linux は `dirs` の規則で `{app_data_dir}` と同じ場所)。`models/<owner>/<name>/<file>.gguf`
+         (P1 で `<owner>__<name>` から変えた — owner と name の両方に `_` が使えるので、つなぐと別の repo が
+         同じフォルダに重なりうる。名前は英数字と `. _ -` だけ・`.` 始まり・Windows の予約名・分割 GGUF を断る) /
          `runtime/<llama.cpp の版>/` / 一覧 `models.json` / サーバーのログ `server.log`。村 (workspace) には
          置かない。`bake` は写さない。`%APPDATA%` (Roaming) には何も置かない
       2. **テンプレートは参照だけを持つ**: `ModelTemplate.localModel: { repo, file } | null`。`Some` のとき
@@ -8041,7 +8044,7 @@ conversation_termination:
          (無いと Winsock が bind に失敗する — 実測) と鍵の `LLAMA_API_KEY` だけ。Unix は鍵だけ
       9. **引数は閉じた並び**: `-m <file> --host 127.0.0.1 --port <空き> --offline -c <contextLength> -np 1 --jinja`
          --cors-origins localhost。`--tools` / `--ui-mcp-proxy` / `--path` / `-hf` / `-mu` / `--models-dir` / `--api-key` は渡さない
-     10. **鍵は起こすたびの乱数 32 バイト。メモリの表にだけ置き、ディスク・テンプレート・資格情報ストア・
+     10. **鍵は起こすたびの乱数** (UUID v4 を 2 つ = 244 bit。扉の合鍵と同じ源 — P1)。メモリの表にだけ置き、ディスク・テンプレート・資格情報ストア・
          コマンド行・ログに出さない。** 渡し方は環境変数 `LLAMA_API_KEY` (P0 で決めた。`--api-key-file` も効くが、
          ファイルを書いて消すあいだに落ちると残る。プロセスの環境は同じ利用者しか読めず、ファイルと守れる範囲が
          同じ)。鍵が塞ぐのはほかの利用者とブラウザのページだけで、同じ利用者として動くプロセスは鍵を読める
@@ -8058,7 +8061,9 @@ conversation_termination:
          `missing_model` / `missing_library` (Linux で `libgomp.so.1` などが無く起動できない — 実測。名前は
          `server.log` の 1 行から読む)。言語を知らない層は文を書かない (failures.md #149)
      15. **外へ送るものは押したときだけ増える**: tree API と resolve (HF)・配布物 (GitHub)。ローカルのテンプレートを
-         使うターンは `127.0.0.1` にしか送らない。取ってきた実行ファイルを端末で起動するのは新しい種類の操作で、
+         使うターンは `127.0.0.1` にしか送らない — **そのクライアントはプロキシを通さない** (`no_proxy`。P1 で足した —
+         reqwest の既定はシステムのプロキシ設定に従うので、127.0.0.1 へ向かう要求と鍵をプロキシへ送りうる。
+         起動の待ちの `/health` も同じ)。取ってきた実行ファイルを端末で起動するのは新しい種類の操作で、
          PRIVACY 日英の「5」に書く
      16. **起動前検査 (headless_preflight) は、ローカルのテンプレートを使う個体が居れば拒否
          `LOCAL_MODEL_UNAVAILABLE`** (ヘッドレスでサーバーを起こす経路は持たない)

@@ -9353,8 +9353,11 @@ FSF の立場では派生物で逃げられず、MPL 2.0 にすれば**ファイ
 ## Spec の状態
 
 - [Spec 86](specs/86_local-llm-download.md)（ローカル LLM をダウンロードしてモデルとして登録する — `llama-server` を子プロセスで起こし、今の互換ワイヤで繋ぐ）:
-  **rev3・未決 0 → P0 完了**（2026-12-21 起票 → rev2 → rev3 = 利用者「推奨どおりで P0 へ」→ 2026-12-22 P0 = `local_llm_contract` を不変条件 17 で凍結。
-  記録は Spec の「P0 実測記録」。次は P1。**P0 で動いたこと**: 鍵は環境変数 `LLAMA_API_KEY`（推しの鍵ファイルから変えた。rev2 の名前 `LLAMA_ARG_API_KEY` は誤り）/
+  **rev3・未決 0 → P1 完了**（2026-12-21 起票 → rev2 → rev3 = 利用者「推奨どおりで P0 へ」→ 2026-12-22 P0 = `local_llm_contract` を不変条件 17 で凍結 →
+  同日 P1 = コアの `llm/local.rs`（呼び出しのたびに URL と鍵を引く）とホストの `local_llm/`（取得・展開・サーバー）・GUI の配線。
+  **P1 で足したこと**: `127.0.0.1` への要求はプロキシを通さない（reqwest の既定はシステムのプロキシに従う）/ サーバーは最初の呼び出しで起こす /
+  モデルの置き場は `models/<owner>/<name>/`。結合 15 本・変異 7 つのうち 6 つは予測どおり（M7 は二重の網で生き残った）。Linux は Docker で通した。
+  記録は Spec の「P0 実測記録」「P1 実装記録」。次は P2（画面）。**P0 で動いたこと**: 鍵は環境変数 `LLAMA_API_KEY`（推しの鍵ファイルから変えた。rev2 の名前 `LLAMA_ARG_API_KEY` は誤り）/
   `llama-server` は 167 個の環境変数を引数として読み、`LLAMA_ARG_TOOLS` はシェル実行を含む組み込みツールを有効にするので子の環境を閉じる
   （Windows は `SystemRoot` が無いと bind に失敗）/ `--offline` と `--cors-origins localhost`（既定の CORS は `*`）/ tar のシンボリックリンクを
   作らないと Linux と macOS で起動しない / Linux は `libgomp1` が要る（`missing_library` で名指し）/ macOS は ad-hoc 署名・最低 13.3、

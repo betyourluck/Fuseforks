@@ -128,6 +128,18 @@ pub struct Host {
     pub secrets: Arc<dyn SecretStore>,
     /// 進行中の OAuth の認可（Spec 67 P2。接続先ごとに 1 つ — もう一度始めると古い受け口を閉じる）。
     pub mcp_oauth_flows: crate::mcp_oauth_flow::McpOAuthFlows,
+    /// ローカルのモデルのサーバー（Spec 86）。`HostPaths` に `{app_local_data_dir}` が無い起動では `None`。
+    /// 終了の経路で [`Host::shutdown_local_llm`] を呼ぶ（`local_llm_contract` 13）。
+    pub local_llm: Option<Arc<crate::local_llm::server::LocalServers>>,
+}
+
+impl Host {
+    /// ローカルのモデルのサーバーを全部止める（アプリの終了 — 契約 13）。持っていなければ何もしない。
+    pub async fn shutdown_local_llm(&self) {
+        if let Some(servers) = &self.local_llm {
+            servers.stop_all().await;
+        }
+    }
 }
 
 /// 組み立ての失敗理由。
@@ -261,7 +273,21 @@ pub async fn build_host(paths: &HostPaths, opts: HostBootOptions) -> Result<Host
     // 平文で保存されるため、そちらへ秘密が入る経路を持たせない。コンテナでは
     // デプロイ時に注入する環境変数を読む（読み取り専用。D4）。
     let secrets = secret_store(opts.secrets);
-    let factory = Arc::new(HttpBackendFactory::echo_on_failure(Arc::clone(&secrets)));
+    // ローカルのモデル（Spec 86）。棚が渡された起動（GUI）だけがサーバーを持つ。持たない起動では
+    // ローカルのテンプレートは `not_running` で止まる（ファクトリの既定）。
+    let local_llm = paths.local_data_dir().map(|dir| {
+        Arc::new(crate::local_llm::server::LocalServers::new(
+            crate::local_llm::LocalLlmPaths::new(dir),
+            crate::local_llm::server::ServerOptions::default(),
+        ))
+    });
+    let mut factory = HttpBackendFactory::echo_on_failure(Arc::clone(&secrets));
+    if let Some(servers) = &local_llm {
+        factory = factory.with_local_models(
+            Arc::clone(servers) as Arc<dyn fuseforks_core::llm::local::LocalModelHost>
+        );
+    }
+    let factory = Arc::new(factory);
 
     let store = ConfigStore::new(&workspace);
     let orchestrator = Orchestrator::bootstrap(
@@ -404,6 +430,10 @@ pub async fn build_host(paths: &HostPaths, opts: HostBootOptions) -> Result<Host
     // 効いていない理由はログの 1 行と画面（`view`）が読む。
     crate::image_gen_settings::apply_and_note(&image_gen_slot, &image_gen, secrets.as_ref());
 
+    if let Some(servers) = &local_llm {
+        crate::local_llm::spawn_reconcile(&orchestrator, Arc::clone(servers));
+    }
+
     Ok(Host {
         _lock: lock,
         orchestrator,
@@ -418,6 +448,7 @@ pub async fn build_host(paths: &HostPaths, opts: HostBootOptions) -> Result<Host
         image_gen_slot,
         secrets,
         mcp_oauth_flows: crate::mcp_oauth_flow::McpOAuthFlows::new(),
+        local_llm,
     })
 }
 

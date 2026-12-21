@@ -16,6 +16,10 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone)]
 pub struct HostPaths {
     data_dir: PathBuf,
+    /// 端末に留める大きな棚（Spec 86 D2 — ローカル LLM のモデルと推論サーバー）。GUI は Tauri の
+    /// `app_local_data_dir()`（Windows は `%LOCALAPPDATA%`。移動プロファイルで同期されない）を渡す。
+    /// **`None` の起動ではローカルのモデルを使えない**（`fuseforks-cli` — 起動前検査が先に拒む）。
+    local_data_dir: Option<PathBuf>,
 }
 
 impl HostPaths {
@@ -23,7 +27,19 @@ impl HostPaths {
     pub fn new(data_dir: impl Into<PathBuf>) -> Self {
         Self {
             data_dir: data_dir.into(),
+            local_data_dir: None,
         }
+    }
+
+    /// 端末に留める大きな棚の置き場を足す（Spec 86。GUI だけが呼ぶ）。
+    pub fn with_local_data_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.local_data_dir = Some(dir.into());
+        self
+    }
+
+    /// 端末に留める大きな棚（無ければ `None`）。
+    pub fn local_data_dir(&self) -> Option<&Path> {
+        self.local_data_dir.as_deref()
     }
 
     /// 端末ごとの棚のルート。

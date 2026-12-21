@@ -33,6 +33,17 @@ uuid.workspace = true
 # 扉の停止（rmcp の StreamableHttpServerConfig が CancellationToken を取る）。
 # 既にツリーに居るので新規クレートはゼロ。
 tokio-util = { version = "0.7", default-features = false }
+# ローカル LLM（Spec 86）。推論サーバーの配布物の展開（Windows は zip、macOS / Linux は tar.gz）・
+# 取ったファイルの sha256・取る前の空き容量・子プロセスの木ごとの停止。zip は展開だけ
+# （deflate-flate2 = flate2 の純 Rust の実装。圧縮側の zopfli / zlib-rs は連れてこない）。
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+tar = { version = "0.4", default-features = false }
+flate2 = "1.1"
+fs4 = { version = "1.1", default-features = false, features = ["sync"] }
+sha2.workspace = true
+async-trait.workspace = true
+trash.workspace = true
+command-group.workspace = true
 
 [dev-dependencies]
 # 合鍵の層を要求 1 本で叩く（ServiceExt::oneshot）。既にツリーに居るので新規はゼロ。

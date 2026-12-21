@@ -181,7 +181,8 @@ impl LocalLlmBackend {
         let mut config = self.base.clone();
         config.base_url = endpoint.base_url.trim_end_matches('/').to_owned();
         config.api_key = endpoint.api_key.clone();
-        let backend = Arc::new(HttpLlmBackend::new(config)?);
+        // プロキシを通さない — 要求は 127.0.0.1 にしか送らない（契約 15）。
+        let backend = Arc::new(HttpLlmBackend::new_direct(config)?);
         *self.cached.lock().unwrap_or_else(|p| p.into_inner()) =
             Some((endpoint, Arc::clone(&backend)));
         Ok(backend)

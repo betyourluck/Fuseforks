@@ -309,6 +309,12 @@ pub fn run() {
         .expect("Tauri アプリケーションの起動に失敗しました");
 
     app.run(|_app, _event| {
+        // ローカルのモデルのサーバーを止める（Spec 86・`local_llm_contract` 13 — アプリの終了で必ず止める）。
+        // Windows はジョブオブジェクトでも止まるが、Unix には同じ仕組みが無いので終了の経路で明示的に止める。
+        if let tauri::RunEvent::Exit = _event
+            && let Some(state) = _app.try_state::<state::AppState>() {
+                tauri::async_runtime::block_on(state.host.shutdown_local_llm());
+            }
         // macOS: 隠した窓は Dock のアイコンを押しても戻らない（Reopen を受けないと何も起きない）。
         // **窓を隠す分岐はここに置かない** — 隠すのは onCloseRequested の 1 箇所だけ
         // （launch_exit_contract 2）。Cmd+Q は CloseRequested を通らずに終了へ進む。
