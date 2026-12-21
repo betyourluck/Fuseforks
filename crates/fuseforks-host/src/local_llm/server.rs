@@ -34,6 +34,9 @@ pub const READY_TIMEOUT: Duration = Duration::from_secs(120);
 /// bind に失敗したときに選び直す回数（契約 11）。
 const BIND_ATTEMPTS: usize = 3;
 
+/// `server.log` の上限（`fuseforks.log` と同じ 8 MB）。
+const MAX_SERVER_LOG_BYTES: u64 = 8 * 1024 * 1024;
+
 /// 子へ渡す環境変数（Windows）。鍵は別に足す。
 #[cfg(windows)]
 const BASE_ENV: &[&str] = &["SystemRoot", "windir", "TEMP", "TMP"];
@@ -217,10 +220,7 @@ impl LocalServers {
         if let Some(dir) = log_path.parent() {
             std::fs::create_dir_all(dir).map_err(|err| unavailable(LocalModelReason::StartFailed, err))?;
         }
-        let log = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&log_path)
+        let log = open_server_log(&log_path)
             .map_err(|err| unavailable(LocalModelReason::StartFailed, err))?;
         let log_start = log.metadata().map(|m| m.len()).unwrap_or(0);
         let log_err = log
@@ -401,6 +401,15 @@ fn health_client() -> reqwest::Client {
         .unwrap_or_default()
 }
 
+/// `server.log` を追記で開く。**上限を超えていたら空にしてから**使う — 追記だけだと、要求 1 本ごとに数百バイトずつ
+/// 際限なく増える。見るのは起こすときだけ（書くのは子プロセスで、こちらは途中で切れない）。
+fn open_server_log(path: &Path) -> std::io::Result<std::fs::File> {
+    if std::fs::metadata(path).is_ok_and(|m| m.len() > MAX_SERVER_LOG_BYTES) {
+        std::fs::File::create(path)?;
+    }
+    std::fs::OpenOptions::new().create(true).append(true).open(path)
+}
+
 /// この起動で書かれた `server.log` の末尾（最大 16 KiB）。
 fn read_log_tail(path: &Path, from: u64) -> String {
     use std::io::{Read, Seek, SeekFrom};
@@ -445,6 +454,19 @@ fn classify_exit(tail: &str) -> StartFailure {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_server_log_starts_over_only_past_the_limit() {
+        use std::io::Write;
+        let path = std::env::temp_dir().join(format!("ff-server-log-{}", std::process::id()));
+        std::fs::write(&path, b"old\n").unwrap();
+        writeln!(open_server_log(&path).unwrap(), "new").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"old\nnew\n", "上限までは追記");
+        std::fs::File::create(&path).unwrap().set_len(MAX_SERVER_LOG_BYTES + 1).unwrap();
+        writeln!(open_server_log(&path).unwrap(), "new").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"new\n", "超えたら空から");
+        let _ = std::fs::remove_file(&path);
+    }
 
     #[test]
     fn the_arguments_are_a_closed_list() {
