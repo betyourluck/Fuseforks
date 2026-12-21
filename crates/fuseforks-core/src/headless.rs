@@ -109,6 +109,9 @@ pub mod codes {
     /// OAuth の MCP サーバーを読み取り専用の置き場（`--secrets env`）で動かそうとしている
     /// （拒否。Spec 67 D8 — 公開クライアントのリフレッシュトークンは回るので書き戻せない）。
     pub const MCP_OAUTH_HEADLESS: &str = "MCP_OAUTH_HEADLESS";
+    /// 起動する個体のテンプレートがこの端末のローカルのモデルを指している（拒否。Spec 86・
+    /// `local_llm_contract` 16 — ヘッドレスでサーバーを起こす経路は持たない）。
+    pub const LOCAL_MODEL_UNAVAILABLE: &str = "LOCAL_MODEL_UNAVAILABLE";
 }
 
 /// パスの種類（[`HostView::path_kind`] が返す）。
@@ -316,6 +319,35 @@ pub fn headless_preflight(
             });
             continue;
         };
+        // ローカルのモデル（Spec 86）。ヘッドレスはサーバーを起こさないので、1 通目で必ず止まる。
+        // 鍵は読まない（NotRequired に固定）ので、秘密の検査はしない。
+        if let Some(local) = &template.local_model {
+            out.push(Finding {
+                level: FindingLevel::Reject,
+                code: codes::LOCAL_MODEL_UNAVAILABLE,
+                message: lang
+                    .pick(
+                        &format!(
+                            "テンプレート {} はこの端末のローカルのモデル {} を使います。GUI なしの起動ではサーバーを起こせません",
+                            template_id,
+                            local.label()
+                        ),
+                        &format!(
+                            "Template {} uses the local model {} on this computer; a run without the GUI cannot start its server",
+                            template_id,
+                            local.label()
+                        ),
+                    )
+                    .to_owned(),
+                fix: lang
+                    .pick(
+                        "この個体を起動する集合から外すか、ローカルでないテンプレートを選ぶ",
+                        "Leave this servant out of the start set or pick a template that is not local",
+                    )
+                    .to_owned(),
+            });
+            continue;
+        }
         let missing = match template.credential {
             CredentialSource::NotRequired => false,
             CredentialSource::Unset => true,
@@ -1085,6 +1117,29 @@ mod tests {
         spec.allow_plan = false;
         world.update_agent(spec).unwrap();
         assert!(headless_preflight(&world, &[], &view).is_empty());
+    }
+
+    /// Spec 86: ローカルのモデルを指すテンプレートは拒否（`LOCAL_MODEL_UNAVAILABLE`）。秘密の検査はしない
+    /// （鍵を読まないので、keyring の鍵が無くても `SECRET_MISSING` を重ねない）。
+    #[test]
+    fn a_local_model_template_is_rejected_without_a_secret_finding() {
+        let mut world = village();
+        world.set_reception(Some(&AgentId::from("a"))).unwrap();
+        let mut local = template("tpl", CredentialSource::Keyring);
+        local.local_model = Some(crate::model::LocalModelRef {
+            repo: "unsloth/Qwen3-0.6B-GGUF".to_owned(),
+            file: "Qwen3-0.6B-IQ4_XS.gguf".to_owned(),
+        });
+        world.upsert_template(local);
+        let base = Base {
+            start: ids(&["a", "b"]),
+            stdio: Vec::new(),
+        };
+        let view = base.view(HeadlessMode::Serve, &no_secret, &yes_probe);
+        let findings = headless_preflight(&world, &[], &view);
+        assert_eq!(codes_of(&findings), vec![codes::LOCAL_MODEL_UNAVAILABLE], "a と b は同じ tpl なので 1 件");
+        assert_eq!(findings[0].level, FindingLevel::Reject);
+        assert!(findings[0].message.contains("Qwen3-0.6B-IQ4_XS.gguf"), "{}", findings[0].message);
     }
 
     /// 2. 秘密が無いテンプレートは拒否。Unset も拒否。NotRequired は見ない。同じテンプレートは 1 件。

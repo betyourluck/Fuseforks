@@ -80,6 +80,22 @@ pub enum LlmError {
         body: String,
     },
 
+    /// **この端末のローカルのモデルを使えない**（Spec 86・`local_llm_contract` 14）。サーバーが動いていない・
+    /// 起こせない・モデルや実行ファイルが無い。
+    ///
+    /// 理由は閉じた値（[`crate::llm::local::LocalModelReason`]）で運び、**文にするのは画面**
+    /// （`ErrorPayload.localModel` → `formatError`）。表示の文面は診断用の原文で、`detail` はホストが見た事実
+    /// （`server.log` の 1 行など。鍵と URL は入れない）。非一過性（同じ状態のまま再送しても通らない）。
+    #[error("ローカルのモデル {model} を使えません ({}): {detail}", reason.as_str())]
+    LocalModel {
+        /// `owner/name/file.gguf`。
+        model: String,
+        /// 閉じた理由。
+        reason: crate::llm::local::LocalModelReason,
+        /// 診断用の原文。
+        detail: String,
+    },
+
     /// 応答が空。理由が `length` 以外の場合（プロバイダが 200 + 空本文を返した等）。
     /// 再抽選で回復しうるため一過性として扱う。
     #[error("LLM が空の応答を返しました")]
@@ -185,6 +201,7 @@ impl LlmError {
             Self::Blocked { .. } => "LLM_BLOCKED",
             Self::NoStructuredOutput => "LLM_NO_STRUCTURED_OUTPUT",
             Self::Parse { .. } => "LLM_PARSE",
+            Self::LocalModel { .. } => "LLM_LOCAL_MODEL",
         }
     }
 

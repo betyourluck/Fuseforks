@@ -127,7 +127,7 @@ pub use mcp::{McpConfig, McpManager, McpServerConfig, McpServerStatus};
 pub use model::{
     AgentId, AgentMessage, AgentSnapshot, AgentSpec, AgentStatus, ConfigFileKind, CredentialSource,
     AgentGroup, AgentGroupId, AgentRole, AgentRoleDefaults, AgentRoleId, RoleColor, Endpoint,
-    InvokedSkill, ModelTemplate, ModelTemplateId, QuotedMessage,
+    InvokedSkill, LocalModelRef, ModelTemplate, ModelTemplateId, QuotedMessage, LOCAL_MODEL_BASE_URL,
     TopologyEdge, WorkDirListing,
 };
 pub use orchestrator::{AgentMcpStatus, AttachmentUpload, Orchestrator, OrchestratorConfig};

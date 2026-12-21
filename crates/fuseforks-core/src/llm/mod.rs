@@ -23,6 +23,7 @@ pub mod canonical;
 pub mod client;
 pub mod error;
 pub mod gemini;
+pub mod local;
 pub mod openai_compat;
 pub mod meta_responses;
 pub mod openai_responses;

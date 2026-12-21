@@ -947,6 +947,9 @@ impl LlmBackend for HttpLlmBackend {
 pub struct HttpBackendFactory {
     secrets: std::sync::Arc<dyn SecretStore>,
     echo_on_failure: bool,
+    /// ローカルのモデルのサーバーを持つ側（Spec 86）。`None` の起動（GUI なし）ではローカルのテンプレートは
+    /// [`super::local::LocalModelReason::NotRunning`] で止まる。
+    local: Option<std::sync::Arc<dyn super::local::LocalModelHost>>,
 }
 
 impl HttpBackendFactory {
@@ -955,6 +958,7 @@ impl HttpBackendFactory {
         Self {
             secrets,
             echo_on_failure: false,
+            local: None,
         }
     }
 
@@ -963,16 +967,38 @@ impl HttpBackendFactory {
         Self {
             secrets,
             echo_on_failure: true,
+            local: None,
         }
+    }
+
+    /// ローカルのモデルのサーバーを持つ側を差し込む（Spec 86）。GUI の組み立てだけが呼ぶ。
+    pub fn with_local_models(mut self, host: std::sync::Arc<dyn super::local::LocalModelHost>) -> Self {
+        self.local = Some(host);
+        self
+    }
+
+    /// テンプレートから組む（ローカルなら呼び出しのたびに入口を引くバックエンド — `local_llm_contract` 2）。
+    fn build(&self, template: &ModelTemplate) -> Result<std::sync::Arc<dyn super::LlmBackend>, LlmError> {
+        if let Some(model) = &template.local_model {
+            let Some(host) = &self.local else {
+                return Err(LlmError::LocalModel {
+                    model: model.label(),
+                    reason: super::local::LocalModelReason::NotRunning,
+                    detail: "この起動ではローカルのモデルのサーバーを起こせません".to_owned(),
+                });
+            };
+            let backend = super::local::LocalLlmBackend::from_template(template, std::sync::Arc::clone(host))?;
+            return Ok(std::sync::Arc::new(backend));
+        }
+        let backend = LlmConfig::from_template(template, self.secrets.as_ref()).and_then(HttpLlmBackend::new)?;
+        Ok(std::sync::Arc::new(backend))
     }
 }
 
 impl super::BackendFactory for HttpBackendFactory {
     fn create(&self, template: &ModelTemplate) -> Result<BackendResolution, LlmError> {
-        match LlmConfig::from_template(template, self.secrets.as_ref())
-            .and_then(HttpLlmBackend::new)
-        {
-            Ok(backend) => Ok(BackendResolution::healthy(std::sync::Arc::new(backend))),
+        match self.build(template) {
+            Ok(backend) => Ok(BackendResolution::healthy(backend)),
 
             Err(err) if self.echo_on_failure => {
                 // 退避先の応答そのものに理由を書く。会話ログを見ている人が

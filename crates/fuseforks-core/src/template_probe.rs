@@ -251,6 +251,9 @@ pub fn judge(result: Result<ChatResponse, LlmError>, elapsed_ms: u64) -> Templat
         // 接続テストは添付を送らないので到達しない。形は 400 の拒否と同じ。
         LlmError::ImagesRejected { .. } => failed(ProbeFailure::Rejected, Some(400), None, payload(err)),
         LlmError::Config(_) => failed(ProbeFailure::Config, None, None, payload(err)),
+        // ローカルのモデル（Spec 86）。サーバーを起こせない・ファイルが無いは設定の側の不足で、理由は
+        // `payload` の `localModel` が運ぶ（画面が文にする — `local_llm_contract` 14）。
+        LlmError::LocalModel { .. } => failed(ProbeFailure::Config, None, None, payload(err)),
         LlmError::Http { ref source, .. } => {
             let failure = if source.is_timeout() {
                 ProbeFailure::Timeout
@@ -275,6 +278,7 @@ pub fn judge(result: Result<ChatResponse, LlmError>, elapsed_ms: u64) -> Templat
                 retry_after_secs: None,
                 images_rejected: false,
                 timeout_secs: None,
+                local_model: None,
             },
         ),
         LlmError::NoStructuredOutput => failed(ProbeFailure::UnexpectedShape, None, None, payload(err)),
@@ -329,6 +333,7 @@ pub fn degraded_failure(reason: String, elapsed_ms: u64) -> TemplateProbe {
             retry_after_secs: None,
             images_rejected: false,
             timeout_secs: None,
+            local_model: None,
         },
         elapsed_ms,
     }

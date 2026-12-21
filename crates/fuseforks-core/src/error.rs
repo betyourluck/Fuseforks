@@ -540,6 +540,18 @@ impl CoreError {
         }
     }
 
+    /// ローカルのモデルを使えなかった失敗なら、そのモデルと理由（Spec 86・`local_llm_contract` 14）。
+    /// 読むのは [`ErrorPayload::local_model`] だけ — 文にするのは画面。
+    pub fn local_model(&self) -> Option<LocalModelNotice> {
+        match self {
+            Self::Llm(crate::llm::LlmError::LocalModel { model, reason, .. }) => Some(LocalModelNotice {
+                model: model.clone(),
+                reason: *reason,
+            }),
+            _ => None,
+        }
+    }
+
     /// エージェントの稼働を降ろすべき失敗か。
     ///
     /// **[`Self::is_retryable`] とは別の問い。** 再試行の可否は「**この 1 件**を
@@ -606,6 +618,22 @@ pub struct ErrorPayload {
     /// ことがあります」を添える）。欄の無い古い記録は `default` で `None` として読む。
     #[serde(default)]
     pub timeout_secs: Option<u64>,
+    /// ローカルのモデルを使えなかったときのモデルと理由（Spec 86・`local_llm_contract` 14）。
+    ///
+    /// **コアは事実だけを運び、文にするのは画面**（`formatError` が表示の言語で「ローカルのモデル … のサーバーが
+    /// 起動していません」などを添え、`missing_*` ならモデル登録の「ローカルモデル」へ案内する）。言語を知らない
+    /// 層が文を書くと、英語の村に日本語が混ざる（`failures.md` #149）。欄の無い古い記録は `None` で読む。
+    #[serde(default)]
+    pub local_model: Option<LocalModelNotice>,
+}
+
+/// [`ErrorPayload::local_model`] の中身（`{ model, reason }`）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LocalModelNotice {
+    /// `owner/name/file.gguf`。
+    pub model: String,
+    /// 閉じた理由。
+    pub reason: crate::llm::local::LocalModelReason,
 }
 
 impl From<&CoreError> for ErrorPayload {
@@ -630,6 +658,7 @@ impl From<&CoreError> for ErrorPayload {
             retry_after_secs: err.retry_after_too_long().map(|wait| wait.as_secs()),
             images_rejected: err.images_rejected(),
             timeout_secs: err.timed_out_after().map(|wait| wait.as_secs()),
+            local_model: err.local_model(),
         }
     }
 }

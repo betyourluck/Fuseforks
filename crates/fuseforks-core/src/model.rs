@@ -768,6 +768,33 @@ impl CredentialSource {
     }
 }
 
+/// この端末へ取ったローカルのモデルへの参照（Spec 86 D2）。**中身は持たない** — GB 単位の GGUF と推論サーバーは
+/// 端末の棚（`{app_local_data_dir}/local_llm/`）にあり、村には参照だけが入る。
+///
+/// `repo` は Hugging Face の `owner/name`、`file` は `.gguf` のファイル名。2 つで 1 つのモデルを指す（同じ repo の
+/// 別の量子化は別のモデル）。棚のパスへの写し方と名前の検査はホストが持つ（`local_llm_contract` 1）。
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct LocalModelRef {
+    /// Hugging Face の repo（`owner/name`）。
+    pub repo: String,
+    /// repo の中の GGUF のファイル名。
+    pub file: String,
+}
+
+impl LocalModelRef {
+    /// 表示と計器に使う 1 行（`owner/name/file.gguf`）。
+    pub fn label(&self) -> String {
+        format!("{}/{}", self.repo, self.file)
+    }
+}
+
+/// ローカルのテンプレートに保存する `baseUrl`（Spec 86 D2・`local_llm_contract` 2）。
+///
+/// **必ず失敗する値**にしておく。`localModel` を知らない旧版（v0.8.4 以前）で村を開くと `baseUrl` をそのまま
+/// 使うので、前回のポートを保存していると、たまたまそのポートで待ち受けている別のプロセスへ要求を送ってしまう。
+/// 新しい版はこの値を読まない（呼び出しの直前にメモリの表から差し込む）。
+pub const LOCAL_MODEL_BASE_URL: &str = "http://127.0.0.1:0/v1";
+
 /// LLM 接続設定のテンプレート。複数登録して各エージェントから参照する。
 ///
 /// **この構造体は秘密を保持しない。** 保持するのは
@@ -974,6 +1001,12 @@ pub struct ModelTemplate {
         deserialize_with = "discard_retired"
     )]
     pub retired_api_key_env: (),
+    /// この端末へ取ったローカルのモデル（Spec 86）。`Some` のとき、保存した `base_url` と `credential` は使わず、
+    /// 呼び出しの直前にホストが起こしたサーバーの URL と鍵を差し込む（[`crate::llm::local`]）。
+    ///
+    /// **`None` のときは書き出さない** — ローカルを使わない村の `world.json` をバイト等価に保つ（Goal 4）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_model: Option<LocalModelRef>,
     /// この版が知らない欄（[`UnknownFields`]）。#112 で実際に消えたのはここ
     /// （単価 5 欄と `pricingAsOf` を知らない世代が書き戻した）。
     #[serde(flatten)]
@@ -1211,6 +1244,7 @@ impl ModelTemplate {
             cache_write_1h_per_mtok: None,
             pricing_as_of: None,
             retired_api_key_env: (),
+            local_model: None,
             unknown: UnknownFields::default(),
         }
     }
