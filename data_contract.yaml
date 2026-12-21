@@ -3371,6 +3371,10 @@ entities:
       # max_completion_tokens を送ると #76 の逆向きを踏む (Spec 34 D11)
       maxOutputTokens: u32
       credential: CredentialSource  # 取得元のみ。秘密を持てるフィールドは存在しない
+      localModel: LocalModelRef | null  # Spec 86 (2026-12-22 P0 で凍結・着地は P1)。{ repo, file }。Some のとき
+                                    # provider = open_ai_compat / credential = not_required に固定し、baseUrl は必ず
+                                    # 失敗する http://127.0.0.1:0/v1 を保存する。URL と鍵は呼び出しの直前にメモリの表から
+                                    # 差し込む (local_llm_contract 2)。欄の無い古い記録は null で読む
       provider: Provider | null     # null なら baseUrl から自動判定
       useTools: bool
       effort: Effort | null
@@ -3602,6 +3606,10 @@ entities:
                                     # formatError が「N 秒以内に応答がなかった・『モデル登録』の『タイムアウト
                                     # (秒)』を延ばすと通ることがある」を添える。失敗したターンの注記には
                                     # 入れない（待ち時間はモデルではなく利用者が変える設定）。古い記録は null
+      localModel: LocalModelNotice | null  # { model: String, reason: LocalModelReason }
+                                    # Spec 86 (2026-12-22 P0 で凍結・着地は P1)。ローカルのサーバーが居ない・起こせない。
+                                    # reason = not_running / start_failed / missing_runtime / missing_model / missing_library。
+                                    # 文は運ばず formatError が表示の言語で添える (local_llm_contract 14)。古い記録は null
     codes:
       - AGENT_NOT_FOUND
       - DUPLICATE_AGENT
@@ -5058,6 +5066,8 @@ entities:
          持つ個体は未承認のコマンドで承認待ちのまま止まる (ask は終了コード 12)。--run-approval で
          変えるか run.json の allow に書く」。重さは Warn のまま (allow を書けば通る)
          (**Spec 65 で MCP_STDIO を警告 MCP_COMMAND_NOT_FOUND へ置き換え、識別子を足す** — container_contract 10)。
+         (**Spec 86 で拒否 LOCAL_MODEL_UNAVAILABLE を足す** — ローカルのテンプレートを使う個体が起動する集合に
+         居る。ヘッドレスでサーバーを起こす経路は持たない。local_llm_contract 16。着地は P1)。
          結果は重い順 (拒否 → 警告 → 情報。同じ重さの中は表の順)。文は村の言語
          ask と serve は自分の起動の途中で同じ検査を走らせ、拒否が 1 件でもあれば LLM を 1 回も
          呼ばずに止まる。拒否と警告の文は直し方を書く (#44)
@@ -7995,6 +8005,75 @@ conversation_termination:
     無視する / プロキシを使う / ブラウザを名乗る / Accept-Encoding (workspace の reqwest に gzip) / 5 MiB を超えた
     ページの途中までを返す / ターンの中に本文を持つ / robotstxt 0.3 (panic) / texting_robots (Google の判定と
     86 件食い違う) / htmd (dom_query の md() で足りる)
+
+  local_llm_contract: |
+    ローカル LLM = Hugging Face の GGUF をこの端末へ取り、llama.cpp 公式の `llama-server` を子プロセスで起こして、
+    今の OpenAI 互換ワイヤで繋ぐ (Spec 86 rev3、2026-12-22 P0 で凍結)。**本節は実装より先に凍結した契約で、着地は
+    P1〜P4。ローカルのテンプレートを 1 つも持たない村はバイト等価 (ワイヤ・プロンプト・ログ・外へ送るもの)。**
+    実測は Spec 86 の「P0 実測記録」が正。
+
+    不変条件:
+      1. **置き場は端末の `{app_local_data_dir}/local_llm/`** (Windows = `%LOCALAPPDATA%\jp.outcasts.fuseforks`。
+         macOS / Linux は `dirs` の規則で `{app_data_dir}` と同じ場所)。`models/<owner>__<repo>/<file>.gguf` /
+         `runtime/<llama.cpp の版>/` / 一覧 `models.json` / サーバーのログ `server.log`。村 (workspace) には
+         置かない。`bake` は写さない。`%APPDATA%` (Roaming) には何も置かない
+      2. **テンプレートは参照だけを持つ**: `ModelTemplate.localModel: { repo, file } | null`。`Some` のとき
+         provider は open_ai_compat、credential は not_required に固定し、保存する baseUrl は必ず失敗する値
+         `http://127.0.0.1:0/v1` (欄を知らない旧版で開いても、たまたま同じポートに居る別のプロセスへ送らない)。
+         呼び出しの URL と鍵は、呼び出しの直前に 1 箇所でメモリの表から差し込む (接続テストも同じ口を通る)
+      3. **サーバーの実行ファイルは版・アセット名・sha256 を OS ごとにコードの定数で固定する** (最新を追わない)。
+         **sha256 が定数と一致しなければ 1 バイトも展開しない。** 取るのは利用者の操作のときだけで、起動時に
+         取りに行かない
+      4. **展開は `runtime/<版>/` の中だけ。** 項目名に `..`・絶対パス・ドライブ名・`\` があれば全体を断る。
+         zip は平ら、tar は先頭の 1 階層 (`llama-<版>/`) を落とす。tar のシンボリックリンクは
+         「名前も行き先も同じ階層の素のファイル名で、行き先がアーカイブ内の通常ファイルか、そこへ届くリンク」
+         のときだけ作る (Linux は RUNPATH `$ORIGIN`、macOS は `@loader_path` で `.so.1` / `.1.dylib` の名前を
+         引くので、リンクを落とすと起動しない)。ハードリンク・デバイス・その他の種別は全体を断る
+      5. **モデルの sha256 は HF の tree API の `lfs.oid` から取る** (目録に手で固定しない)。`<file>.partial` へ
+         書き、終わったら sha256、一致したら rename。不一致なら partial を消して名指しする。分割 GGUF は扱わない
+      6. **リダイレクトは各段でホストを検査する** (`redirect::Policy::none()` + 自前のループ)。許すのは
+         モデル = `huggingface.co` と `*.hf.co`、実行ファイル = `github.com` と `release-assets.githubusercontent.com`。
+         ほかは `host_refused` で止める
+      7. **空き容量を確かめてから取る** (足りなければ始めない)。途中からの再開は持たない
+      8. **子プロセスの環境は閉じる。** 引数で読める環境変数が 167 個あり (`LLAMA_ARG_TOOLS` = シェル実行を含む
+         組み込みツール、`LLAMA_ARG_HOST`、`LLAMA_ARG_MODEL_URL`、`HF_TOKEN` など)、利用者の環境から漏れると
+         こちらの引数の外で振る舞いが変わる。渡すのは Windows で `SystemRoot` / `windir` / `TEMP` / `TMP`
+         (無いと Winsock が bind に失敗する — 実測) と鍵の `LLAMA_API_KEY` だけ。Unix は鍵だけ
+      9. **引数は閉じた並び**: `-m <file> --host 127.0.0.1 --port <空き> --offline -c <contextLength> -np 1 --jinja`
+         --cors-origins localhost。`--tools` / `--ui-mcp-proxy` / `--path` / `-hf` / `-mu` / `--models-dir` / `--api-key` は渡さない
+     10. **鍵は起こすたびの乱数 32 バイト。メモリの表にだけ置き、ディスク・テンプレート・資格情報ストア・
+         コマンド行・ログに出さない。** 渡し方は環境変数 `LLAMA_API_KEY` (P0 で決めた。`--api-key-file` も効くが、
+         ファイルを書いて消すあいだに落ちると残る。プロセスの環境は同じ利用者しか読めず、ファイルと守れる範囲が
+         同じ)。鍵が塞ぐのはほかの利用者とブラウザのページだけで、同じ利用者として動くプロセスは鍵を読める
+     11. **ポートは起こす直前に 127.0.0.1 の空きを選んで渡す** (`--port 0` は動くが、ポートはログの文面
+         「listening on http://localhost:N」にしか出ない — ログの書式に寄りかからない)。bind に失敗して出た
+         ときだけ選び直す (3 回まで)
+     12. **起動の待ちは鍵なしの `/health` が 200 を返すまで** (`/health` だけは鍵なしで答える。ほかは 401)。
+         上限 120 秒。訓練長は `/v1/models` の `data[0].meta.n_ctx_train` (鍵つき) から読む (`/props` には無い)
+     13. **モデル 1 つにサーバー 1 つ。** 使う個体の起動か接続テストで起こし、使う個体が 0 になったら止め、
+         **アプリの終了で必ず止める** (`command-group` でプロセスの木ごと)。途中で落ちたら次の呼び出しで 1 回だけ
+         起こし直す。サーバーの標準出力と標準エラーは `server.log` へ (fuseforks.log に流さない)
+     14. **サーバーが居ない・起こせないときの案内は画面が書く。** ホストは `ErrorPayload.localModel =
+         { model, reason }` の印だけを付ける。reason は閉じた値 `not_running` / `start_failed` / `missing_runtime` /
+         `missing_model` / `missing_library` (Linux で `libgomp.so.1` などが無く起動できない — 実測。名前は
+         `server.log` の 1 行から読む)。言語を知らない層は文を書かない (failures.md #149)
+     15. **外へ送るものは押したときだけ増える**: tree API と resolve (HF)・配布物 (GitHub)。ローカルのテンプレートを
+         使うターンは `127.0.0.1` にしか送らない。取ってきた実行ファイルを端末で起動するのは新しい種類の操作で、
+         PRIVACY 日英の「5」に書く
+     16. **起動前検査 (headless_preflight) は、ローカルのテンプレートを使う個体が居れば拒否
+         `LOCAL_MODEL_UNAVAILABLE`** (ヘッドレスでサーバーを起こす経路は持たない)
+     17. **macOS は quarantine の属性を外さない。** 配布物は ad-hoc 署名の arm64・最低 macOS 13.3・`librdma` は
+         弱い参照 (P0 で Mach-O を読んだ)。reqwest で書いたファイルに属性が付くかと Gatekeeper が止めるかは
+         未実測 (P4 / CI)。止められたら `start_failed` で名指しし、属性を外して通す経路は作らない
+
+    計器: `local llm download: repo=… file=… bytes=… secs=… outcome=ok|sha_mismatch|cancelled|no_space|host_refused|http_<code>|io`
+    / `local llm runtime: version=… outcome=ok|sha_mismatch|bad_archive|…` / `local llm server: model=… event=start|ready|stop|crash|bind_retry port=… ms=…`。
+    鍵・URL のクエリ・モデルの本文は書かない
+
+    **退けた形**: 推論エンジンをアプリへリンクする (`llama-cpp-2`。+47 crate・ツール呼び出しの解析なし) /
+    外部ランタイムを前提にする (今日も baseUrl で繋がる) / 最新の版を追う / 鍵を `--api-key` (コマンド行) で渡す /
+    鍵を資格情報ストアに保存する / `--port 0` のログを読む / 子に環境を引き継ぐ / quarantine を外す /
+    インストーラーに同梱する / 統計の単価を 0 で埋める / deb・rpm の依存に `libgomp1` を足す (使わない人の依存が増える)
 
 # ---------------------------------------------------------------------------
 concurrency:

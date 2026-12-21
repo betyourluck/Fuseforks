@@ -1,6 +1,6 @@
 # Spec 86: ローカル LLM をダウンロードしてモデルとして登録する — `llama-server` を子プロセスで起こし、今の互換ワイヤで繋ぐ
 
-- 状態: **Draft rev2**（2026-12-21 起票 → 同日 rev2。査読はまだ・未決 10）
+- 状態: **rev3・未決 0 → P0 完了**（2026-12-22。記録は末尾の「P0 実測記録」、契約は `data_contract.yaml` の `local_llm_contract`。次は P1）（2026-12-21 起票 → 同日 rev2 → 同日 rev3 = 利用者「推奨どおりで P0 へ」で未決 10 を推しのとおりに閉じた。査読の窓は開けていない）
   - rev2 = 検証セッションの草稿との差分 3 点（置き場を `{app_local_data_dir}` へ / サーバーを起動ごとの乱数の鍵で守る /
     サーバーが居ないときの案内を `ErrorPayload` の印で）と、P0 の項目のうち検証で測れた 4 つ（Range 206 / `fs4` +3 /
     配布物のリダイレクト先 / `b13557` の 3 OS の digest）を書き足した。利用者「Spec 86 へ書き足す」
@@ -130,8 +130,11 @@
   利用者のプロセスと、ブラウザで開いたページ（DNS rebinding。Spec 25 の MCP の扉で Host と Origin を検査したのと同じ理由）が届く。
   鍵は MCP の扉の合鍵と同じく乱数 32 バイトで、**メモリの表にだけ置き、ディスクにもテンプレートにも資格情報ストアにも保存しない**
   （サーバーの寿命と同じ。起こし直せば変わる）。呼び出しの直前に URL と一緒に差し込む（`Authorization: Bearer`）
-  - **鍵をコマンド行に出さない**（プロセスの一覧から読める）。渡し方の候補は `llama-server` の `--api-key-file`（起動の後に消す）か
-    環境変数 `LLAMA_ARG_API_KEY`。**固定するビルドにどちらがあるかは測っていない**（P0）
+  - **鍵をコマンド行に出さない**（プロセスの一覧から読める）。**渡し方は環境変数 `LLAMA_API_KEY`**（P0 で決めた。
+    `--api-key-file` も効くが、書いてから消すまでに落ちると残る。P0 実測記録）
+- **子プロセスの環境は閉じる**（P0 で足した）。`llama-server` は 167 個の環境変数を引数として読み、`LLAMA_ARG_TOOLS` は
+  シェル実行を含む組み込みツールを有効にする。渡すのは Windows の `SystemRoot` / `windir` / `TEMP` / `TMP` と鍵だけ。
+  引数は閉じた並び（`--offline` と `--cors-origins localhost` を含む。契約 9）
   - 守れないもの: 同じ利用者として動くプロセスは、ファイルも環境もメモリも読めるので鍵を取れる。鍵が塞ぐのはほかの利用者と
     ブラウザのページだけで、そう契約に書く（保証の範囲を広く書かない）
   - 鍵を付けると、接続テスト（Spec 68）と個体の呼び出しは同じ差し込み口を通る。差し込まない経路が残ると 401 で止まるので、
@@ -185,7 +188,9 @@
 - ローカルのモデルは単価表（Spec 41）に当たらないので、統計の被覆率から外れる。**単価を 0 で埋めるかは未決 8**
   （0 にすると「無料」と読めるが、電気代と時間は払っている）
 
-## 未決
+## 未決 → 決定（rev3・2026-12-21 利用者「推奨どおりで P0 へ」）
+
+10 個とも下の「推し」で決めた。10 は P0 の測定で `--api-key-file` か環境変数のどちらを使うかが決まる（P0 実測記録）。
 
 1. **サーバーの実行ファイルを実行時に取るか、インストーラーに同梱するか。** 推し = 実行時に取る（使わない村の配布物を太らせない。
    同梱すると MSI が 11.4 MB から約 40 MB）
@@ -200,25 +205,23 @@
    並列の個体が同じモデルを使うと直列に待つ）
 8. **統計の単価を 0 で埋めるか。** 推し = 埋めない（被覆率に「単価なし」として出る今の形のまま）
 9. **空き容量の crate。** 推し = `fs4`（`fuseforks-core` で +3 crate を測った）。`sysinfo` は測っていない
-10. **鍵の渡し方。** 推し = `--api-key-file`（`local_llm/run/` に書き、`/health` が 200 を返したら消す）。固定するビルドに無ければ
+10. **鍵の渡し方。** → **P0 で環境変数 `LLAMA_API_KEY` に決めた**（推しから動いた。P0 実測記録）。rev3 時点の推し = `--api-key-file`（`local_llm/run/` に書き、`/health` が 200 を返したら消す）。固定するビルドに無ければ
     環境変数 `LLAMA_ARG_API_KEY`。どちらも無ければ鍵を諦めるかを決め直す（D5。P0 で測る）
 
 ## Tasks
 
 ### P0 — 測定と契約
 
-- 3 OS で公式の配布物を取って展開し、`llama-server --jinja` が起動して `/health` に答えるか（macOS は reqwest で取ったファイルに
-  quarantine が付くか・Gatekeeper が止めるか / Linux は CI のランナーで依存が足りるか）
+- ~~3 OS で公式の配布物を取って展開し、`llama-server --jinja` が起動して `/health` に答えるか~~ → Windows と Linux（Docker）で起動した。
+  Linux は `libgomp1` が要る。**macOS は Mach-O を読んだだけで、quarantine と Gatekeeper は未実測**（P0 実測記録）
 - ~~GitHub の配布物のリダイレクト先のホスト名（D8）~~ → 測った（`release-assets.githubusercontent.com`。現況）
-- `--port 0` が使えるか（使えなければ空きを選んで渡す形の競合の扱い）/ `/props` でコンテキスト長と訓練長が読めるか /
-  起動の待ちの上限（モデルの大きさ別に `/health` まで何秒か）
-- **鍵の渡し方**（未決 10）: 固定するビルドで `--api-key-file` と `LLAMA_ARG_API_KEY` が効くか、鍵なしの要求が 401 になるか、
-  `/health` が鍵なしで答えるか（起動の待ちが鍵を要るかで変わる）
-- `{app_local_data_dir}` の 3 OS での実際のパス（D2）
-- 推奨リストの候補（0.6B〜4B 級）で、`fuseforks.log` の中央値の入力 39K の 1 周目にかかる時間
+- ~~`--port 0` / `/props` / 起動の待ちの上限~~ → 測った（`--port 0` は使わない・訓練長は `/v1/models`・上限 120 秒）
+- ~~鍵の渡し方（未決 10）~~ → 測った（環境変数 `LLAMA_API_KEY` に決めた・鍵なしは 401・`/health` だけ鍵なしで 200）
+- ~~`{app_local_data_dir}` の 3 OS での実際のパス（D2）~~ → ソースで確かめた
+- ~~推奨リストの候補（0.6B〜4B 級）で、中央値の入力 39K の 1 周目にかかる時間~~ → 0.6B で約 22 分。1.7B と 4B は 4K だけ測った
 - ~~空き容量の crate の依存の増え方（未決 9）/ `zip` と `tar` の増え方を `cargo tree` の一意 crate で~~ →
   測った（`fs4` +3 / `zip` +7 / `tar` +2。現況）。`sysinfo` を比べるなら残る
-- `data_contract.yaml` に `local_llm_contract` を凍結（D2〜D5 と D8 の不変条件。特に「sha256 が一致しなければ展開しない」
+- ~~`data_contract.yaml` に `local_llm_contract` を凍結~~ → 凍結した（不変条件 17。D2〜D5 と D8 の不変条件。特に「sha256 が一致しなければ展開しない」
   「保存する `baseUrl` は必ず失敗する値」「アプリの終了でサーバーを必ず止める」「鍵はメモリだけでコマンド行に出さない」
   「案内の文は画面が書く（`ErrorPayload` の印）」）。`ErrorPayload` の `localModel` も凍結する
 
@@ -254,6 +257,115 @@
   サーバーを手で殺して起こし直しも失敗させると、画面に「ローカルのモデル … のサーバーが起動していません」が出る
 - モデルが `%LOCALAPPDATA%` の下に置かれ、`%APPDATA%` の下には一覧も含めて何も置かれない
 - macOS と Linux は未確認になる見込み（次のタグの CI と実機で）
+
+## P0 実測記録（2026-12-21〜22）
+
+開発機（Ryzen 7 PRO 4750U・8 コア 16 スレッド・CPU のみ）。llama.cpp `b13557`。使い捨ての Python で撃ち、結果を写してから
+スクリプトは捨てた（scratchpad）。契約は `data_contract.yaml` の `local_llm_contract`（不変条件 17）・`ModelTemplate.localModel`・
+`ErrorPayload.localModel`・`headless_host_contract` の拒否 `LOCAL_MODEL_UNAVAILABLE`。
+
+### 配布物の中身
+
+| | Windows zip | macOS tar.gz | Linux tar.gz |
+|---|---|---|---|
+| digest（現況の表） | 一致 | 一致 | 一致 |
+| 項目 | 52（すべて通常ファイル・平ら） | 62（通常 43・**シンボリックリンク 18**・先頭 `llama-b13557/`） | 62（通常 51・**シンボリックリンク 10**・先頭 `llama-b13557/`） |
+| 展開後 | 72.7 MB | 46.2 MB | 63.4 MB |
+| 名前の異常（`..`・絶対・`\`・`:`） | なし | なし | なし |
+
+- **リンクは全部、同じ階層の素のファイル名を指す**（`libllama.so.1 -> libllama.so.1.2.0` など）。Linux の `llama-server` は
+  `RUNPATH = $ORIGIN`、macOS は依存が `@rpath/…1.dylib` + `rpath = @loader_path` なので、**リンクを作らずに展開すると起動しない**。
+  契約 4 で「同じ階層の素のファイル名で、行き先がアーカイブ内の通常ファイルに届くもの」だけ作る形にした
+- Windows の zip は CPU の命令セット別の `ggml-cpu-*.dll` を 15 本持ち、起動時に合うものを読む
+
+### Windows で起こしたサーバー
+
+- **`--port 0` は動く**が、選ばれたポートはログの 1 行「listening on http://localhost:63069」にしか出ない（`127.0.0.1` で
+  待ち受けていても表記は `localhost`）。ログの文面に寄りかからず、こちらで空きを選んで渡す（契約 11）
+- **鍵**: `--api-key-file` も環境変数も効いた。**環境変数の名前は `LLAMA_API_KEY`**（rev2 に書いた `LLAMA_ARG_API_KEY` ではない —
+  ヘルプの `(env: …)` で確かめた）。鍵ファイルは `/health` の 200 の後に消してもサーバーは鍵を覚えている。鍵はログに出ない
+  （両方の起動のログを全文検索して 0 件）
+- **鍵なし**: `/health` だけ 200、`/v1/models`・`/props`・`/slots`・`/metrics` は 401、誤った鍵も 401。起動の待ちは鍵なしで書ける
+- **環境を空にすると起動しない** — Winsock がソケットを作れず「couldn't bind HTTP server socket」で終わる。`SystemRoot` /
+  `windir` / `TEMP` / `TMP` を渡せば起動する（`run` の `PASSED_ENV` と同じ形。#98 の家族）
+- **引数で読める環境変数が 167 個ある**（ヘルプの `(env: …)` を数えた）。うち `LLAMA_ARG_TOOLS` は**シェル実行・ファイル書き込みを
+  含む組み込みツール**を、`LLAMA_ARG_UI_MCP_PROXY` は MCP の中継を、`LLAMA_ARG_HOST` は待ち受けのアドレスを、
+  `LLAMA_ARG_MODEL_URL` / `HF_TOKEN` は取得を変える。**利用者の環境を子へ引き継ぐと、こちらの引数の外で振る舞いが変わる**
+  → 環境は閉じる（契約 8）。`--offline` も付ける（ネットワークへ出ない）
+- **CORS の既定は `*` で、どの Origin にも `Access-Control-Allow-Origin` をそのまま返す**（起動時に llama.cpp 自身が
+  「no API key is set and CORS allows all origins」と警告する）。`--cors-origins localhost` を付けると、ほかの Origin は 403・
+  事前要求は ACAO なしの 200、Origin を付けないこちらの要求は 200。付ける（契約 9。鍵と二重の守り）
+- `/` は 415（この版の配布物は Web UI を配っていない）
+- **訓練長**は `/props` には無く、`/v1/models` の `data[0].meta.n_ctx_train`（鍵つき）にある（Qwen3-0.6B = 40,960）。
+  `/props` は `default_generation_settings.n_ctx`（いまの `-c`）と `total_slots` を返す
+- `--help` に `--tools`（`read_file` / `exec_shell_command` / `write_file` …）・`--ui-mcp-proxy`・`-hf` / `-mu`（取得）・
+  `--models-dir`（ルーター）がある。どれも渡さない（契約 9）
+
+### 起動の待ち（`/health` が 200 になるまで）
+
+| モデル | `-c` | 秒 |
+|---|---|---|
+| Qwen3-0.6B IQ4_XS | 4,096 | 1.2〜1.6 |
+| Qwen3-0.6B IQ4_XS（最初の読み込み） | 40,024 | 10.5 |
+| Qwen3-1.7B IQ4_XS | 5,120 | 1.3 |
+| Qwen3-4B-Instruct-2507 IQ4_XS | 5,120 | 2.2 |
+| Qwen3-0.6B（Linux・Docker の bind mount 越し） | 4,096 | 13.8〜15.2 |
+
+最初の読み込み（OS のファイルキャッシュに無い）と遅いディスクを見込んで、上限は 120 秒にした（契約 12）
+
+### 速さ（入力の処理。`/completion` の `timings`・`cache_prompt: false`）
+
+| モデル（IQ4_XS） | 入力 4K | 入力 16K | 入力 38K |
+|---|---|---|---|
+| Qwen3-0.6B | 167 tok/s（24 秒） | 55 tok/s（4 分 52 秒） | **29 tok/s（22 分）** |
+| Qwen3-0.6B `-fa on` | — | 72 tok/s（3 分 43 秒） | — |
+| Qwen3-1.7B | 116 tok/s（34 秒） | — | — |
+| Qwen3-4B-Instruct-2507 | 45 tok/s（89 秒） | — | — |
+
+- **入力が長いほど遅くなり、検証の「中央値の 39K に約 230 秒」（短い入力の 171 tok/s から割った値）は 6 倍外れていた。**
+  村の 1 周目の中央値（39K）は **0.6B でも入力の処理だけで約 22 分**。1.7B と 4B の長い入力は測っていない（1 時間を超える見込みで止めた）
+- 出力も入力が長いほど落ちる（0.6B で 10.9 → 1.8 → 1.4 tok/s）
+- flash attention を明示すると 16K で +31%。既定（auto）では CPU で有効にならない。引数に足すかは P1 で 3 OS を見てから
+- **帰結**: CPU のローカルモデルは「村の個体を置き換える」ものではない。プロンプトの小さい個体（Soul.md・スキル・MCP の少ない個体）か、
+  外へ送れない資料を読む個体向けで、D6 の速さの目安の文はこの表から書く。推奨リストは 0.6B / 1.7B / 4B の 3 段で、
+  4B は「入力 4K で 1 分半」と書く
+
+### Linux（Docker・`b13557` の `ubuntu-x64`）
+
+- 必要な glibc は 2.34、GLIBCXX は 3.4.30（Ubuntu 22.04 以降・Debian 12 で足りる）
+- **最小のコンテナでは起動しない**: Ubuntu 22.04 / 24.04 は `libgomp.so.1` が無い、Debian 12 slim は加えて `libssl.so.3` /
+  `libcrypto.so.3` が無い。入れると起動し `/health` まで 14〜15 秒。デスクトップの環境に入っているかは測っていない
+  → 起動できなかったときは `server.log` の「error while loading shared libraries: X」から名前を取り、`missing_library` で名指しする
+  （契約 14）。deb / rpm の依存に足すのは採らない（使わない人の依存が増える = Goal 4）
+- `env -i`（空の環境）で起動した。`LD_LIBRARY_PATH` は要らない（RUNPATH が `$ORIGIN`）
+
+### macOS（Mach-O を読んだだけ。実機では動かしていない）
+
+- 全部の実行ファイルとライブラリが **ad-hoc 署名の arm64**（コード署名はあるが証明書の署名は無い）。最低 OS は **macOS 13.3**
+  （`LC_BUILD_VERSION`。SDK 26.5）
+- `/usr/lib/librdma.dylib` を参照するが**弱い参照**なので、無い OS でも読み込みは落ちない
+- システムの依存は Foundation / Metal / MetalKit / CoreFoundation / Security / libc++ / libSystem / libobjc だけ
+- **未実測**: reqwest で書いたファイルに `com.apple.quarantine` が付くか、Gatekeeper が ad-hoc 署名の実行ファイルを止めるか。
+  付いても外して通す経路は作らない（契約 17）。P1 で手動の workflow（`verify-*.yml` と同じ形）を足して macOS のランナーで見るか、
+  P4 と次のタグの CI で見る
+
+### `{app_local_data_dir}` の場所（Tauri 2.11.5 の `path/desktop.rs` と `dirs` 6.0.0 のソース）
+
+| OS | 場所 | `{app_data_dir}` との関係 |
+|---|---|---|
+| Windows | `%LOCALAPPDATA%\jp.outcasts.fuseforks`（今は `EBWebView\` だけがある） | 別（Roaming） |
+| macOS | `~/Library/Application Support/jp.outcasts.fuseforks` | 同じ |
+| Linux | `$XDG_DATA_HOME` か `~/.local/share` の下の `jp.outcasts.fuseforks` | 同じ |
+
+macOS と Linux では `world.json` などの棚と同じフォルダに `local_llm/` ができる。今の棚に同じ名前のものは無い
+
+### P0 で決めたこと（rev3 の決定から動いたもの）
+
+- **未決 10（鍵の渡し方）は環境変数 `LLAMA_API_KEY` にした**（推しは `--api-key-file` だった）。どちらも効いたが、ファイルは書いてから
+  消すまでの間にアプリが落ちると鍵が残る。プロセスの環境はファイルと同じく同じ利用者にしか読めない（Linux の `/proc/<pid>/environ` は
+  所有者だけ。コマンド行と違う）ので、守れる範囲は同じでディスクに残らない
+- `--cors-origins localhost` と `--offline` を引数に、子の環境を閉じることを契約に足した（rev3 の D5 には無かった）
+- 未決 3（CPU 版か GPU 版か）は CPU 版で始める。Vulkan 版はこの P0 で測っていない（決定は変えない）
 
 ## Notes
 

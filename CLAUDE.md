@@ -9353,7 +9353,13 @@ FSF の立場では派生物で逃げられず、MPL 2.0 にすれば**ファイ
 ## Spec の状態
 
 - [Spec 86](specs/86_local-llm-download.md)（ローカル LLM をダウンロードしてモデルとして登録する — `llama-server` を子プロセスで起こし、今の互換ワイヤで繋ぐ）:
-  **Draft rev2**（2026-12-21 起票 → 同日 rev2。査読はまだ・未決 10）。起点は利用者 —「Ember のように Local LLM をダウンロードしてモデルとして登録したい」。
+  **rev3・未決 0 → P0 完了**（2026-12-21 起票 → rev2 → rev3 = 利用者「推奨どおりで P0 へ」→ 2026-12-22 P0 = `local_llm_contract` を不変条件 17 で凍結。
+  記録は Spec の「P0 実測記録」。次は P1。**P0 で動いたこと**: 鍵は環境変数 `LLAMA_API_KEY`（推しの鍵ファイルから変えた。rev2 の名前 `LLAMA_ARG_API_KEY` は誤り）/
+  `llama-server` は 167 個の環境変数を引数として読み、`LLAMA_ARG_TOOLS` はシェル実行を含む組み込みツールを有効にするので子の環境を閉じる
+  （Windows は `SystemRoot` が無いと bind に失敗）/ `--offline` と `--cors-origins localhost`（既定の CORS は `*`）/ tar のシンボリックリンクを
+  作らないと Linux と macOS で起動しない / Linux は `libgomp1` が要る（`missing_library` で名指し）/ macOS は ad-hoc 署名・最低 13.3、
+  quarantine と Gatekeeper は未実測 / **速さは長い入力で崩れる** — 0.6B で入力 4K は 167 tok/s・16K は 55・38K は 29 tok/s = 1 周目の中央値に約 22 分
+  （下の「約 230 秒」は短い入力の速さから割った値で 6 倍外れていた）。以下は rev2 時点の記録）。起点は利用者 —「Ember のように Local LLM をダウンロードしてモデルとして登録したい」。
   別セッションの検証（ブランチ `probe/local-llm` `4589ea0`・`probes/local-llm/FINDINGS.md`）で、HF から GGUF を取り sha256 を確かめ、
   `llama-server --jinja` を子プロセスで起こして本物の `HttpLlmBackend` + `OpenAiCompat` でツールの往復が通った（ワイヤは無改変）。
   Ember の形（`llama-cpp-2` をアプリにリンク）は +47 crate・C++・ツール呼び出しを自前で書くので採らない。骨格 = 置き場は端末の棚
