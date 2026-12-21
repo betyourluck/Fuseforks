@@ -8021,7 +8021,8 @@ conversation_termination:
          `runtime/<llama.cpp の版>/` / 一覧 `models.json` / サーバーのログ `server.log`。村 (workspace) には
          置かない。`bake` は写さない。`%APPDATA%` (Roaming) には何も置かない
       2. **テンプレートは参照だけを持つ**: `ModelTemplate.localModel: { repo, file } | null`。`Some` のとき
-         provider は open_ai_compat、credential は not_required に固定し、保存する baseUrl は必ず失敗する値
+         provider は open_ai_compat、credential は not_required に固定し (**固定するのは保存の入口
+         `World::upsert_template` の 1 箇所** — P2。画面の下書きに任せない)、保存する baseUrl は必ず失敗する値
          `http://127.0.0.1:0/v1` (欄を知らない旧版で開いても、たまたま同じポートに居る別のプロセスへ送らない)。
          呼び出しの URL と鍵は、呼び出しの直前に 1 箇所でメモリの表から差し込む (接続テストも同じ口を通る)
       3. **サーバーの実行ファイルは版・アセット名・sha256 を OS ごとにコードの定数で固定する** (最新を追わない)。
@@ -8070,8 +8071,17 @@ conversation_termination:
      17. **macOS は quarantine の属性を外さない。** 配布物は ad-hoc 署名の arm64・最低 macOS 13.3・`librdma` は
          弱い参照 (P0 で Mach-O を読んだ)。reqwest で書いたファイルに属性が付くかと Gatekeeper が止めるかは
          未実測 (P4 / CI)。止められたら `start_failed` で名指しし、属性を外して通す経路は作らない
+     18. **取得は同時に 1 つ。進みと結末はホストが持つ** (P2。`local_llm::manage::LocalModels`)。モデルを取るとき
+         推論サーバーが無ければ先に取る。画面を閉じても続き、アプリの終了で取り消して `.partial` を消す。異常終了で
+         残った `.partial` は、次に取得を始めるときに消す。画面へは `local-llm://download` に
+         `LocalDownload | null = { model | null, step: runtime|model, state: running|done|failed, done, total | null,
+         failure | null }` を流す (最後の値だけを運ぶ `watch` なので溜まらない)。`failure.reason` は閉じた 13 値で、
+         文は画面が書く (14 と同じ規律。OS と接続先の原文だけ `detail` に添える)
+     19. **一覧 (`models.json`) は書く直前に読み直す** (P2)。取得は数分かかるので、始める前に読んだ写しを書き戻すと、
+         その間に消したモデルが一覧へ戻る
+     20. **動いているサーヴァントが使っているモデルは消せない** (P2。`in_use`)。消す前にそのサーバーを止める
 
-    計器: `local llm download: repo=… file=… bytes=… secs=… outcome=ok|sha_mismatch|cancelled|no_space|host_refused|http_<code>|io`
+    計器: `local llm download: repo=… file=… bytes=… secs=… outcome=ok|sha_mismatch|cancelled|no_space|host_refused|file_not_found|http_<code>|io`
     / `local llm runtime: version=… outcome=ok|sha_mismatch|bad_archive|…` / `local llm server: model=… event=start|ready|stop|crash|bind_retry port=… ms=…`。
     鍵・URL のクエリ・モデルの本文は書かない
 

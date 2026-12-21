@@ -9353,11 +9353,15 @@ FSF の立場では派生物で逃げられず、MPL 2.0 にすれば**ファイ
 ## Spec の状態
 
 - [Spec 86](specs/86_local-llm-download.md)（ローカル LLM をダウンロードしてモデルとして登録する — `llama-server` を子プロセスで起こし、今の互換ワイヤで繋ぐ）:
-  **rev3・未決 0 → P1 完了**（2026-12-21 起票 → rev2 → rev3 = 利用者「推奨どおりで P0 へ」→ 2026-12-22 P0 = `local_llm_contract` を不変条件 17 で凍結 →
+  **rev3・未決 0 → P2 完了**（2026-12-21 起票 → rev2 → rev3 = 利用者「推奨どおりで P0 へ」→ 2026-12-22 P0 = `local_llm_contract` を不変条件 17 で凍結 →
   同日 P1 = コアの `llm/local.rs`（呼び出しのたびに URL と鍵を引く）とホストの `local_llm/`（取得・展開・サーバー）・GUI の配線。
   **P1 で足したこと**: `127.0.0.1` への要求はプロキシを通さない（reqwest の既定はシステムのプロキシに従う）/ サーバーは最初の呼び出しで起こす /
   モデルの置き場は `models/<owner>/<name>/`。結合 15 本・変異 7 つのうち 6 つは予測どおり（M7 は二重の網で生き残った）。Linux は Docker で通した。
-  記録は Spec の「P0 実測記録」「P1 実装記録」。次は P2（画面）。**P0 で動いたこと**: 鍵は環境変数 `LLAMA_API_KEY`（推しの鍵ファイルから変えた。rev2 の名前 `LLAMA_ARG_API_KEY` は誤り）/
+  → 同日 P2 = 画面（モデル登録の左下「ローカルモデル…」→ `LocalModelsPane.vue`・取得を 1 つずつ走らせて進みを持つホストの `local_llm/manage.rs`・IPC 5 本と
+  イベント `local-llm://download`・`formatError` の `localModel` の腕・閉じる確認の 1 行・辞書 3 言語）。**P1 の穴を 4 つ直した** — 一覧を取得の前に読んで後に書いており、
+  取得中に消したモデルが戻る / 提供元・接続先・認証の固定が画面任せ（→ `World::upsert_template`）/ 異常終了で GB 単位の `.partial` が残る / tree API を待つ間は取り消せない。
+  本物の GitHub と Hugging Face から取って起動・応答まで Windows で通した（P1 のテストはスタブだけだった）。変異 12 とも予測どおり。**Tauri の窓での操作は未確認**。
+  記録は Spec の「P0 実測記録」「P1 実装記録」「P2 実装記録」。次は P3（台帳 — DETAIL・README・PRIVACY）→ P4（実機）。**P0 で動いたこと**: 鍵は環境変数 `LLAMA_API_KEY`（推しの鍵ファイルから変えた。rev2 の名前 `LLAMA_ARG_API_KEY` は誤り）/
   `llama-server` は 167 個の環境変数を引数として読み、`LLAMA_ARG_TOOLS` はシェル実行を含む組み込みツールを有効にするので子の環境を閉じる
   （Windows は `SystemRoot` が無いと bind に失敗）/ `--offline` と `--cors-origins localhost`（既定の CORS は `*`）/ tar のシンボリックリンクを
   作らないと Linux と macOS で起動しない / Linux は `libgomp1` が要る（`missing_library` で名指し）/ macOS は ad-hoc 署名・最低 13.3、

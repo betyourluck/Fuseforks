@@ -66,6 +66,7 @@ import { pendingWaveCount } from "./lib/wavesBadge";
 import { TOUR_DONE_KEY, shouldShowTour } from "./lib/tour";
 import { askConfirm } from "./composables/useConfirm";
 import { useJudgeDialog } from "./composables/useJudgeDialog";
+import { listenLocalDownloads, useLocalModels } from "./composables/useLocalModels";
 import { useOrchestrator } from "./composables/useOrchestrator";
 import { usePaneLayout } from "./composables/usePaneLayout";
 import { useUiSettings } from "./composables/useUiSettings";
@@ -235,6 +236,7 @@ async function confirmExit(): Promise<boolean> {
   const lines = closeConfirmLines({
     runningAgents: state.agents.filter((a) => a.status === "running").length,
     mcpListening: state.mcpHost?.listening === true,
+    downloading: downloading.value,
   });
   return askConfirm({
     title: t("closeConfirm.title"),
@@ -293,6 +295,10 @@ async function onTrayQuit(): Promise<void> {
 }
 
 let unlistenTrayQuit: (() => void) | null = null;
+
+/** ローカルのモデルの取得の進み（Spec 86）。閉じる確認が読むので、ダイアログを開いていなくても聴く。 */
+const { downloading } = useLocalModels();
+let unlistenLocalDownloads: (() => void) | null = null;
 
 async function registerTrayQuit(): Promise<void> {
   unlistenTrayQuit = await listen(TRAY_QUIT_EVENT, () => void onTrayQuit());
@@ -369,6 +375,9 @@ onMounted(() => {
   // 失敗しても画面は使える（確認が付かないだけ）。閉じられなくなるほうが害が大きい。
   void registerCloseGuard().catch(() => undefined);
   void registerTrayQuit().catch(() => undefined);
+  void listenLocalDownloads()
+    .then((stop) => (unlistenLocalDownloads = stop))
+    .catch(() => undefined);
   window.addEventListener("keydown", onNavKey);
   window.addEventListener("keydown", onFocusChatKey);
   window.addEventListener("keydown", onShortcutsKey);
@@ -377,6 +386,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   unlistenCloseRequested?.();
   unlistenTrayQuit?.();
+  unlistenLocalDownloads?.();
   window.removeEventListener("keydown", onNavKey);
   window.removeEventListener("keydown", onFocusChatKey);
   window.removeEventListener("keydown", onShortcutsKey);

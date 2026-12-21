@@ -9,11 +9,13 @@
 import { computed, ref, watch } from "vue";
 import { dialogSizeClass } from "../lib/dialogSize";
 import DialogSizeButton from "./DialogSizeButton.vue";
+import LocalModelsPane from "./LocalModelsPane.vue";
 import { useI18n } from "vue-i18n";
 
 import * as ipc from "../lib/ipc";
 import { formatError } from "../lib/errorText";
 import { parsePriceInput, todayIsoDate } from "../lib/priceInput";
+import { localTemplateDraft, sameModel } from "../lib/localModels";
 import { idTakenByAnother, isTemplateDirty } from "../lib/templateDraft";
 import { probeBlockedKey, probeFinishKey, probeView } from "../lib/templateProbe";
 import {
@@ -23,8 +25,9 @@ import {
   suggestsResponses,
 } from "../lib/providerSkills";
 import { askConfirm } from "../composables/useConfirm";
+import { useLocalModels } from "../composables/useLocalModels";
 import { useOrchestrator } from "../composables/useOrchestrator";
-import type { Effort, ErrorPayload, ModelTemplate, ModelTemplateId, Provider, TemplateProbe } from "../types";
+import type { Effort, ErrorPayload, LocalModelRef, ModelTemplate, ModelTemplateId, Provider, TemplateProbe } from "../types";
 
 const emit = defineEmits<{ (e: "close"): void }>();
 
@@ -529,6 +532,7 @@ function blank(): ModelTemplate {
 
 function edit(template: ModelTemplate): void {
   clearProbe();
+  showLocal.value = false;
   selectedId.value = template.id;
   draft.value = { ...template };
   creating.value = false;
@@ -536,10 +540,50 @@ function edit(template: ModelTemplate): void {
 
 function create(): void {
   clearProbe();
+  showLocal.value = false;
   draft.value = blank();
   selectedId.value = null;
   creating.value = true;
 }
+
+/** 右側に「ローカルモデル」（Spec 86 P2）を出しているか。テンプレートの編集とは同時に出さない。 */
+const showLocal = ref(false);
+/** ダウンロードの欄へ先に入れておくモデル（テンプレートが指しているのに、この端末に無いもの）。 */
+const wantedModel = ref<LocalModelRef | null>(null);
+
+function openLocalModels(wanted: LocalModelRef | null): void {
+  clearProbe();
+  wantedModel.value = wanted;
+  draft.value = null;
+  selectedId.value = null;
+  creating.value = false;
+  showLocal.value = true;
+}
+
+/** 入れたモデルから新規の下書きを作る。**保存は人が押す。** */
+function createFromLocal(model: LocalModelRef): void {
+  create();
+  draft.value = localTemplateDraft(
+    blank(),
+    model,
+    state.templates.map((t) => t.id),
+  );
+}
+
+const { view: localView, refresh: refreshLocal } = useLocalModels();
+watch(
+  () => draft.value?.localModel?.file,
+  (file) => {
+    // 一覧が読めなくても編集は続けられる（この端末に無い、とは言わない）。
+    if (file) void refreshLocal().catch(() => {});
+  },
+);
+/** 下書きが指すモデルが、この端末に無い（別の端末で作った村・消したモデル）。読めるまでは言わない。 */
+const localModelMissing = computed(() => {
+  const model = draft.value?.localModel;
+  if (!model || !localView.value || localView.value.catalogError) return false;
+  return !localView.value.models.some((m) => m.present && sameModel(m, model));
+});
 
 /**
  * 接続テスト（Spec 68）の結果。**押したテンプレートに結び付け**、保存済みの値が変わる契機
@@ -751,13 +795,26 @@ const maximized = ref(false);
             {{ $t("modelTemplate.empty") }}
           </li>
         </ul>
+        <button
+          class="border-t border-line px-3 py-2 text-left text-[11px] hover:text-accent"
+          :class="showLocal ? 'bg-surface-2 text-accent' : 'text-ink-dim'"
+          @click="openLocalModels(null)"
+        >
+          {{ $t("localModels.open") }}
+        </button>
       </div>
 
       <!-- 編集フォーム -->
       <div class="flex min-w-0 flex-1 flex-col">
         <header class="flex items-center border-b border-line px-3 py-2 text-xs">
           <h3 class="flex-1 truncate font-semibold">
-            {{ draft ? draft.name : (current?.name ?? $t("modelTemplate.selectPrompt")) }}
+            {{
+              showLocal
+                ? $t("localModels.title")
+                : draft
+                  ? draft.name
+                  : (current?.name ?? $t("modelTemplate.selectPrompt"))
+            }}
           </h3>
           <DialogSizeButton v-model="maximized" />
           <button class="px-1 text-ink-dim hover:text-ink" @click="emit('close')">
@@ -765,7 +822,9 @@ const maximized = ref(false);
           </button>
         </header>
 
-        <div v-if="draft" class="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 text-[12px]">
+        <LocalModelsPane v-if="showLocal" :wanted="wantedModel" @create-template="createFromLocal" />
+
+        <div v-else-if="draft" class="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 text-[12px]">
           <div class="grid grid-cols-[128px_minmax(0,1fr)] items-center gap-x-3 gap-y-2.5">
             <label class="text-ink-dim">{{ $t("modelTemplate.id") }}</label>
             <div>
@@ -794,8 +853,31 @@ const maximized = ref(false);
               class="rounded border border-line bg-surface-0 px-2 py-1 outline-none focus:border-accent"
             />
 
-            <label class="text-ink-dim">base URL</label>
-            <div>
+            <!--
+              ローカルのモデル（Spec 86）。接続先・プロトコル・鍵はコアが固定するので出さない
+              （選べる形で出すと、選んだ値が黙って捨てられる）。
+            -->
+            <template v-if="draft.localModel">
+              <label class="text-ink-dim">{{ $t("modelTemplate.localModel") }}</label>
+              <div class="min-w-0" data-local-template>
+                <p class="break-all font-mono text-[11px]">
+                  {{ draft.localModel.repo }}/{{ draft.localModel.file }}
+                </p>
+                <p v-if="localModelMissing" class="mt-1 text-[11px] text-warn">
+                  {{ $t("modelTemplate.localModelMissing") }}
+                  <button
+                    class="ml-1 underline hover:text-ink"
+                    @click="openLocalModels(draft.localModel)"
+                  >
+                    {{ $t("modelTemplate.localModelGet") }}
+                  </button>
+                </p>
+                <p class="mt-1 text-[11px] text-ink-dim">{{ $t("modelTemplate.localModelHint") }}</p>
+              </div>
+            </template>
+
+            <label v-if="!draft.localModel" class="text-ink-dim">base URL</label>
+            <div v-if="!draft.localModel">
               <input
                 v-model="draft.baseUrl"
                 placeholder="https://api.openai.com/v1"
@@ -823,8 +905,9 @@ const maximized = ref(false);
               class="rounded border border-line bg-surface-0 px-2 py-1 font-mono outline-none focus:border-accent"
             />
 
-            <label class="text-ink-dim">{{ $t("modelTemplate.protocol") }}</label>
+            <label v-if="!draft.localModel" class="text-ink-dim">{{ $t("modelTemplate.protocol") }}</label>
             <select
+              v-if="!draft.localModel"
               :value="draft.provider"
               class="rounded border border-line bg-surface-0 px-2 py-1 outline-none focus:border-accent"
               @change="
@@ -844,12 +927,12 @@ const maximized = ref(false);
               警告色にしないのは、いまの設定が壊れているわけではないため
               （stranded は「効かない設定が残っている」で、こちらは「もっと使える」）。
             -->
-            <div v-if="responsesHint" class="col-span-2 -mt-1 text-[11px] text-ink-dim">
+            <div v-if="responsesHint && !draft.localModel" class="col-span-2 -mt-1 text-[11px] text-ink-dim">
               {{ $t("modelTemplate.responsesHint") }}
             </div>
 
-            <label class="text-ink-dim">{{ $t("modelTemplate.apiKey") }}</label>
-            <div>
+            <label v-if="!draft.localModel" class="text-ink-dim">{{ $t("modelTemplate.apiKey") }}</label>
+            <div v-if="!draft.localModel">
               <div class="flex gap-2">
                 <input
                   v-model="secretInput"
@@ -1347,7 +1430,10 @@ const maximized = ref(false);
             </template>
           </div>
 
-          <p class="rounded border border-line bg-surface-0 p-2 text-[11px] text-ink-dim">
+          <p
+            v-if="!draft.localModel"
+            class="rounded border border-line bg-surface-0 p-2 text-[11px] text-ink-dim"
+          >
             {{ $t("modelTemplate.keyStoreBefore")
             }}<strong class="text-ink">{{ $t("modelTemplate.keyStoreStrong") }}</strong
             >{{ $t("modelTemplate.keyStoreAfter") }}

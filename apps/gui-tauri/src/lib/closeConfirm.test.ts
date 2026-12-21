@@ -12,14 +12,14 @@ describe("closeConfirmLines", () => {
   it("何も走っていなくても、前置きと予定は必ず出る", () => {
     // **予定が止まる事実は稼働状態に依らない。** しかも終了すれば予定は発火せず、
     // その事実は他のどの画面にも出ていない（トレイに隠れている間は終了していない）。
-    expect(keys({ runningAgents: 0, mcpListening: false })).toEqual([
+    expect(keys({ runningAgents: 0, mcpListening: false, downloading: false })).toEqual([
       "closeConfirm.lead",
       "closeConfirm.schedules",
     ]);
   });
 
   it("稼働中が居るときだけ、その行が件数つきで挟まる", () => {
-    const lines = closeConfirmLines({ runningAgents: 3, mcpListening: false });
+    const lines = closeConfirmLines({ runningAgents: 3, mcpListening: false, downloading: false });
     expect(lines).toContainEqual({
       key: "closeConfirm.running",
       params: { count: 3 },
@@ -28,21 +28,27 @@ describe("closeConfirmLines", () => {
 
   it("0 体を「0 体です」と書かない", () => {
     // 失われないものを並べても判断の材料にならない。
-    expect(keys({ runningAgents: 0, mcpListening: false })).not.toContain(
+    expect(keys({ runningAgents: 0, mcpListening: false, downloading: false })).not.toContain(
       "closeConfirm.running",
     );
   });
 
   it("扉は開いているときだけ書く（対で見る）", () => {
     // 片方だけを見ると、常に出す実装でも常に出さない実装でも通る。
-    expect(keys({ runningAgents: 0, mcpListening: true })).toContain("closeConfirm.mcp");
-    expect(keys({ runningAgents: 0, mcpListening: false })).not.toContain("closeConfirm.mcp");
+    expect(keys({ runningAgents: 0, mcpListening: true, downloading: false })).toContain("closeConfirm.mcp");
+    expect(keys({ runningAgents: 0, mcpListening: false, downloading: false })).not.toContain("closeConfirm.mcp");
   });
 
-  it("全部当てはまると 4 行、順序は前置き → 稼働 → 扉 → 予定", () => {
-    expect(keys({ runningAgents: 2, mcpListening: true })).toEqual([
+  it("取得の途中なら、取り消されることを書く（対で見る）", () => {
+    expect(keys({ runningAgents: 0, mcpListening: false, downloading: true })).toContain("closeConfirm.download");
+    expect(keys({ runningAgents: 0, mcpListening: false, downloading: false })).not.toContain("closeConfirm.download");
+  });
+
+  it("全部当てはまるときの順序は前置き → 稼働 → 取得 → 扉 → 予定", () => {
+    expect(keys({ runningAgents: 2, mcpListening: true, downloading: true })).toEqual([
       "closeConfirm.lead",
       "closeConfirm.running",
+      "closeConfirm.download",
       "closeConfirm.mcp",
       "closeConfirm.schedules",
     ]);
@@ -52,8 +58,8 @@ describe("closeConfirmLines", () => {
     // 訳の漏れは fallback で画面に出ず、テストでしか見えない
     // （i18n の鍵集合一致テストと同じ性質）。
     const all = new Set([
-      ...keys({ runningAgents: 1, mcpListening: true }),
-      ...keys({ runningAgents: 0, mcpListening: false }),
+      ...keys({ runningAgents: 1, mcpListening: true, downloading: true }),
+      ...keys({ runningAgents: 0, mcpListening: false, downloading: false }),
     ]);
     for (const key of all) {
       const leaf = key.split(".")[1];

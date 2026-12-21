@@ -21,6 +21,8 @@ export interface CloseState {
   runningAgents: number;
   /** MCP の扉が実際に開いているか。**設定が ON かどうかではない。** */
   mcpListening: boolean;
+  /** ローカルのモデルを取っている最中か。途中からの再開は無いので、GB 単位の取得が最初からになる（Spec 86）。 */
+  downloading: boolean;
 }
 
 /** 1 行ぶんの表示指示。 */
@@ -40,6 +42,9 @@ export function closeConfirmLines(state: CloseState): CloseConfirmLine[] {
   const lines: CloseConfirmLine[] = [{ key: "closeConfirm.lead" }];
   if (state.runningAgents > 0) {
     lines.push({ key: "closeConfirm.running", params: { count: state.runningAgents } });
+  }
+  if (state.downloading) {
+    lines.push({ key: "closeConfirm.download" });
   }
   if (state.mcpListening) {
     lines.push({ key: "closeConfirm.mcp" });

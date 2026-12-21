@@ -167,7 +167,84 @@ export interface ErrorPayload {
    * （2026-11-21）。コアは秒数だけを運び、文にするのは `formatError`（表示の言語で延ばす欄の名前を添える）。
    */
   timeoutSecs: number | null;
+  /**
+   * ローカルのモデルのサーバーを使えなかったときの印（Spec 86）。それ以外は `null`。
+   * コアは名前と理由だけを運び、文にするのは `formatError`（表示の言語で次の手を添える）。
+   */
+  localModel: LocalModelNotice | null;
 }
+
+/** ローカルのモデルを使えない理由。コアの `LocalModelReason` の写し。 */
+export type LocalModelReason =
+  | "not_running"
+  | "start_failed"
+  | "missing_runtime"
+  | "missing_model"
+  | "missing_library";
+
+/** `ErrorPayload.localModel` の中身。 */
+export interface LocalModelNotice {
+  /** モデルの呼び名（`repo/file`）。 */
+  model: string;
+  reason: LocalModelReason;
+}
+
+/** この端末のモデルへの参照（Spec 86）。Hugging Face の repo とファイル名。 */
+export interface LocalModelRef {
+  repo: string;
+  file: string;
+}
+
+/** 取得が止まった理由と、文に要る数。ホストの `DownloadFailure` の写し。 */
+export interface LocalDownloadFailure {
+  reason: (typeof import("./lib/localModels").DOWNLOAD_FAILURES)[number];
+  status: number | null;
+  need: number | null;
+  available: number | null;
+  /** OS や接続の原文。 */
+  detail: string | null;
+}
+
+/** 取得 1 回の今の姿（イベント `local-llm://download` と同じ形）。 */
+export interface LocalDownload {
+  /** 推論サーバーだけを取るときは `null`。 */
+  model: LocalModelRef | null;
+  step: "runtime" | "model";
+  state: "running" | "done" | "failed";
+  done: number;
+  total: number | null;
+  failure: LocalDownloadFailure | null;
+}
+
+/** 入れたモデル 1 つの今の姿。 */
+export interface LocalModelView extends LocalModelRef {
+  sha256: string;
+  bytes: number;
+  /** ファイルがあるか（一覧にあって手で消された形を名指しする）。 */
+  present: boolean;
+  /** サーバーが動いているか。 */
+  running: boolean;
+  /** 動いているサーヴァントが使っているか（使っている間は消せない）。 */
+  inUse: boolean;
+}
+
+/** ローカルのモデルの画面が読む全体。 */
+export interface LocalLlmView {
+  /** この OS 向けの推論サーバーが無ければ `null`。 */
+  runtime: { version: string; bytes: number; installed: boolean } | null;
+  models: LocalModelView[];
+  catalogError: string | null;
+  download: LocalDownload | null;
+}
+
+/** 取得を始めた結果。 */
+export type LocalDownloadStart = "started" | (typeof import("./lib/localModels").START_REFUSALS)[number];
+
+/** モデルをごみ箱へ送った結果。 */
+export type LocalModelTrash =
+  | { outcome: "trashed" }
+  | { outcome: "in_use" }
+  | { outcome: "failed"; detail: string };
 
 /** モデルテンプレートの接続テスト（Spec 68）の失敗の分類。`template_probe.rs` の `ProbeFailure` の写し。 */
 export type ProbeFailure =
@@ -710,6 +787,11 @@ export interface ModelTemplate {
   cacheWrite1hPerMtok: number | null;
   /** **この単価が正しいと信じられる時点**（取得なら表の日付、手入力ならその日）。 */
   pricingAsOf: string | null;
+  /**
+   * この端末のモデルを使うときの参照（Spec 86）。使わないテンプレートでは欄ごと無い（コアが書き出さない）。
+   * あるとき `baseUrl` / `provider` / `credential` はコアが保存のときに固定するので、画面は出さない。
+   */
+  localModel?: LocalModelRef | null;
 }
 
 /**

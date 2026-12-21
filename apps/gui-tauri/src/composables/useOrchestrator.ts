@@ -1020,6 +1020,7 @@ async function initialize(): Promise<void> {
           retryAfterSecs: null,
           imagesRejected: false,
           timeoutSecs: null,
+          localModel: null,
         } satisfies ErrorPayload;
       }
       if (boot.ready) break;

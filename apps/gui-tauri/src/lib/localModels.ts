@@ -1,0 +1,160 @@
+import type { LocalDownload, LocalDownloadFailure, LocalModelRef, ModelTemplate, ModelTemplateId } from "../types";
+
+/**
+ * ローカルのモデル（Spec 86 P2）の画面側の規則。訳語ではなく**辞書の鍵**を返す（純関数は i18n を知らない）。
+ */
+
+/** 推奨のモデル 1 つ。 */
+export interface RecommendedModel extends LocalModelRef {
+  /** 表示名（モデルの呼び名なので訳さない）。 */
+  label: string;
+  /** 大きさ（バイト。2026-12-22 に Hugging Face の tree API で確かめた）。 */
+  bytes: number;
+  /** 入力 4,000 トークンの処理にかかった秒数（Spec 86 の「P0 実測記録」。開発機の CPU）。 */
+  secondsPer4k: number;
+}
+
+/**
+ * 推奨リスト（小さい順）。**P0 で速さを測った 3 つだけ** — 測っていないモデルに目安の数字は書けない。
+ * sha256 はここに書かない（取るたびに tree API から引く — `local_llm_contract` 5）。
+ */
+export const RECOMMENDED: readonly RecommendedModel[] = [
+  {
+    label: "Qwen3 0.6B",
+    repo: "unsloth/Qwen3-0.6B-GGUF",
+    file: "Qwen3-0.6B-IQ4_XS.gguf",
+    bytes: 367_804_096,
+    secondsPer4k: 24,
+  },
+  {
+    label: "Qwen3 1.7B",
+    repo: "unsloth/Qwen3-1.7B-GGUF",
+    file: "Qwen3-1.7B-IQ4_XS.gguf",
+    bytes: 1_010_383_424,
+    secondsPer4k: 34,
+  },
+  {
+    label: "Qwen3 4B Instruct 2507",
+    repo: "unsloth/Qwen3-4B-Instruct-2507-GGUF",
+    file: "Qwen3-4B-Instruct-2507-IQ4_XS.gguf",
+    bytes: 2_270_751_840,
+    secondsPer4k: 89,
+  },
+];
+
+/** 同じモデルか。 */
+export function sameModel(a: LocalModelRef, b: LocalModelRef): boolean {
+  return a.repo === b.repo && a.file === b.file;
+}
+
+/**
+ * Hugging Face のファイルのページ（`/blob/`）かダウンロード（`/resolve/`）の URL を repo とファイル名へ割る。
+ * 違う形なら `null`。取るのは常に `main` なので、ほかの枝の URL は受けない（黙って別の版を取らない）。
+ */
+export function parseModelUrl(text: string): LocalModelRef | null {
+  const found = /^https:\/\/huggingface\.co\/([^/?#]+\/[^/?#]+)\/(?:blob|resolve)\/main\/([^/?#]+\.gguf)(?:[?#].*)?$/i.exec(
+    text.trim(),
+  );
+  return found ? { repo: found[1], file: found[2] } : null;
+}
+
+/** 大きさ（10 進。Hugging Face の表示と同じ数え方）。 */
+export function formatSize(bytes: number): string {
+  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(2)} GB`;
+  return `${Math.max(1, Math.round(bytes / 1e6))} MB`;
+}
+
+/**
+ * 「このモデルでテンプレートを作る」の下書き。`base` は新規の下書き（`blank()`）で、変える欄だけを上書きする。
+ *
+ * - **コンテキスト長 16,384** — 大きくするほど最初に確保するメモリが増え、CPU では入力が長いほど遅い。プロンプトの
+ *   小さいサーヴァント向けの値で、足りなければ利用者が上げる
+ * - **タイムアウト 30 分** — 0.6B でも入力 16K の処理に約 5 分かかる（P0 実測）。外の接続先の既定 300 秒では、
+ *   動いているのに切れる
+ * - **試行 1 回** — 待ちきれずに切った要求を頭からやり直しても、同じだけ待つ
+ *
+ * 接続先・プロトコル・鍵は保存の入口（コア）が固定するので、ここでは決めない。
+ */
+export function localTemplateDraft(
+  base: ModelTemplate,
+  model: LocalModelRef,
+  existingIds: readonly ModelTemplateId[],
+): ModelTemplate {
+  const stem = model.file.replace(/\.gguf$/i, "");
+  const slug = stem.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+  const first = `local_${slug}`;
+  let id = first;
+  for (let n = 2; existingIds.includes(id); n += 1) id = `${first}_${n}`;
+  return {
+    ...base,
+    id,
+    name: stem,
+    model: stem,
+    localModel: { repo: model.repo, file: model.file },
+    contextLength: 16_384,
+    maxOutputTokens: 4_096,
+    requestTimeoutSecs: 1_800,
+    maxRetries: 1,
+  };
+}
+
+/** 取得が止まった理由。ホストの `FailureReason::as_str` と同じ（走査テストが突き合わせる）。 */
+export const DOWNLOAD_FAILURES = [
+  "host_refused",
+  "too_many_redirects",
+  "http",
+  "no_space",
+  "sha_mismatch",
+  "size_mismatch",
+  "cancelled",
+  "unexpected",
+  "file_not_found",
+  "network",
+  "io",
+  "unsupported",
+  "bad_archive",
+] as const;
+
+/** 始められなかった理由（`StartOutcome` のうち `started` 以外）。 */
+export const START_REFUSALS = ["busy", "bad_name", "unsupported"] as const;
+
+/** サーバーを使えない理由。コアの `LocalModelReason::as_str` と同じ（走査テストが突き合わせる）。 */
+export const LOCAL_MODEL_REASONS = [
+  "not_running",
+  "start_failed",
+  "missing_runtime",
+  "missing_model",
+  "missing_library",
+] as const;
+
+/** 辞書の鍵と引数。 */
+export interface LocalText {
+  key: string;
+  params: Record<string, string | number>;
+}
+
+/** 進みの割合（0〜100）。全体が分からなければ `null`。 */
+export function downloadPercent(download: LocalDownload): number | null {
+  if (!download.total) return null;
+  return Math.min(100, Math.floor((download.done / download.total) * 100));
+}
+
+/**
+ * 止まった理由の文。**401 と 403 は別の文にする** — Hugging Face は、同意の要るモデルだけでなく
+ * **存在しない repo にも 401 を返す**（2026-12-22 に確かめた）ので、「HTTP 401」だけでは次の手が分からない。
+ */
+export function failureText(failure: LocalDownloadFailure): LocalText {
+  switch (failure.reason) {
+    case "http":
+      return failure.status === 401 || failure.status === 403
+        ? { key: "localModels.failure.http_denied", params: { status: failure.status } }
+        : { key: "localModels.failure.http", params: { status: failure.status ?? "-" } };
+    case "no_space":
+      return {
+        key: "localModels.failure.no_space",
+        params: { need: formatSize(failure.need ?? 0), available: formatSize(failure.available ?? 0) },
+      };
+    default:
+      return { key: `localModels.failure.${failure.reason}`, params: {} };
+  }
+}

@@ -112,6 +112,7 @@ describe("probeView（Spec 68 D2・D6）", () => {
         retryAfterSecs: 120,
         imagesRejected: false,
         timeoutSecs: null,
+        localModel: null,
       },
       elapsedMs: 300,
     };

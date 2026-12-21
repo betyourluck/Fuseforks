@@ -22,6 +22,7 @@ function payload(code: string, message: string): ErrorPayload {
     retryAfterSecs: null,
     imagesRejected: false,
     timeoutSecs: null,
+    localModel: null,
   };
 }
 
@@ -116,5 +117,29 @@ describe("formatError", () => {
     i18n.global.locale.value = "en";
     const text = formatError(payload("SOME_FUTURE_CODE", "未来のエラー"));
     expect(text).toBe("[SOME_FUTURE_CODE] 未来のエラー");
+  });
+
+  // Spec 86: ローカルのモデルのサーバーはアプリの子プロセスで、利用者はそれを知らない。接続拒否の原文だけでは
+  // 直す場所が分からないので、理由ごとの文を画面が書く。
+  it("ローカルのモデルを使えないときは、表示の言語でモデル名と直す場所を添える", () => {
+    const missing: ErrorPayload = {
+      ...payload("LLM_LOCAL_MODEL", "この端末にモデルのファイルがありません"),
+      localModel: { model: "owner/name/m.gguf", reason: "missing_model" },
+    };
+    for (const locale of ["ja", "en", "zh-Hans"] as const) {
+      i18n.global.locale.value = locale;
+      const text = formatError(missing);
+      expect(text, locale).toContain("owner/name/m.gguf");
+      expect(text, locale).toContain(i18n.global.t("agentList.modelRegistration"));
+      expect(text, locale).toContain(i18n.global.t("localModels.title"));
+    }
+    i18n.global.locale.value = "ja";
+    expect(formatError({ ...missing, localModel: { model: "m", reason: "not_running" } })).toContain(
+      "起動していません",
+    );
+    // 欄の無い古い記録（`undefined`）でも落ちない。
+    const old = { ...missing } as Partial<ErrorPayload>;
+    delete old.localModel;
+    expect(formatError(old as ErrorPayload)).toBe("[LLM_LOCAL_MODEL] この端末にモデルのファイルがありません");
   });
 });

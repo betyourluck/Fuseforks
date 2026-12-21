@@ -24,6 +24,9 @@
  *   添える（2026-11-21。それまでは reqwest の原文 `operation timed out` だけで、延ばす欄が分からなかった）。
  *   欄の名前は辞書の `agentList.modelRegistration` / `modelTemplate.timeout` を差し込む — 画面のラベルを
  *   改名したら案内も追従する。鍵は `errors.requestTimedOut`
+ * - ローカルのモデルのサーバーを使えなかったとき（`localModel`。Spec 86）: 理由ごとの文を添える。サーバーが
+ *   アプリの子プロセスだと知らない利用者には、接続拒否の原文だけでは直す場所が分からない。推論サーバーか
+ *   モデルが無いときは「モデル登録」の「ローカルモデル」を名指しする。鍵は `errors.localModel.<理由>`
  */
 import { i18n } from "../i18n";
 import type { ErrorPayload } from "../types";
@@ -41,6 +44,16 @@ function guidance(payload: ErrorPayload): string[] {
         secs: payload.timeoutSecs,
         dialog: i18n.global.t("agentList.modelRegistration"),
         field: i18n.global.t("modelTemplate.timeout"),
+      }),
+    );
+  }
+  // 古い記録と、この欄を知らないコアでは `undefined`。
+  if (payload.localModel != null) {
+    lines.push(
+      i18n.global.t(`errors.localModel.${payload.localModel.reason}`, {
+        model: payload.localModel.model,
+        dialog: i18n.global.t("agentList.modelRegistration"),
+        section: i18n.global.t("localModels.title"),
       }),
     );
   }

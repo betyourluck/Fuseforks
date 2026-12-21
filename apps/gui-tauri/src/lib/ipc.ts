@@ -63,6 +63,10 @@ import type {
   SessionSummary,
   FetchedPrices,
   ImageGenProbeView,
+  LocalDownloadStart,
+  LocalLlmView,
+  LocalModelRef,
+  LocalModelTrash,
   ImageGenSettingsConfig,
   ImageGenSettingsView,
   ImageProvider,
@@ -104,6 +108,7 @@ export function toErrorPayload(error: unknown): ErrorPayload {
     retryAfterSecs: null,
     imagesRejected: false,
     timeoutSecs: null,
+    localModel: null,
   };
 }
 
@@ -846,6 +851,31 @@ export const clearImageGenKey = (provider: ImageProvider) =>
  * 外へ出る経路を作らない。Spec 76 D8）。失敗は `outcome` で返る。
  */
 export const testImageGen = () => call<ImageGenProbeView>("test_image_gen");
+
+// ---- ローカルのモデル（Spec 86 P2） --------------------------------------------
+//
+// 進みと結末はイベント `local-llm://download` で届く（`useLocalModels.ts`）。
+
+/** 推論サーバー・入れたモデル・取得の今の姿。手元だけを見る（外へ出ない）。 */
+export const getLocalLlm = () => call<LocalLlmView>("get_local_llm");
+
+/**
+ * 取得を始める（`null` なら推論サーバーだけ）。終わりは待たない。
+ *
+ * **起動経路・画面遷移・タイマーから呼んではならない**（押していないのに外へ出る経路を作らない）。
+ */
+export const startLocalDownload = (model: LocalModelRef | null) =>
+  call<LocalDownloadStart>("start_local_download", { model });
+
+/** 取得を取り消す。 */
+export const cancelLocalDownload = () => call<void>("cancel_local_download");
+
+/** 終わった取得の結末を片付ける。 */
+export const dismissLocalDownload = () => call<void>("dismiss_local_download");
+
+/** モデルをごみ箱へ送る。使っているサーヴァントが動いていれば `in_use`。 */
+export const trashLocalModel = (model: LocalModelRef) =>
+  call<LocalModelTrash>("trash_local_model", { model });
 
 /**
  * モデルテンプレートの接続テスト（Spec 68）。**保存済みの**テンプレートで LLM を 1 回だけ呼ぶ。
