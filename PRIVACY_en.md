@@ -83,7 +83,7 @@ is transmitted anywhere.
 | `image_gen.json` | Image-generation settings (see 4-5) — the chosen provider, each provider's model, URL and timeout, the default aspect ratio and resolution (no API keys) |
 | `startup.json` | Startup and exit settings — whether closing hides the app in the tray, and whether it batch-starts servants on launch (both off by default) |
 | `editor.json` | The external editor's command and argument template (used by "Open in editor" on a file location in the conversation or on the blackboard; empty by default) |
-| `local_llm/` | Only if you use local models (see 4-7) — the models and the inference server (llama.cpp) you downloaded, the list of installed models, and the inference server's log `server.log` (see 6). On Windows, unlike the other settings, this sits under `%LOCALAPPDATA%`, which is not synced |
+| `local_llm/` | Only if you use local models (see 4-7) — the models and the inference server (llama.cpp) you downloaded, the list of installed models, whether to use the GPU, and the inference server's log `server.log` (see 6). On Windows, unlike the other settings, this sits under `%LOCALAPPDATA%`, which is not synced |
 
 **These live outside the village (workspace).** Handing your village to someone else
 never puts their copy in a state where it talks to a destination they do not know about.
@@ -454,7 +454,7 @@ Nothing new is written to the diagnostic log or to the saved conversation for th
 The log stays on your device and rotates once when it exceeds 8MB. It is never transmitted.
 
 If you use local models, the inference server (llama.cpp) writes a separate `server.log` (in `local_llm/`, see 2). Its
-contents are decided by llama.cpp: the location of the model file (which may include your user name), token counts, timings
+contents are decided by llama.cpp: the location of the model file (which may include your user name), the names of the CPU and GPU, token counts, timings
 and errors. As far as we checked with the way this app uses it, requests, conversations and keys were not written.
 An error line may, however, contain a fragment of the arguments passed to a tool. If the file is over 8MB when the server
 starts, it is started over from empty. It is never transmitted.

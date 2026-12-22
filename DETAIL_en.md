@@ -113,7 +113,7 @@ Fuseforks/
 │       │   ├── jev_settings.rs      Tool-result pruning settings and scorer installation (Spec 59); with a key, also installs the judge model (Spec 62)
 │       │   ├── image_gen_settings.rs Image-generation settings (image_gen.json), a key per provider, whether it is active, the connection check (Spec 76)
 │       │   ├── local_llm/           Local models (fetch.rs = download and sha256 / archive.rs = unpacking / runtime.rs = the pinned
-│       │   │                        inference server / server.rs = start, stop, key / manage.rs = what the screen uses, and progress; Spec 86)
+│       │   │                        inference server / server.rs = start, stop, key, GPU / settings.rs = this device's settings / manage.rs = what the screen uses, and progress; Specs 86, 87)
 │       │   ├── probe_approvals.rs   Whether a pre-check may run on this machine (Spec 28)
 │       │   └── settings_file.rs     Shared read/write for the five settings files above (only a missing file counts as "not created yet"; saves go through a temp file + rename; Spec 77)
 │       └── tests/                   Door wire / village lock / bake / the OAuth authorization flow
@@ -203,7 +203,8 @@ Fuseforks/
                 ├── GroundingNote.vue                  Grounding provenance attached to utterances
                 ├── AgentSettingsDialog.vue / MarkdownEditor.vue   Modal: settings
                 ├── ModelTemplateDialog.vue            Modal: model templates
-                ├── LocalModelsPane.vue                "Local models" in Register model (download, list, create template; Spec 86)
+                ├── LocalModelsPane.vue                "Local models" in Register model (download, list, GPU switch, create template; Specs 86, 87)
+                ├── LocalPlacementNote.vue             One line saying where a local model is running (GPU / CPU; Spec 87)
                 ├── BatchWorkDirDialog.vue             Modal: change work folders together (from the list footer)
                 ├── OrdinanceDialog.vue / McpDialog.vue / ScheduleDialog.vue   Modal: ordinance / MCP / schedule
                 ├── SettingsDialog.vue / SessionDialog.vue    Modal: system settings / conversation list
@@ -2143,45 +2144,61 @@ provider-specific skills off, so it cannot detect this.
 
 ---
 
-### Local models ([Spec 86](specs/86_local-llm-download.md))
+### Local models ([Spec 86](specs/86_local-llm-download.md) / [Spec 87](specs/87_local-llm-gpu.md))
 
 Download a model to this device and use it through llama.cpp's official inference server, `llama-server`, which the app
 starts as a child process. The wire is the existing OpenAI-compatible one, so tool calls, the token limit, interruption and
 the connection test all work as usual. **Connecting to a server you run yourself (Ollama, LM Studio) by `baseUrl` is
 separate from this and still works as before.**
 
-**How to use it**: "Local models…" at the bottom left of "Register model" → "Download" one of the three recommended models
-(Qwen3 0.6B / 1.7B / 4B), or a Hugging Face repository and file name (you can paste the URL of the file's page) → "Create
+**How to use it**: "Local models…" at the bottom left of "Register model" → "Download" one of the four recommended models
+(Qwen3 0.6B / 1.7B, Qwen3.5 4B / 9B), or a Hugging Face repository and file name (you can paste the URL of the file's page) → "Create
 template" → save → assign it to a servant. The first download also fetches the inference server (about 30 MB). One download
 runs at a time; it continues after you close the window and is cancelled when you quit the app.
 
-**Know the speed first.** On Windows and Linux it runs on the CPU. Time to process the input on the development machine
-(Ryzen 7 PRO 4750U):
+**Know the speed first.** It uses the GPU automatically if there is one, and the CPU otherwise. Time to process the input (one
+measurement each):
 
-| Model (IQ4_XS) | 4,000 input | 16,000 input | 38,000 input |
+| Model (IQ4_XS) | 8 GB GPU, about 38,000 input | CPU only, 4,000 input | Answer speed (GPU / CPU) |
 |---|---|---|---|
-| Qwen3 0.6B (368 MB) | 24 s | about 5 min | **about 22 min** |
-| Qwen3 1.7B (1.01 GB) | 34 s | not measured | not measured |
-| Qwen3 4B Instruct 2507 (2.27 GB) | 89 s | not measured | not measured |
+| Qwen3 0.6B (368 MB) | not measured | 19 s | — / 15 |
+| Qwen3 1.7B (1.01 GB) | not measured | 35 s | — / 10 |
+| Qwen3.5 4B (2.48 GB) | **18 s** | 72 s | 63 / 8 |
+| Qwen3.5 9B (5.17 GB) | **26 s** | 128 s | 41 / 5 |
 
-Units are tokens. Generating the answer takes additional time (about 5 tokens per second with the 0.6B model in the app,
-including thinking that is not shown). **The 0.6B model is for checking that it runs; it is too small for conversation** (it
-answered a greeting by reciting a notice from its prompt). For conversation, choose 4B or larger (the quality of the 4B
-model's answers has not been checked).
+Units are tokens (answer speed is per second). The GPU is an RTX 2080 SUPER; the CPU is the development machine's Ryzen 7 PRO
+4750U. On the CPU, longer input gets slow quickly: even the 0.6B model took about 5 minutes for 16,000 and about 22 minutes for
+38,000. **The 0.6B model is for checking that it runs; it is too small for conversation** (it answered a greeting by reciting a
+notice from its prompt). For conversation, choose 4B or larger.
 
-In the development machine's village, the median input a servant sends at the start of a turn was about
-39,000 tokens. **This does not replace your everyday servants**; it suits ones with little persona, few skills and few MCP
-servers, or ones that read material you cannot send out.
+In the development machine's village, the median input a servant sends at the start of a turn was about 39,000 tokens. **On an
+8 GB GPU, input of that size fits entirely, even with the 9B model.** The quality of the answers, however, has only been checked
+with a question that picks five facts out of a long document and a few short questions in Japanese. On the CPU alone, it suits
+servants with little persona, few skills and few MCP servers, or ones that read material you cannot send out.
 
+- **GPU (Vulkan on Windows and Linux, Metal on macOS)**: the inference server's build also covers the CPU, so there is no
+  separate choice for devices without a GPU. "Use the GPU" under "Local models" turns it off (stored only on this device; a
+  running model restarts on its next request). Where a model is running is shown in its row and in the connection test's result:
+  - **"Does not fit in GPU memory (28/37 layers)"** — the CPU handles the remaining layers and answers become much slower
+    (from 38 to 4 tokens per second with Qwen3 4B). Lower the context length or choose a smaller model. With two models in use
+    at once, the one started later may not fit
+  - **"Could not start on the GPU, so it is running on the CPU"** — it died before it was ready, so it was restarted once on the
+    CPU. That model does not try the GPU again until you quit the app or toggle "Use the GPU". **If it dies in the middle of an
+    answer it does not switch** — the next request starts on the GPU again, so turn "Use the GPU" off if it keeps happening
+- **Whether it thinks is decided by the template's "Reasoning effort".** Unset, it answers without thinking; any level makes it
+  think first, all in the same way. A single greeting used about 800 tokens (about 17 seconds) with the 9B model. The thinking is
+  not shown
+- **The conversation memory is kept compressed** (8 bits; `-ctk q8_0 -ctv q8_0`), so roughly twice as much input fits in GPU
+  memory. With and without it, no difference showed in the answers to the questions above
 - **The created template's values differ from those for external endpoints** — context length 16,384 / max output 4,096 /
   timeout 1,800 s / one attempt. Processing the input alone takes minutes, so the default 300 seconds would cut a call that is
-  still working. A longer context length reserves more memory at startup. Input beyond the context length is refused by the
+  still working. A longer context length reserves more memory at startup (with the 9B model on an 8 GB GPU, up to 40,000 fitted). Input beyond the context length is refused by the
   server with a 400 (`exceed_context_size_error`)
 - **There are no endpoint, protocol or API key fields.** The core fixes them on save (`baseUrl` is `http://127.0.0.1:0/v1`,
   which always fails, so an older version that does not know this feature never sends to some other program). On every call,
   the running server's URL and key are looked up from a table in memory
 - **One server per model.** It starts on the first call or connection test, so that turn waits for the model to load (1–15 s
-  on the development machine, 120 s at most). It stops when no servant uses it, and when the app exits. If it has died, the
+  on the development machine, 120 s at most; if it cannot start on the GPU, restarting on the CPU adds to that). It stops when no servant uses it, and when the app exits. If it has died, the
   next call restarts it once. Requests from servants sharing a model are processed one at a time
 - **The server can only be reached from your own machine.** It listens on a free port on `127.0.0.1` and answers 401 to
   requests without a throwaway key created at each start. The key exists only in memory, never on a command line or in a log.
@@ -2193,17 +2210,20 @@ servers, or ones that read material you cannot send out.
   macOS and Linux). That is outside the village folder, so **models do not travel with a shared village**. If a template's model
   is not on the recipient's device, the editor says so and leads to the download form
 - Delete with "Move to trash". A model used by a running servant cannot be deleted. When a Fuseforks update changes the
-  inference server's version it has to be fetched again; the old version's folder is not removed automatically
+  inference server's version it has to be fetched again; the old version's folder is removed after that, once no
+  inference server is running
 - **Not available without the GUI (`fuseforks-cli`) or in a container.** The pre-start check rejects it with
   `LOCAL_MODEL_UNAVAILABLE`, and `bake` does not copy models
-- **Not supported**: split GGUF files (`-00001-of-0000N`) / models that require accepting terms / GPUs (only the official macOS
-  build includes Metal; the Vulkan builds are not used) / resuming a download
+- **Not supported**: split GGUF files (`-00001-of-0000N`) / models that require accepting terms / CUDA-only builds (NVIDIA GPUs
+  are used through Vulkan too) / resuming a download
 - **Linux needs `libgomp1`** (a minimal Debian also needs `libssl3`); if a library is missing, the error says so.
-  **It has not been tried on a real Mac** (Gatekeeper may block the downloaded executable; if it does, the app does not
+  The Vulkan library is optional (without it, the CPU is used). **It has not been tried on Linux with a dedicated GPU, nor on a real
+  Mac** (Gatekeeper may block the downloaded executable; if it does, the app does not
   remove the check to get around it)
 - It is not part of the statistics' approximate cost (it counts as a model without rates)
 - Log lines: `local llm download: repo=… file=… bytes=… secs=… outcome=…` / `local llm runtime: version=… outcome=…` /
-  `local llm server: model=… event=start|ready|stop|crash|bind_retry port=… ms=…`. The server's own log is
+  `local llm server: model=… event=start|ready|stop|crash|bind_retry|gpu_fallback port=… ms=…`
+  (`ready` ends with `gpu_layers=<layers on the GPU>/<all layers>`, `cpu` or `-`). The server's own log is
   `local_llm/server.log` (started over if it exceeds 8 MB when the server starts)
 
 What is sent out is in section 4-7 of [PRIVACY_en.md](PRIVACY_en.md).
@@ -2323,7 +2343,7 @@ Agent settings reside in the OS application-data area.
 {app_data_dir}/image_gen.json        Image-generation provider, each provider's model / URL / timeout, default aspect and resolution (Spec 76)
 {app_data_dir}/startup.json          Whether closing hides the app in the tray, whether it batch-starts on launch (Spec 69)
 {app_data_dir}/editor.json           The external editor's command and argument template
-{app_local_data_dir}/local_llm/      Local models, the inference server, the list models.json, server.log (Spec 86; %LOCALAPPDATA% on Windows)
+{app_local_data_dir}/local_llm/      Local models, the inference server, the list models.json, this device's settings.json, server.log (Specs 86, 87; %LOCALAPPDATA% on Windows)
 ```
 
 What you hand over when sharing a village is the workspace, so **keeping these outside
