@@ -205,6 +205,17 @@ pub struct OaiRequest {
     /// 推論制御。対象モデル以外には送らない（キーごと省略）。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reasoning_effort: Option<&'static str>,
+    /// 会話の雛形へ渡す値（`llama-server` の拡張）。**この端末のローカルのモデルへ送るときだけ入れる** —
+    /// 知らない欄に厳格な互換サーバーは 400 で断りうる（`local_llm_contract` 25）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chat_template_kwargs: Option<OaiChatTemplateKwargs>,
+}
+
+/// [`OaiRequest::chat_template_kwargs`] の中身。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct OaiChatTemplateKwargs {
+    /// 考えさせるか。考える機能の無いモデルの雛形はこの値を読まない。
+    pub enable_thinking: bool,
 }
 
 /// 関数ツール定義。
@@ -1859,10 +1870,12 @@ mod tests {
             tools: Vec::new(),
             tool_choice: None,
             reasoning_effort: None,
+            chat_template_kwargs: None,
         };
         let json = serde_json::to_value(&req).unwrap();
 
         assert!(json.get("temperature").is_none(), "temperature キーごと省略される");
+        assert!(json.get("chat_template_kwargs").is_none(), "外の接続先へは送らない");
         assert!(json.get("tools").is_none(), "空の tools は送らない");
         assert!(json.get("reasoning_effort").is_none());
         assert!(json.get("max_completion_tokens").is_none(), "未使用側の上限欄は送らない");

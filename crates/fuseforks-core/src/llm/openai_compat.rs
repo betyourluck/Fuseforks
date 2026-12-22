@@ -76,6 +76,8 @@ pub fn encode(req: &ChatRequest, use_tools: bool) -> wire::OaiRequest {
         reasoning_effort: reasoning_effort(&req.model, req.effort, !tools.is_empty()),
         tools,
         tool_choice,
+        // ローカルのモデルへ送るときだけ、送る側（`HttpLlmBackend`）が入れる。
+        chat_template_kwargs: None,
     }
 }
 

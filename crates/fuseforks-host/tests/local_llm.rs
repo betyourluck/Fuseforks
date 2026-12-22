@@ -10,6 +10,8 @@
 //!   書かずに断る / sha256 が定数と違う配布物は展開しない（契約 3・4）
 //! - サーバー: 環境を閉じて鍵だけを渡す・鍵なしは 401・引数は閉じた並び・落ちたら次の呼び出しで起こし直す・
 //!   bind の失敗は選び直す・共有ライブラリが無ければ `missing_library`・止めたら終わる（契約 8〜14）
+//! - GPU（Spec 87）: GPU で落ちたら CPU で 1 回だけ起こし直し、そのモデルだけ印を付ける・CPU でも落ちるなら印を
+//!   付けない・設定を変えたら起こし直す・載った層を読む・古い配布物はサーバーが無いときだけ消す（契約 21〜24）
 
 use std::collections::HashMap;
 use std::io::Write;
@@ -24,7 +26,7 @@ use fuseforks_host::local_llm::manage::{
     DownloadSource, DownloadState, DownloadStep, FailureReason, LocalDownload, LocalModels, StartOutcome, TrashOutcome,
 };
 use fuseforks_host::local_llm::runtime::{self, ArchiveKind, RuntimeAsset, RuntimeError};
-use fuseforks_host::local_llm::server::{LocalServers, ServerOptions};
+use fuseforks_host::local_llm::server::{LocalServers, Placement, ServerOptions};
 use fuseforks_host::local_llm::{archive, download_model, Catalog, LocalLlmPaths};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -377,6 +379,7 @@ async fn a_runtime_whose_sha_differs_from_the_constant_is_not_extracted() {
 
     let wrong = RuntimeAsset {
         version: "b-test-wrong",
+        build: "test",
         asset: "rt.zip",
         bytes: bytes.len() as u64,
         sha256: Box::leak("0".repeat(64).into_boxed_str()),
@@ -390,6 +393,7 @@ async fn a_runtime_whose_sha_differs_from_the_constant_is_not_extracted() {
 
     let right = RuntimeAsset {
         version: "b-test",
+        build: "test",
         sha256: Box::leak(sha_hex(&bytes).into_boxed_str()),
         ..wrong
     };
@@ -556,6 +560,140 @@ async fn missing_pieces_are_named() {
 }
 
 // ---------------------------------------------------------------------------
+// GPU（Spec 87）
+
+/// 起動のたびに `--device none` が付いていたか（起こした順）。
+fn cpu_starts(file: &Path) -> Vec<bool> {
+    let mut name = file.file_name().unwrap().to_os_string();
+    name.push(".starts");
+    std::fs::read_to_string(file.with_file_name(name))
+        .unwrap()
+        .lines()
+        .map(|line| {
+            let args: Vec<String> = serde_json::from_str(line).unwrap();
+            args.windows(2).any(|w| w == ["--device", "none"])
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_gpu_crash_falls_back_to_cpu_once_and_only_for_that_model() {
+    let dir = temp_dir("srv-gpu");
+    let Some(servers) = fake_servers(&dir, Duration::from_secs(30)) else { return };
+    let (bad, bad_file) = place_model(&dir, "gpu-crash");
+    let (good, good_file) = place_model(&dir, "partial");
+    let fell_back = Placement::Cpu { fell_back: true };
+
+    servers.endpoint(&good, 4096).await.unwrap();
+    servers.endpoint(&bad, 4096).await.expect("CPU で起こし直して動く");
+    assert_eq!(cpu_starts(&bad_file), [false, true], "GPU で 1 回、CPU で 1 回");
+    let now = servers.running_now();
+    assert_eq!(now[&bad], fell_back);
+    assert_eq!(now[&good], Placement::Gpu { layers: 28, total: 37 }, "載りきらない形は数が読める");
+
+    // 起こし直しても GPU は試さない（呼び出しのたびに落ちて待たせない）。印も消えない。
+    servers.endpoint(&bad, 8192).await.unwrap();
+    assert_eq!(cpu_starts(&bad_file), [false, true, true]);
+    assert_eq!(servers.running_now()[&bad], fell_back);
+    // もう 1 つのモデルは GPU のまま（端末全体を CPU へ移さない）。
+    servers.endpoint(&good, 4096).await.unwrap();
+    assert_eq!(cpu_starts(&good_file), [false], "起こし直していない");
+
+    // 設定を触ると、もう一度 GPU を試す。
+    servers.set_use_gpu(true).unwrap();
+    servers.endpoint(&bad, 8192).await.unwrap();
+    assert_eq!(cpu_starts(&bad_file), [false, true, true, false, true]);
+    servers.stop_all().await;
+}
+
+#[tokio::test]
+async fn a_model_that_fails_everywhere_is_not_blamed_on_the_gpu() {
+    let dir = temp_dir("srv-broken");
+    let Some(servers) = fake_servers(&dir, Duration::from_secs(30)) else { return };
+    let (model, file) = place_model(&dir, "broken");
+    let err = servers.endpoint(&model, 4096).await.unwrap_err();
+    assert_eq!(err.reason, LocalModelReason::StartFailed);
+    assert!(servers.running_now().is_empty());
+    // CPU でも落ちた = GPU のせいとは言えない。次の呼び出しはまた GPU から試す。
+    servers.endpoint(&model, 4096).await.unwrap_err();
+    assert_eq!(cpu_starts(&file), [false, true, false, true]);
+}
+
+#[tokio::test]
+async fn the_gpu_switch_is_kept_on_this_device_and_restarts_on_the_next_call() {
+    let dir = temp_dir("srv-switch");
+    let Some(servers) = fake_servers(&dir, Duration::from_secs(30)) else { return };
+    let (model, file) = place_model(&dir, "no-gpu");
+    assert!(servers.use_gpu(), "既定は使う");
+
+    let first = servers.endpoint(&model, 4096).await.unwrap();
+    assert_eq!(
+        servers.running_now()[&model],
+        Placement::Cpu { fell_back: false },
+        "GPU が無い端末でも層の行は出る — CPU と読む"
+    );
+    servers.set_use_gpu(false).unwrap();
+    assert_eq!(servers.running().await, std::slice::from_ref(&model), "答えている途中かもしれないので、その場では止めない");
+    let second = servers.endpoint(&model, 4096).await.unwrap();
+    assert_ne!(first.api_key, second.api_key, "次の呼び出しで起こし直す");
+    assert_eq!(cpu_starts(&file), [false, true]);
+    assert_eq!(servers.endpoint(&model, 4096).await.unwrap(), second, "以後は同じ入口");
+    assert_eq!(servers.running_now()[&model], Placement::Cpu { fell_back: false }, "切ったのは利用者 — 落ちた印は出さない");
+    servers.stop_all().await;
+
+    let paths = LocalLlmPaths::new(&dir);
+    assert!(!LocalServers::new(paths.clone(), ServerOptions::default()).use_gpu(), "アプリを開き直しても残る");
+    // 読めない設定は既定で動き、書き戻さない。
+    std::fs::write(paths.settings(), b"{broken").unwrap();
+    let broken = LocalServers::new(paths.clone(), ServerOptions::default());
+    assert!(broken.use_gpu() && broken.settings_error().is_some());
+    broken.set_use_gpu(false).unwrap_err();
+    assert_eq!(std::fs::read(paths.settings()).unwrap(), b"{broken");
+}
+
+#[tokio::test]
+async fn old_runtimes_are_swept_only_when_nothing_is_running() {
+    let dir = temp_dir("rt-sweep");
+    let Some(servers) = fake_servers(&dir, Duration::from_secs(30)) else { return };
+    let paths = LocalLlmPaths::new(&dir);
+    let asset = RuntimeAsset {
+        version: "b2",
+        build: "vulkan",
+        asset: "x.zip",
+        bytes: 1,
+        sha256: "",
+        kind: ArchiveKind::Zip,
+    };
+    let make = |name: &str| {
+        std::fs::create_dir_all(paths.runtime_dir(name)).unwrap();
+        std::fs::write(paths.runtime_dir(name).join(runtime::server_file_name()), b"x").unwrap();
+    };
+    let left = || {
+        let mut names: Vec<String> = std::fs::read_dir(paths.runtime_dir(""))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    for name in ["b1", "b2", "b1-vulkan", "backup", "notes"] {
+        make(name);
+    }
+    servers.sweep_runtimes(&asset).await;
+    assert_eq!(left().len(), 5, "新しい版が展開できていないうちは消さない");
+    assert!(!runtime::installed(&paths, &asset), "種類の無い同じ版は展開済みと読まない");
+
+    make("b2-vulkan");
+    let (model, _) = place_model(&dir, "ok");
+    servers.endpoint(&model, 4096).await.unwrap();
+    servers.sweep_runtimes(&asset).await;
+    assert_eq!(left().len(), 6, "動いている間は消さない");
+    servers.stop_all().await;
+    servers.sweep_runtimes(&asset).await;
+    assert_eq!(left(), ["b2-vulkan", "backup", "notes"], "自分が作る形の名前だけ");
+}
+
+// ---------------------------------------------------------------------------
 // 画面から使う口（P2 — `local_llm::manage`）
 
 /// 配布物とモデルの両方を返すスタブを指す取得元。`hang` のときはモデルの本文を返さない（接続を握ったまま）。
@@ -592,6 +730,7 @@ async fn source_stub(dir: &Path, body: &[u8], hang: bool) -> DownloadSource {
         hf_policy: loopback_policy(),
         runtime: Some(RuntimeAsset {
             version: "b-stub",
+            build: "test",
             asset: "rt.zip",
             bytes: zip.len() as u64,
             sha256: Box::leak(sha_hex(&zip).into_boxed_str()),

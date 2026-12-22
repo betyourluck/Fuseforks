@@ -11,6 +11,8 @@
 //! - **鍵は起こすたびの乱数**。メモリの表にだけ置き、ディスク・コマンド行・ログに出さない（契約 10）
 //! - **ポートは起こす直前に選んで渡し**、bind に失敗して終わったときだけ選び直す（3 回まで — 契約 11）
 //! - **起動の待ちは鍵なしの `/health` が 200 を返すまで**、上限 120 秒（契約 12）
+//! - **GPU は llama.cpp に任せる**（契約 21〜24）。設定で切ったときだけ `--device none`。GPU で準備の前に終わったら
+//!   CPU で 1 回だけ起こし直し、動いたらそのモデルはアプリの終了か設定の切り替えまで GPU を試さない
 //! - 落ちていたら次の呼び出しで 1 回だけ起こし直す。起こせなければその呼び出しは理由つきで失敗する（契約 13）
 //! - 標準出力と標準エラーは `server.log` へ（`fuseforks.log` に流さない）。起動できなかった理由はその
 //!   ログの末尾から読む（`error while loading shared libraries: X` → `missing_library`）
@@ -25,7 +27,9 @@ use async_trait::async_trait;
 use command_group::{AsyncCommandGroup, AsyncGroupChild};
 use fuseforks_core::llm::local::{LocalEndpoint, LocalModelHost, LocalModelReason, LocalModelUnavailable};
 use fuseforks_core::LocalModelRef;
+use serde::Serialize;
 
+use super::settings::LocalLlmSettings;
 use super::{runtime, LocalLlmPaths};
 
 /// 起動の待ちの上限（契約 12）。P0 実測は 1〜15 秒で、最初の読み込みと遅いディスクを見込んだ値。
@@ -70,6 +74,49 @@ struct Running {
     endpoint: LocalEndpoint,
     context_length: u32,
     port: u16,
+    /// `--device none` で起こしたか。
+    cpu_only: bool,
+    placement: Placement,
+}
+
+/// モデルをどこで動かしているか（契約 24。**表示にだけ使う** — この値で動作を変えない）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "device", rename_all = "snake_case", rename_all_fields = "camelCase")]
+pub enum Placement {
+    /// GPU。`layers < total` なら載りきっておらず、残りの層を CPU が受け持つ（出力が大きく遅くなる）。
+    Gpu {
+        /// GPU に載った層。
+        layers: u32,
+        /// 全部の層。
+        total: u32,
+    },
+    /// CPU だけ。
+    Cpu {
+        /// GPU で起こせなかったので CPU で起こし直した（契約 23）。
+        fell_back: bool,
+    },
+    /// ログから読めなかった。
+    Unknown,
+}
+
+impl Placement {
+    /// 計器の `gpu_layers=`。装置の名前は書かない。
+    fn label(self) -> String {
+        match self {
+            Self::Gpu { layers, total } => format!("{layers}/{total}"),
+            Self::Cpu { .. } => "cpu".to_owned(),
+            Self::Unknown => "-".to_owned(),
+        }
+    }
+}
+
+/// GPU を使うかの、いまの状態。
+struct GpuState {
+    settings: LocalLlmSettings,
+    /// `settings.json` が読めなかった理由（読めなければ既定で動き、書き戻さない）。
+    error: Option<String>,
+    /// GPU で起こせなかったモデル（契約 23。アプリの終了か設定の切り替えまで）。
+    failed: HashSet<LocalModelRef>,
 }
 
 /// モデルごとのサーバー。
@@ -78,21 +125,74 @@ pub struct LocalServers {
     opts: ServerOptions,
     /// 起こすのも止めるのもこの 1 本で直列にする（同じモデルを 2 つ起こさない）。
     servers: tokio::sync::Mutex<HashMap<LocalModelRef, Running>>,
+    gpu: std::sync::Mutex<GpuState>,
 }
 
-/// 起こせなかった理由（内側）。bind の失敗だけは選び直す。
+/// 起こせなかった理由（内側）。bind の失敗は選び直し、準備の前に終わった形は CPU で起こし直す。
 enum StartFailure {
     Bind,
+    Crashed(LocalModelUnavailable),
     Unavailable(LocalModelUnavailable),
 }
 
 impl LocalServers {
     /// 置き場と起こし方から作る。まだ何も起こさない。
     pub fn new(paths: LocalLlmPaths, opts: ServerOptions) -> Self {
+        let (settings, error) = match LocalLlmSettings::load(&paths) {
+            Ok(settings) => (settings, None),
+            Err(why) => (LocalLlmSettings::default(), Some(why)),
+        };
         Self {
             paths,
             opts,
             servers: tokio::sync::Mutex::new(HashMap::new()),
+            gpu: std::sync::Mutex::new(GpuState { settings, error, failed: HashSet::new() }),
+        }
+    }
+
+    fn gpu(&self) -> std::sync::MutexGuard<'_, GpuState> {
+        self.gpu.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// GPU を使う設定か。
+    pub fn use_gpu(&self) -> bool {
+        self.gpu().settings.use_gpu
+    }
+
+    /// `settings.json` が読めなかった理由。
+    pub fn settings_error(&self) -> Option<String> {
+        self.gpu().error.clone()
+    }
+
+    /// GPU を使うかを変えて保存する。**動いているサーバーは止めない** — 次の呼び出しで起こし直す（答えている途中の
+    /// 要求を切らない）。GPU で起こせなかった印もここで消える（もう一度試す唯一の操作 — 契約 23）。
+    ///
+    /// # Errors
+    /// 設定が読めなかった（書き戻さない）・書けない場合（理由の文）。
+    pub fn set_use_gpu(&self, use_gpu: bool) -> Result<(), String> {
+        let mut gpu = self.gpu();
+        if let Some(why) = &gpu.error {
+            return Err(why.clone());
+        }
+        let settings = LocalLlmSettings { use_gpu };
+        settings.save(&self.paths).map_err(|err| err.to_string())?;
+        gpu.settings = settings;
+        gpu.failed.clear();
+        Ok(())
+    }
+
+    /// このモデルを `--device none` で起こすか。
+    fn wants_cpu(&self, model: &LocalModelRef) -> bool {
+        let gpu = self.gpu();
+        !gpu.settings.use_gpu || gpu.failed.contains(model)
+    }
+
+    /// ほかの版の配布物を消す（契約 21）。**サーバーが 1 つでも動いていれば何もしない** — 錠を持ったまま見て消すので、
+    /// 消している間に起きることも無い。
+    pub async fn sweep_runtimes(&self, asset: &runtime::RuntimeAsset) {
+        let servers = self.servers.lock().await;
+        if servers.is_empty() {
+            runtime::sweep_old(&self.paths, asset);
         }
     }
 
@@ -113,13 +213,13 @@ impl LocalServers {
         out
     }
 
-    /// いま動いているモデル（待たない）。**起こしている間（最大 120 秒）は錠が塞がるので、そのときは空を返す** —
-    /// 画面の一覧がサーバーの起動を待って固まらないようにする。
-    pub fn running_now(&self) -> HashSet<LocalModelRef> {
-        let Ok(mut servers) = self.servers.try_lock() else { return HashSet::new() };
+    /// いま動いているモデルと、どこで動いているか（待たない）。**起こしている間（最大 120 秒）は錠が塞がるので、
+    /// そのときは空を返す** — 画面の一覧がサーバーの起動を待って固まらないようにする。
+    pub fn running_now(&self) -> HashMap<LocalModelRef, Placement> {
+        let Ok(mut servers) = self.servers.try_lock() else { return HashMap::new() };
         servers
             .iter_mut()
-            .filter_map(|(m, r)| matches!(r.child.try_wait(), Ok(None)).then(|| m.clone()))
+            .filter_map(|(m, r)| matches!(r.child.try_wait(), Ok(None)).then(|| (m.clone(), r.placement)))
             .collect()
     }
 
@@ -185,22 +285,51 @@ impl LocalServers {
                 "この端末にモデルのファイルがありません",
             ));
         }
+        let cpu_only = self.wants_cpu(model);
+        let launch = Launch { program: &program, prefix: &prefix, model_path: &model_path, context_length };
+        match self.start_on(model, &launch, cpu_only).await {
+            Err(StartFailure::Crashed(_)) if !cpu_only => {}
+            other => {
+                let mut running = other.map_err(StartFailure::into_unavailable)?;
+                // 前に GPU で落ちたモデルは、起こし直した 2 回目以降もその印を出し続ける。
+                let gpu = self.gpu();
+                if cpu_only && gpu.settings.use_gpu && gpu.failed.contains(model) {
+                    running.placement = Placement::Cpu { fell_back: true };
+                }
+                return Ok(running);
+            }
+        }
+        // GPU で準備の前に終わった（ドライバーとの相性・メモリの不足）。CPU で 1 回だけ起こし直す（契約 23）。
+        fuseforks_core::note!("local llm server: model={} event=gpu_fallback", model.label());
+        let mut running = self
+            .start_on(model, &launch, true)
+            .await
+            .map_err(StartFailure::into_unavailable)?;
+        // CPU では動いた = 落ちた理由は GPU の側。印を付けるのはここだけ（モデルのファイルが壊れていれば CPU でも落ちる）。
+        self.gpu().failed.insert(model.clone());
+        running.placement = Placement::Cpu { fell_back: true };
+        Ok(running)
+    }
+
+    /// 決めた装置で起こす。bind の失敗だけはポートを選び直す。
+    async fn start_on(
+        &self,
+        model: &LocalModelRef,
+        launch: &Launch<'_>,
+        cpu_only: bool,
+    ) -> Result<Running, StartFailure> {
         for attempt in 1..=BIND_ATTEMPTS {
-            match self
-                .start_once(model, &program, &prefix, &model_path, context_length)
-                .await
-            {
-                Ok(running) => return Ok(running),
+            match self.start_once(model, launch, cpu_only).await {
                 Err(StartFailure::Bind) => {
                     fuseforks_core::note!(
                         "local llm server: model={} event=bind_retry attempt={attempt}",
                         model.label()
                     );
                 }
-                Err(StartFailure::Unavailable(err)) => return Err(err),
+                other => return other,
             }
         }
-        Err(LocalModelUnavailable::new(
+        Err(unavailable(
             LocalModelReason::StartFailed,
             format!("ポートの確保に {BIND_ATTEMPTS} 回失敗しました"),
         ))
@@ -209,11 +338,10 @@ impl LocalServers {
     async fn start_once(
         &self,
         model: &LocalModelRef,
-        program: &Path,
-        prefix: &[OsString],
-        model_path: &Path,
-        context_length: u32,
+        launch: &Launch<'_>,
+        cpu_only: bool,
     ) -> Result<Running, StartFailure> {
+        let &Launch { program, prefix, model_path, context_length } = launch;
         let port = free_port().map_err(|err| unavailable(LocalModelReason::StartFailed, err))?;
         let key = new_key();
         let log_path = self.paths.server_log();
@@ -229,7 +357,7 @@ impl LocalServers {
 
         let mut cmd = tokio::process::Command::new(program);
         cmd.args(prefix);
-        cmd.args(server_args(model_path, port, context_length));
+        cmd.args(server_args(model_path, port, context_length, cpu_only));
         cmd.env_clear();
         for name in BASE_ENV {
             if let Some(value) = std::env::var_os(name) {
@@ -275,10 +403,12 @@ impl LocalServers {
             }
             if let Ok(resp) = health.get(&url).send().await
                 && resp.status().is_success() {
+                    let placement = read_placement(&log_path, log_start);
                     fuseforks_core::note!(
-                        "local llm server: model={} event=ready port={port} ms={}",
+                        "local llm server: model={} event=ready port={port} ms={} gpu_layers={}",
                         model.label(),
-                        started.elapsed().as_millis()
+                        started.elapsed().as_millis(),
+                        placement.label()
                     );
                     return Ok(Running {
                         child,
@@ -288,6 +418,8 @@ impl LocalServers {
                         },
                         context_length,
                         port,
+                        cpu_only,
+                        placement,
                     });
                 }
             if started.elapsed() >= self.opts.ready_timeout {
@@ -311,11 +443,14 @@ impl LocalModelHost for LocalServers {
         context_length: u32,
     ) -> Result<LocalEndpoint, LocalModelUnavailable> {
         let mut servers = self.servers.lock().await;
+        let cpu_only = self.wants_cpu(model);
         if let Some(running) = servers.get_mut(model) {
             match running.child.try_wait() {
-                Ok(None) if running.context_length == context_length => return Ok(running.endpoint.clone()),
+                Ok(None) if running.context_length == context_length && running.cpu_only == cpu_only => {
+                    return Ok(running.endpoint.clone());
+                }
                 Ok(None) => {
-                    // 同じモデルを別のコンテキスト長で使う — 起こし直す（`-c` は起動時にしか決められない）。
+                    // 別のコンテキスト長で使う・GPU の設定が変わった — 起こし直す（どちらも起動時にしか決められない）。
                     if let Some(old) = servers.remove(model) {
                         shut(model, old).await;
                     }
@@ -339,9 +474,18 @@ impl LocalModelHost for LocalServers {
     }
 }
 
-/// 閉じた引数の並び（契約 9）。`--tools` / `--ui-mcp-proxy` / `--path` / `-hf` / `-mu` / `--models-dir` /
+/// 起こし方のうち、起こし直しても変わらないもの。
+struct Launch<'a> {
+    program: &'a Path,
+    prefix: &'a [OsString],
+    model_path: &'a Path,
+    context_length: u32,
+}
+
+/// 閉じた引数の並び（契約 9）。`-lv 4` は GPU に載った層の行を出すため（契約 24）、`-ctk` / `-ctv` は会話の記憶を
+/// 約半分にして GPU に載せるため（Spec 87 D4 — 載りきらないと出力が 1/10 になる）。`--tools` / `--ui-mcp-proxy` / `--path` / `-hf` / `-mu` / `--models-dir` /
 /// `--api-key` は渡さない（鍵は環境変数で渡す — コマンド行はプロセスの一覧から読める）。
-pub fn server_args(model_path: &Path, port: u16, context_length: u32) -> Vec<OsString> {
+pub fn server_args(model_path: &Path, port: u16, context_length: u32, cpu_only: bool) -> Vec<OsString> {
     let mut args: Vec<OsString> = vec!["-m".into(), model_path.as_os_str().to_owned()];
     for arg in [
         "--host",
@@ -356,8 +500,18 @@ pub fn server_args(model_path: &Path, port: u16, context_length: u32) -> Vec<OsS
         "--jinja",
         "--cors-origins",
         "localhost",
+        "-lv",
+        "4",
+        "-ctk",
+        "q8_0",
+        "-ctv",
+        "q8_0",
     ] {
         args.push(arg.into());
+    }
+    if cpu_only {
+        args.push("--device".into());
+        args.push("none".into());
     }
     args
 }
@@ -370,6 +524,16 @@ async fn shut(model: &LocalModelRef, mut running: Running) {
         model.label(),
         running.port
     );
+}
+
+impl StartFailure {
+    fn into_unavailable(self) -> LocalModelUnavailable {
+        match self {
+            Self::Crashed(err) | Self::Unavailable(err) => err,
+            // `start_on` が選び直しきって別の値に替えるので、ここへは来ない。
+            Self::Bind => LocalModelUnavailable::new(LocalModelReason::StartFailed, "ポートを確保できませんでした"),
+        }
+    }
 }
 
 fn unavailable(reason: LocalModelReason, detail: impl std::fmt::Display) -> StartFailure {
@@ -424,6 +588,48 @@ fn read_log_tail(path: &Path, from: u64) -> String {
     String::from_utf8_lossy(&buf).into_owned()
 }
 
+/// この起動のログから、どこで動いているかを読む（契約 24）。準備ができた直後に 1 回だけ呼ぶ。
+fn read_placement(path: &Path, from: u64) -> Placement {
+    use std::io::{Read, Seek, SeekFrom};
+    // 起動 1 回で書くのは 25〜50 KB（実測）。上限は読みすぎの歯止め。
+    const MAX: u64 = 1024 * 1024;
+    let Ok(mut file) = std::fs::File::open(path) else { return Placement::Unknown };
+    if file.seek(SeekFrom::Start(from)).is_err() {
+        return Placement::Unknown;
+    }
+    let mut buf = Vec::new();
+    let _ = file.take(MAX).read_to_end(&mut buf);
+    parse_placement(&String::from_utf8_lossy(&buf))
+}
+
+/// `offloaded 29/37 layers to GPU` と `Vulkan0 KV buffer size = …` を読む。
+///
+/// **前者だけでは決めない** — GPU が 1 つも無くても `29/29` と書く（Vulkan の無い Linux で実測）。会話の記憶が
+/// CPU 以外の装置に置かれているときだけ GPU とみなす。
+fn parse_placement(log: &str) -> Placement {
+    let mut layers = None;
+    let mut kv = None;
+    for line in log.lines() {
+        if let Some((_, rest)) = line.split_once("offloaded ")
+            && let Some((count, _)) = rest.split_once(" layers to GPU")
+            && let Some((on, total)) = count.split_once('/')
+            && let (Ok(on), Ok(total)) = (on.trim().parse::<u32>(), total.trim().parse::<u32>())
+        {
+            layers = Some((on, total));
+        }
+        if let Some((head, _)) = line.split_once(" KV buffer size")
+            && let Some(device) = head.split_whitespace().last()
+        {
+            kv = Some(kv.unwrap_or(false) || !device.starts_with("CPU"));
+        }
+    }
+    match (kv, layers) {
+        (Some(false), _) => Placement::Cpu { fell_back: false },
+        (Some(true), Some((layers, total))) => Placement::Gpu { layers, total },
+        _ => Placement::Unknown,
+    }
+}
+
 /// 終わった理由をログの末尾から読む。
 fn classify_exit(tail: &str) -> StartFailure {
     if tail.contains("couldn't bind HTTP server socket") {
@@ -448,7 +654,10 @@ fn classify_exit(tail: &str) -> StartFailure {
         .map(str::trim)
         .find(|l| !l.is_empty())
         .unwrap_or("サーバーが準備の前に終わりました");
-    unavailable(LocalModelReason::StartFailed, last.chars().take(300).collect::<String>())
+    StartFailure::Crashed(LocalModelUnavailable::new(
+        LocalModelReason::StartFailed,
+        last.chars().take(300).collect::<String>(),
+    ))
 }
 
 #[cfg(test)]
@@ -470,17 +679,20 @@ mod tests {
 
     #[test]
     fn the_arguments_are_a_closed_list() {
-        let args: Vec<String> = server_args(Path::new("m.gguf"), 4321, 8192)
-            .into_iter()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
-        assert_eq!(
-            args,
-            [
-                "-m", "m.gguf", "--host", "127.0.0.1", "--port", "4321", "--offline", "-c", "8192", "-np", "1",
-                "--jinja", "--cors-origins", "localhost"
-            ]
-        );
+        let args = |cpu_only| -> Vec<String> {
+            server_args(Path::new("m.gguf"), 4321, 8192, cpu_only)
+                .into_iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect()
+        };
+        let mut expected = vec![
+            "-m", "m.gguf", "--host", "127.0.0.1", "--port", "4321", "--offline", "-c", "8192", "-np", "1", "--jinja",
+            "--cors-origins", "localhost", "-lv", "4", "-ctk", "q8_0", "-ctv", "q8_0",
+        ];
+        assert_eq!(args(false), expected, "装置は指定しない（llama.cpp が見つけたものを使う）");
+        expected.extend(["--device", "none"]);
+        assert_eq!(args(true), expected);
+        let args = args(true);
         for forbidden in ["--tools", "--ui-mcp-proxy", "--path", "-hf", "-mu", "--models-dir", "--api-key"] {
             assert!(!args.iter().any(|a| a == forbidden), "{forbidden}");
         }
@@ -499,11 +711,40 @@ mod tests {
         };
         assert_eq!(err.reason, LocalModelReason::MissingLibrary);
         assert_eq!(err.detail, "libgomp.so.1");
-        let StartFailure::Unavailable(err) = classify_exit("a\nllama_model_load: error loading model\n\n") else {
-            panic!()
+        let StartFailure::Crashed(err) = classify_exit("a\nllama_model_load: error loading model\n\n") else {
+            panic!("CPU で起こし直す対象")
         };
         assert_eq!(err.reason, LocalModelReason::StartFailed);
         assert_eq!(err.detail, "llama_model_load: error loading model");
+    }
+
+    /// 行は本物の `server.log` から写した（b13557。GPU = 内蔵 GPU と RTX 2080 SUPER、CPU = Vulkan の無い Linux）。
+    #[test]
+    fn the_layer_line_alone_does_not_mean_gpu() {
+        let offloaded = "0.00.848.363 I load_tensors: offloaded 28/37 layers to GPU\n";
+        let on_gpu = "0.01.939.858 I llama_kv_cache:    Vulkan0 KV buffer size =  1792.00 MiB\n";
+        let on_cpu = "0.05.844.110 I llama_kv_cache:        CPU KV buffer size =   238.00 MiB\n";
+        let gpu = Placement::Gpu { layers: 28, total: 37 };
+        assert_eq!(parse_placement(&format!("{offloaded}{on_gpu}")), gpu);
+        assert_eq!(parse_placement(&format!("{offloaded}{on_cpu}{on_gpu}")), gpu, "一部だけ載ると両方の行が出る");
+        assert_eq!(parse_placement(&format!("{offloaded}{on_gpu}{on_cpu}")), gpu, "順序に寄りかからない");
+        assert_eq!(
+            parse_placement(&format!("{offloaded}{on_cpu}")),
+            Placement::Cpu { fell_back: false },
+            "GPU が無くても層の行は出る"
+        );
+        assert_eq!(parse_placement(offloaded), Placement::Unknown);
+        assert_eq!(parse_placement(on_gpu), Placement::Unknown);
+        assert_eq!(parse_placement(""), Placement::Unknown);
+    }
+
+    /// 画面が読むワイヤの形。
+    #[test]
+    fn the_placement_wire_shape_is_frozen() {
+        let json = |p: Placement| serde_json::to_value(p).unwrap();
+        assert_eq!(json(Placement::Gpu { layers: 3, total: 4 }), serde_json::json!({ "device": "gpu", "layers": 3, "total": 4 }));
+        assert_eq!(json(Placement::Cpu { fell_back: true }), serde_json::json!({ "device": "cpu", "fellBack": true }));
+        assert_eq!(json(Placement::Unknown), serde_json::json!({ "device": "unknown" }));
     }
 
     #[test]

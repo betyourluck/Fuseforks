@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 use super::archive::ArchiveError;
 use super::fetch::{self, FetchError, HostPolicy, Progress};
 use super::runtime::{self, RuntimeAsset, RuntimeError};
-use super::server::LocalServers;
+use super::server::{LocalServers, Placement};
 use super::{download_model, models_in_use, sweep_partials, trash_model, validate_ref, Catalog, LocalLlmPaths, HF_BASE};
 
 /// 終了のときに取得が止まるのを待つ上限。取り消しは塊ごとに見るので普通は一瞬で終わる。
@@ -277,6 +277,8 @@ pub struct LocalModelView {
     pub present: bool,
     /// サーバーが動いているか。
     pub running: bool,
+    /// どこで動いているか（動いていなければ `None`。Spec 87）。
+    pub placement: Option<Placement>,
     /// 起動中・稼働中の個体が使っているか（使っている間は消せない）。
     pub in_use: bool,
 }
@@ -289,6 +291,10 @@ pub struct LocalLlmView {
     pub runtime: Option<RuntimeView>,
     /// 入れたモデル（一覧の並び）。
     pub models: Vec<LocalModelView>,
+    /// GPU を使う設定か（端末の設定 — Spec 87）。
+    pub use_gpu: bool,
+    /// 設定（`settings.json`）が読めなかった理由。あれば変えられない。
+    pub settings_error: Option<String>,
     /// 一覧（`models.json`）が読めなかった理由。
     pub catalog_error: Option<String>,
     /// 今の取得、または最後の結末。
@@ -359,6 +365,7 @@ impl LocalModels {
         }));
         let run = Run {
             paths: self.paths().clone(),
+            servers: Arc::clone(&self.servers),
             source: self.source.clone(),
             asset,
             app_version: self.app_version.clone(),
@@ -423,7 +430,8 @@ impl LocalModels {
                 let model = entry.model_ref();
                 LocalModelView {
                     present: self.paths().model_file(&model).is_ok_and(|f| f.is_file()),
-                    running: running.contains(&model),
+                    running: running.contains_key(&model),
+                    placement: running.get(&model).copied(),
                     in_use: in_use.contains(&model),
                     repo: entry.repo,
                     file: entry.file,
@@ -439,9 +447,19 @@ impl LocalModels {
                 installed: runtime::installed(self.paths(), &asset),
             }),
             models,
+            use_gpu: self.servers.use_gpu(),
+            settings_error: self.servers.settings_error(),
             catalog_error,
             download: self.state.borrow().clone(),
         }
+    }
+
+    /// GPU を使うかを変える（端末の設定）。動いているサーバーは次の呼び出しで起こし直す。
+    ///
+    /// # Errors
+    /// 設定が読めない・書けない場合（理由の文）。
+    pub fn set_use_gpu(&self, use_gpu: bool) -> Result<(), String> {
+        self.servers.set_use_gpu(use_gpu)
     }
 
     /// モデルをごみ箱へ送る。使っている個体が動いていれば断る。
@@ -464,6 +482,7 @@ impl LocalModels {
 /// 取得 1 回分（タスクが持つもの）。
 struct Run {
     paths: LocalLlmPaths,
+    servers: Arc<LocalServers>,
     source: DownloadSource,
     asset: RuntimeAsset,
     app_version: String,
@@ -504,6 +523,7 @@ impl Run {
         )
         .await
         .map_err(|err| DownloadFailure::from_runtime(&err))?;
+        self.servers.sweep_runtimes(&self.asset).await;
         let Some(model) = &self.model else { return Ok(()) };
         self.enter(DownloadStep::Model);
         download_model(

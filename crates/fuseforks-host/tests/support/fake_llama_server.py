@@ -7,6 +7,10 @@
   - `libgomp` — `llama-server` が共有ライブラリを読めないときと同じ 1 行を標準エラーへ出して終わる
   - `bind-once` — 1 回目だけ「couldn't bind」を出して終わる（印のファイルで 2 回目を見分ける）
   - `never-ready` — `/health` に 503 を返し続ける
+  - `gpu-crash` — `--device none` が無ければ準備の前に終わる（ドライバーとの相性・GPU のメモリ不足の形）
+  - `broken` — どの装置でも準備の前に終わる（モデルのファイルが壊れている形）
+  - `partial` / `no-gpu` — 一部の層だけ GPU に載った / GPU が無いときの起動のログを出す（行は本物から写した）
+- 起動した順に引数を `<model>.starts` へ 1 行ずつ足す（何回・どの装置で起こしたか）
 - `/health` は鍵なしで 200、それ以外は `Authorization: Bearer <LLAMA_API_KEY>` が無ければ 401（P0 実測と同じ）
 """
 import http.server
@@ -23,6 +27,19 @@ with open(model + ".env.json", "w", encoding="utf-8") as f:
     json.dump(sorted(os.environ.keys()), f)
 with open(model + ".args.json", "w", encoding="utf-8") as f:
     json.dump(args, f)
+
+with open(model + ".starts", "a", encoding="utf-8") as f:
+    f.write(json.dumps(args) + "\n")
+
+on_gpu = "--device" not in args
+if mode == "broken" or (mode == "gpu-crash" and on_gpu):
+    sys.stderr.write("ggml_vulkan: Device memory allocation of size 1 failed.\n")
+    sys.exit(1)
+if mode in ("partial", "no-gpu"):
+    sys.stderr.write("0.00.848.363 I load_tensors: offloaded 28/37 layers to GPU\n"
+                     "0.00.900.000 I llama_kv_cache:        CPU KV buffer size =   238.00 MiB\n")
+if mode == "partial":
+    sys.stderr.write("0.01.939.858 I llama_kv_cache:    Vulkan0 KV buffer size =  1792.00 MiB\n")
 
 if mode == "libgomp":
     sys.stderr.write("./llama-server: error while loading shared libraries: libgomp.so.1: "

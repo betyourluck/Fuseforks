@@ -8021,7 +8021,7 @@ conversation_termination:
          macOS / Linux は `dirs` の規則で `{app_data_dir}` と同じ場所)。`models/<owner>/<name>/<file>.gguf`
          (P1 で `<owner>__<name>` から変えた — owner と name の両方に `_` が使えるので、つなぐと別の repo が
          同じフォルダに重なりうる。名前は英数字と `. _ -` だけ・`.` 始まり・Windows の予約名・分割 GGUF を断る) /
-         `runtime/<llama.cpp の版>/` / 一覧 `models.json` / サーバーのログ `server.log`。村 (workspace) には
+         `runtime/<llama.cpp の版>-<種類>/` (Spec 87 で種類を足した) / 一覧 `models.json` / 端末の設定 `settings.json` / サーバーのログ `server.log`。村 (workspace) には
          置かない。`bake` は写さない。`%APPDATA%` (Roaming) には何も置かない
       2. **テンプレートは参照だけを持つ**: `ModelTemplate.localModel: { repo, file } | null`。`Some` のとき
          provider は open_ai_compat、credential は not_required に固定し (**固定するのは保存の入口
@@ -8031,7 +8031,7 @@ conversation_termination:
       3. **サーバーの実行ファイルは版・アセット名・sha256 を OS ごとにコードの定数で固定する** (最新を追わない)。
          **sha256 が定数と一致しなければ 1 バイトも展開しない。** 取るのは利用者の操作のときだけで、起動時に
          取りに行かない
-      4. **展開は `runtime/<版>/` の中だけ。** 項目名に `..`・絶対パス・ドライブ名・`\` があれば全体を断る。
+      4. **展開は `runtime/<版>-<種類>/` の中だけ。** 項目名に `..`・絶対パス・ドライブ名・`\` があれば全体を断る。
          zip は平ら、tar は先頭の 1 階層 (`llama-<版>/`) を落とす。tar のシンボリックリンクは
          「名前も行き先も同じ階層の素のファイル名で、行き先がアーカイブ内の通常ファイルか、そこへ届くリンク」
          のときだけ作る (Linux は RUNPATH `$ORIGIN`、macOS は `@loader_path` で `.so.1` / `.1.dylib` の名前を
@@ -8046,8 +8046,8 @@ conversation_termination:
          組み込みツール、`LLAMA_ARG_HOST`、`LLAMA_ARG_MODEL_URL`、`HF_TOKEN` など)、利用者の環境から漏れると
          こちらの引数の外で振る舞いが変わる。渡すのは Windows で `SystemRoot` / `windir` / `TEMP` / `TMP`
          (無いと Winsock が bind に失敗する — 実測) と鍵の `LLAMA_API_KEY` だけ。Unix は鍵だけ
-      9. **引数は閉じた並び**: `-m <file> --host 127.0.0.1 --port <空き> --offline -c <contextLength> -np 1 --jinja`
-         --cors-origins localhost。`--tools` / `--ui-mcp-proxy` / `--path` / `-hf` / `-mu` / `--models-dir` / `--api-key` は渡さない
+      9. **引数は閉じた並び**: `-m <file> --host 127.0.0.1 --port <空き> --offline -c <contextLength> -np 1 --jinja
+         --cors-origins localhost -lv 4 -ctk q8_0 -ctv q8_0` と、GPU を使わないときだけ `--device none` (Spec 87)。`--tools` / `--ui-mcp-proxy` / `--path` / `-hf` / `-mu` / `--models-dir` / `--api-key` は渡さない
      10. **鍵は起こすたびの乱数** (UUID v4 を 2 つ = 244 bit。扉の合鍵と同じ源 — P1)。メモリの表にだけ置き、ディスク・テンプレート・資格情報ストア・
          コマンド行・ログに出さない。** 渡し方は環境変数 `LLAMA_API_KEY` (P0 で決めた。`--api-key-file` も効くが、
          ファイルを書いて消すあいだに落ちると残る。プロセスの環境は同じ利用者しか読めず、ファイルと守れる範囲が
@@ -8062,7 +8062,7 @@ conversation_termination:
          **アプリの終了で必ず止める** (`command-group` でプロセスの木ごと)。途中で落ちたら次の呼び出しで 1 回だけ
          起こし直す。サーバーの標準出力と標準エラーは `server.log` へ (fuseforks.log に流さない)。起こすときに 8 MB を
          超えていれば空から書く (P3 — それまで際限なく増えた)。この引数と verbosity では、依頼文・システムの文・ツールの
-         説明・鍵は載らない (P3 で目印の文字列を入れて確かめた)。壊れたツール引数の断片だけはエラーの行に載る
+         説明・鍵は載らない (P3 で目印の文字列を入れて確かめた。Spec 87 の `-lv 4` でも同じ)。壊れたツール引数の断片だけはエラーの行に載る
      14. **サーバーが居ない・起こせないときの案内は画面が書く。** ホストは `ErrorPayload.localModel =
          { model, reason }` の印だけを付ける。reason は閉じた値 `not_running` / `start_failed` / `missing_runtime` /
          `missing_model` / `missing_library` (Linux で `libgomp.so.1` などが無く起動できない — 実測。名前は
@@ -8086,9 +8086,25 @@ conversation_termination:
      19. **一覧 (`models.json`) は書く直前に読み直す** (P2)。取得は数分かかるので、始める前に読んだ写しを書き戻すと、
          その間に消したモデルが一覧へ戻る
      20. **動いているサーヴァントが使っているモデルは消せない** (P2。`in_use`)。消す前にそのサーバーを止める
+     21. **Windows と Linux の配布物は Vulkan 版 1 つ** (Spec 87 で CPU 版から差し替え。macOS は Metal 込みのまま)。CPU 用の
+         部品も全部入っていて、GPU が無い端末・Vulkan のライブラリが無い端末では CPU で動く — 版を選び分けない。
+         展開が済んだら、**サーバーが 1 つも動いていないときだけ**、ほかの版のフォルダ (`runtime/b<数字>…`) を消す
+     22. **GPU を使うかは端末の設定 `settings.json` の `useGpu`** (無ければ真。村には入れない)。真なら装置を指定しない
+         (llama.cpp が見つけたものを使う)、偽なら `--device none`。読めない設定は真で読み、書き戻さない。変えたら、
+         動いているサーバーは次の呼び出しで起こし直す
+     23. **GPU で起こしたサーバーが準備の前に終わったら、CPU で 1 回だけ起こし直す。** それで動いたら、そのモデルは
+         アプリの終了か `useGpu` の切り替えまで GPU を試さない (モデルごと — 2 つ目が落ちても 1 つ目は GPU のまま)。
+         起こし直したことは画面とログに出す。bind の失敗・ライブラリの不足・待ちの上限では起こし直さない
+     24. **GPU に載った層は `server.log` から読み、表示にだけ使う** (動作を変えない。読めなければ「分からない」)。
+         `offloaded N/M layers to GPU` は **GPU が 1 つも無くても全部載ったと書く** (実測) ので、記憶の置き場の行
+         (`<装置> KV buffer size`) に CPU 以外があるときだけ GPU とみなす。装置の名前は fuseforks.log に書かない
+     25. **考えさせるかはテンプレートの `effort` に従う**: ローカルのモデルへの要求にだけ
+         `chat_template_kwargs: { enable_thinking: effort が有るか }` を足す。`llama-server` は対応モデルで考えさせるのが既定
+         (実測) なので、欄を省くと「未指定なら考えない」にならない。外の互換サーバーへの要求は 1 バイトも変えない
 
     計器: `local llm download: repo=… file=… bytes=… secs=… outcome=ok|sha_mismatch|cancelled|no_space|host_refused|file_not_found|http_<code>|io`
-    / `local llm runtime: version=… outcome=ok|sha_mismatch|bad_archive|…` / `local llm server: model=… event=start|ready|stop|crash|bind_retry port=… ms=…`。
+    / `local llm runtime: version=… outcome=ok|sha_mismatch|bad_archive|…` / `local llm server: model=… event=start|ready|stop|crash|bind_retry|gpu_fallback port=… ms=…`
+    (`ready` の末尾に `gpu_layers=<N/M>|cpu|-` — Spec 87)。
     鍵・URL のクエリ・モデルの本文は書かない
 
     **退けた形**: 推論エンジンをアプリへリンクする (`llama-cpp-2`。+47 crate・ツール呼び出しの解析なし) /

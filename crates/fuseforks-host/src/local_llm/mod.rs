@@ -5,6 +5,7 @@
 //! - [`archive`] — 推論サーバーの配布物の展開（項目名とリンクの検査）
 //! - [`runtime`] — 版と sha256 を定数で固定した `llama-server` の取得
 //! - [`manage`] — 画面から使う口。取得を 1 つずつ走らせて進捗と結末を持ち、一覧と削除を出す
+//! - [`settings`] — 端末の設定（GPU を使うか — Spec 87）
 //! - [`server`] — モデルごとに 1 つのサーバーを起こし・止め・落ちたら 1 回だけ起こし直す（コアの
 //!   [`fuseforks_core::llm::local::LocalModelHost`] の実装）
 //!
@@ -16,6 +17,7 @@ pub mod fetch;
 pub mod manage;
 pub mod runtime;
 pub mod server;
+pub mod settings;
 
 use std::path::{Path, PathBuf};
 
@@ -60,9 +62,14 @@ impl LocalLlmPaths {
         Ok(self.root.join("models").join(owner).join(name).join(&model.file))
     }
 
-    /// 推論サーバーの版ごとのフォルダ（`runtime/<版>/`）。
-    pub fn runtime_dir(&self, version: &str) -> PathBuf {
-        self.root.join("runtime").join(version)
+    /// 推論サーバーの配布物ごとのフォルダ（`runtime/<版>-<種類>/`。[`runtime::RuntimeAsset::dir_name`]）。
+    pub fn runtime_dir(&self, name: &str) -> PathBuf {
+        self.root.join("runtime").join(name)
+    }
+
+    /// 端末の設定（`settings.json`）。
+    pub fn settings(&self) -> PathBuf {
+        self.root.join("settings.json")
     }
 
     /// サーバーの標準出力と標準エラー（契約 13 — `fuseforks.log` に流さない）。

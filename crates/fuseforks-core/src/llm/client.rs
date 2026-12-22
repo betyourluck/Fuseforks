@@ -362,6 +362,8 @@ impl LlmConfig {
 pub struct HttpLlmBackend {
     config: LlmConfig,
     http: reqwest::Client,
+    /// この端末の `llama-server` へ送るか（[`Self::new_direct`]）。考えさせるかを要求ごとに伝える。
+    local: bool,
 }
 
 impl HttpLlmBackend {
@@ -371,7 +373,7 @@ impl HttpLlmBackend {
             .timeout(config.request_timeout)
             .build()
             .map_err(LlmError::from)?;
-        Ok(Self { config, http })
+        Ok(Self { config, http, local: false })
     }
 
     /// **プロキシを通さない**クライアントで組む（Spec 86 — 端末の中のローカルのサーバーへ送る経路）。
@@ -384,7 +386,7 @@ impl HttpLlmBackend {
             .no_proxy()
             .build()
             .map_err(LlmError::from)?;
-        Ok(Self { config, http })
+        Ok(Self { config, http, local: true })
     }
 
     /// 1 回ぶんの往復。再試行は [`HttpLlmBackend::chat`] 側が担う。
@@ -408,7 +410,14 @@ impl HttpLlmBackend {
 
         let builder = match self.config.provider {
             Provider::OpenAiCompat => {
-                let body = openai_compat::encode(req, self.config.use_tools);
+                let mut body = openai_compat::encode(req, self.config.use_tools);
+                if self.local {
+                    // **省くと考えさせる側へ倒れる** — `llama-server` は対応モデルで考えさせるのが既定で、
+                    // あいさつ 1 つに 800 トークン使う（Spec 87 P0）。未指定なら切る（契約 25）。
+                    body.chat_template_kwargs = Some(super::wire::OaiChatTemplateKwargs {
+                        enable_thinking: req.effort.is_some(),
+                    });
+                }
                 let mut b = self.http.post(&url).json(&body);
                 if !self.config.api_key.is_empty() {
                     b = b.bearer_auth(&self.config.api_key);

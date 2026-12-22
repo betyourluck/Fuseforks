@@ -8,6 +8,7 @@
 //! 3. **接続テスト（`chat_once`）も同じ口を通る** — 差し込まない経路が残ると 401 で止まる（D5）
 //! 4. **使えないときは `LlmError::LocalModel` と理由**、`ErrorPayload.localModel` に印が付く（契約 14）
 //! 5. **ホストを差し込まない起動では `not_running`**（GUI なし — 契約 16 の前に止まる形）
+//! 6. **考えさせるかはテンプレートの思考段階に従い、ローカルへの要求にだけ書く**（契約 25）
 
 use std::sync::{Arc, Mutex};
 
@@ -19,12 +20,22 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 /// `Authorization` を記録し、期待する鍵でなければ 401 を返す最小の HTTP/1.1 スタブ。
 async fn spawn_stub(expected_key: &'static str, seen: Arc<Mutex<Vec<String>>>) -> u16 {
+    spawn_recording_stub(expected_key, seen, Arc::default()).await
+}
+
+/// [`spawn_stub`] に加えて、届いた本文も記録する。
+async fn spawn_recording_stub(
+    expected_key: &'static str,
+    seen: Arc<Mutex<Vec<String>>>,
+    bodies: Arc<Mutex<Vec<serde_json::Value>>>,
+) -> u16 {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {
         loop {
             let Ok((mut socket, _)) = listener.accept().await else { return };
             let seen = Arc::clone(&seen);
+            let bodies = Arc::clone(&bodies);
             tokio::spawn(async move {
                 let mut buf = Vec::new();
                 let mut chunk = [0u8; 4096];
@@ -50,6 +61,7 @@ async fn spawn_stub(expected_key: &'static str, seen: Arc<Mutex<Vec<String>>>) -
                                 })
                                 .unwrap_or_default();
                             seen.lock().unwrap().push(auth.clone());
+                            bodies.lock().unwrap().push(serde_json::from_slice(&buf[end + 4..end + 4 + len]).unwrap());
                             let ok = auth == format!("Bearer {expected_key}");
                             let (status, body) = if ok {
                                 (
@@ -153,6 +165,40 @@ async fn each_call_sends_the_key_the_host_returned_and_follows_a_new_endpoint() 
     let calls = host.calls.lock().unwrap();
     assert_eq!(calls.len(), 3, "入口は呼び出しのたびに引く");
     assert!(calls.iter().all(|(m, c)| *m == model() && *c == 8_192), "-c はテンプレートの値");
+}
+
+/// `llama-server` は対応モデルで考えさせるのが既定なので、**未指定でも「考えさせない」を書く**（省くと考える）。
+/// 外の互換サーバーへは欄ごと送らない（知らない欄は 400 で断られうる）。
+#[tokio::test]
+async fn thinking_follows_the_effort_and_only_local_requests_say_so() {
+    use fuseforks_core::llm::{Effort, Provider};
+    let bodies = Arc::new(Mutex::new(Vec::new()));
+    let port = spawn_recording_stub("key", Arc::default(), Arc::clone(&bodies)).await;
+    let host = Arc::new(FakeHost {
+        answer: Mutex::new(Ok(endpoint(port, "key"))),
+        calls: Mutex::new(Vec::new()),
+    });
+    let secrets = Arc::new(InMemorySecretStore::new());
+    let factory = HttpBackendFactory::strict(Arc::clone(&secrets) as Arc<dyn fuseforks_core::SecretStore>)
+        .with_local_models(host as Arc<dyn LocalModelHost>);
+    let local = factory.create(&local_template()).unwrap().backend;
+    let mut thinking = request();
+    thinking.effort = Some(Effort::Low);
+    local.chat(request()).await.unwrap();
+    local.chat(thinking.clone()).await.unwrap();
+    local.chat_once(request()).await.unwrap();
+
+    let mut remote = ModelTemplate::new("remote", "外", "some-model");
+    remote.base_url = format!("http://127.0.0.1:{port}/v1");
+    remote.provider = Some(Provider::OpenAiCompat);
+    remote.credential = fuseforks_core::CredentialSource::Keyring;
+    fuseforks_core::SecretStore::set(secrets.as_ref(), "remote", "key").unwrap();
+    factory.create(&remote).unwrap().backend.chat(thinking).await.unwrap();
+
+    let bodies = bodies.lock().unwrap();
+    let sent: Vec<_> = bodies.iter().map(|b| b.get("chat_template_kwargs").cloned()).collect();
+    let says = |on: bool| Some(serde_json::json!({ "enable_thinking": on }));
+    assert_eq!(sent, [says(false), says(true), says(false), None]);
 }
 
 #[tokio::test]
