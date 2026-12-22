@@ -2180,8 +2180,9 @@ servants with little persona, few skills and few MCP servers, or ones that read 
   separate choice for devices without a GPU. "Use the GPU" under "Local models" turns it off (stored only on this device; a
   running model restarts on its next request). Where a model is running is shown in its row and in the connection test's result:
   - **"Does not fit in GPU memory (28/37 layers)"** — the CPU handles the remaining layers and answers become much slower
-    (from 38 to 4 tokens per second with Qwen3 4B). Lower the context length or choose a smaller model. With two models in use
-    at once, the one started later may not fit
+    (from 38 to 4 tokens per second with Qwen3 4B). Lower the context length or choose a smaller model
+  - **Two models running at once can be slow while still showing "33/33 layers".** The one started later does not see the memory
+    the first one uses (4B and 9B on an RTX 2080 SUPER). Use a single model on the GPU
   - **"Could not start on the GPU, so it is running on the CPU"** — it died before it was ready, so it was restarted once on the
     CPU. That model does not try the GPU again until you quit the app or toggle "Use the GPU". **If it dies in the middle of an
     answer it does not switch** — the next request starts on the GPU again, so turn "Use the GPU" off if it keeps happening
@@ -2192,7 +2193,7 @@ servants with little persona, few skills and few MCP servers, or ones that read 
   memory. With and without it, no difference showed in the answers to the questions above
 - **The created template's values differ from those for external endpoints** — context length 16,384 / max output 4,096 /
   timeout 1,800 s / one attempt. Processing the input alone takes minutes, so the default 300 seconds would cut a call that is
-  still working. A longer context length reserves more memory at startup (with the 9B model on an 8 GB GPU, up to 40,000 fitted). Input beyond the context length is refused by the
+  still working. A longer context length reserves more memory at startup (with the 9B model on an 8 GB GPU, up to about 100,000 fitted, though no input that long has been answered). Input beyond the context length is refused by the
   server with a 400 (`exceed_context_size_error`)
 - **There are no endpoint, protocol or API key fields.** The core fixes them on save (`baseUrl` is `http://127.0.0.1:0/v1`,
   which always fails, so an older version that does not know this feature never sends to some other program). On every call,

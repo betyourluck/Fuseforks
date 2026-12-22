@@ -8097,7 +8097,8 @@ conversation_termination:
          起こし直したことは画面とログに出す。bind の失敗・ライブラリの不足・待ちの上限では起こし直さない
      24. **GPU に載った層は `server.log` から読み、表示にだけ使う** (動作を変えない。読めなければ「分からない」)。
          `offloaded N/M layers to GPU` は **GPU が 1 つも無くても全部載ったと書く** (実測) ので、記憶の置き場の行
-         (`<装置> KV buffer size`) に CPU 以外があるときだけ GPU とみなす。装置の名前は fuseforks.log に書かない
+         (`<装置> KV buffer size`) が CPU だけなら CPU とみなす。**ただし N < M なら載りきっていない形として出す** — GPU があるのに、
+         コンテキスト長が大きすぎて記憶がまるごと CPU へ回る (実測 1/33)。装置の名前は fuseforks.log に書かない
      25. **考えさせるかはテンプレートの `effort` に従う**: ローカルのモデルへの要求にだけ
          `chat_template_kwargs: { enable_thinking: effort が有るか }` を足す。`llama-server` は対応モデルで考えさせるのが既定
          (実測) なので、欄を省くと「未指定なら考えない」にならない。外の互換サーバーへの要求は 1 バイトも変えない

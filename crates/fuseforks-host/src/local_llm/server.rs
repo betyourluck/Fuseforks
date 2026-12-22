@@ -84,6 +84,7 @@ struct Running {
 #[serde(tag = "device", rename_all = "snake_case", rename_all_fields = "camelCase")]
 pub enum Placement {
     /// GPU。`layers < total` なら載りきっておらず、残りの層を CPU が受け持つ（出力が大きく遅くなる）。
+    /// コンテキスト長が大きすぎると、`layers` が 0 か 1 で記憶もまるごと CPU にある形になる。
     Gpu {
         /// GPU に載った層。
         layers: u32,
@@ -604,8 +605,9 @@ fn read_placement(path: &Path, from: u64) -> Placement {
 
 /// `offloaded 29/37 layers to GPU` と `Vulkan0 KV buffer size = …` を読む。
 ///
-/// **前者だけでは決めない** — GPU が 1 つも無くても `29/29` と書く（Vulkan の無い Linux で実測）。会話の記憶が
-/// CPU 以外の装置に置かれているときだけ GPU とみなす。
+/// **前者だけでは決めない** — GPU が 1 つも無くても `29/29` と書く（Vulkan の無い Linux で実測）。CPU とみなすのは、
+/// 会話の記憶が CPU だけにあり、**かつ全部載ったと書いてある**とき。記憶が CPU だけでも層が欠けていれば、GPU はあるのに
+/// 載らなかった形（コンテキスト長が大きすぎる。RTX 2080 SUPER で `1/33` を実測）なので、載りきっていないと伝える。
 fn parse_placement(log: &str) -> Placement {
     let mut layers = None;
     let mut kv = None;
@@ -624,6 +626,7 @@ fn parse_placement(log: &str) -> Placement {
         }
     }
     match (kv, layers) {
+        (Some(false), Some((layers, total))) if layers < total => Placement::Gpu { layers, total },
         (Some(false), _) => Placement::Cpu { fell_back: false },
         (Some(true), Some((layers, total))) => Placement::Gpu { layers, total },
         _ => Placement::Unknown,
@@ -728,14 +731,26 @@ mod tests {
         assert_eq!(parse_placement(&format!("{offloaded}{on_gpu}")), gpu);
         assert_eq!(parse_placement(&format!("{offloaded}{on_cpu}{on_gpu}")), gpu, "一部だけ載ると両方の行が出る");
         assert_eq!(parse_placement(&format!("{offloaded}{on_gpu}{on_cpu}")), gpu, "順序に寄りかからない");
+        let all = "0.00.900.091 I load_tensors: offloaded 33/33 layers to GPU\n";
         assert_eq!(
-            parse_placement(&format!("{offloaded}{on_cpu}")),
+            parse_placement(&format!("{all}{on_cpu}")),
             Placement::Cpu { fell_back: false },
-            "GPU が無くても層の行は出る"
+            "GPU が無くても、全部載ったと書く"
         );
         assert_eq!(parse_placement(offloaded), Placement::Unknown);
         assert_eq!(parse_placement(on_gpu), Placement::Unknown);
         assert_eq!(parse_placement(""), Placement::Unknown);
+    }
+
+    /// GPU があるのに、記憶がまるごと CPU へ回った形。RTX 2080 SUPER・9B・コンテキスト長 1,048,576 の実物の行
+    /// （2026-12-22）。「CPU で動いています」では、コンテキスト長が原因だと分からない。
+    #[test]
+    fn a_context_too_large_for_the_gpu_is_not_reported_as_cpu() {
+        let log = "0.02.958.895 I load_tensors: offloaded 1/33 layers to GPU\n\
+                   0.02.958.899 I load_tensors:   CPU_Mapped model buffer size =  4123.03 MiB\n\
+                   0.02.958.901 I load_tensors:      Vulkan0 model buffer size =   795.72 MiB\n\
+                   0.05.781.944 I llama_kv_cache:        CPU KV buffer size = 17408.00 MiB\n";
+        assert_eq!(parse_placement(log), Placement::Gpu { layers: 1, total: 33 });
     }
 
     /// 画面が読むワイヤの形。

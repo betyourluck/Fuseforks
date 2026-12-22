@@ -36,9 +36,11 @@ if mode == "broken" or (mode == "gpu-crash" and on_gpu):
     sys.stderr.write("ggml_vulkan: Device memory allocation of size 1 failed.\n")
     sys.exit(1)
 if mode in ("partial", "no-gpu"):
-    sys.stderr.write("0.00.848.363 I load_tensors: offloaded 28/37 layers to GPU\n"
+    # GPU が無いときも、本物は「全部載った」と書く。
+    layers = "28/37" if mode == "partial" and on_gpu else "37/37"
+    sys.stderr.write(f"0.00.848.363 I load_tensors: offloaded {layers} layers to GPU\n"
                      "0.00.900.000 I llama_kv_cache:        CPU KV buffer size =   238.00 MiB\n")
-if mode == "partial":
+if mode == "partial" and on_gpu:
     sys.stderr.write("0.01.939.858 I llama_kv_cache:    Vulkan0 KV buffer size =  1792.00 MiB\n")
 
 if mode == "libgomp":
