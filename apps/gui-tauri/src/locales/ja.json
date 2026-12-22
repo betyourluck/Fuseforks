@@ -1275,6 +1275,7 @@
     "sources": "モデルは Hugging Face から取り、sha256 を確かめてから使います。",
     "runtimeAlso": "最初の 1 回は、推論サーバー（llama.cpp、{size}）も GitHub から取得します。",
     "per4k": "開発機では、入力 4,000 トークンの処理に約 {seconds} 秒",
+    "trialOnly": "動作の確認向け。会話には小さすぎるので、4B 以上を選んでください",
     "alreadyInstalled": "ダウンロード済み",
     "download": "ダウンロード",
     "repo": "リポジトリ",

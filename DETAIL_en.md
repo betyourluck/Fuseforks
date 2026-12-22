@@ -2164,7 +2164,12 @@ runs at a time; it continues after you close the window and is cancelled when yo
 | Qwen3 1.7B (1.01 GB) | 34 s | not measured | not measured |
 | Qwen3 4B Instruct 2507 (2.27 GB) | 89 s | not measured | not measured |
 
-Units are tokens. In the development machine's village, the median input a servant sends at the start of a turn was about
+Units are tokens. Generating the answer takes additional time (about 5 tokens per second with the 0.6B model in the app,
+including thinking that is not shown). **The 0.6B model is for checking that it runs; it is too small for conversation** (it
+answered a greeting by reciting a notice from its prompt). For conversation, choose 4B or larger (the quality of the 4B
+model's answers has not been checked).
+
+In the development machine's village, the median input a servant sends at the start of a turn was about
 39,000 tokens. **This does not replace your everyday servants**; it suits ones with little persona, few skills and few MCP
 servers, or ones that read material you cannot send out.
 

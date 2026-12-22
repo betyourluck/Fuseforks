@@ -1275,6 +1275,7 @@
     "sources": "模型从 Hugging Face 下载，验证 sha256 后才会使用。",
     "runtimeAlso": "首次下载时，还会从 GitHub 获取推理服务器（llama.cpp，{size}）。",
     "per4k": "在开发机上，处理 4,000 个输入 token 约需 {seconds} 秒",
+    "trialOnly": "仅用于确认能否运行。用于对话则太小，请选择 4B 以上",
     "alreadyInstalled": "已下载",
     "download": "下载",
     "repo": "仓库",

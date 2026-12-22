@@ -1275,6 +1275,7 @@
     "sources": "Models come from Hugging Face and are used only after their sha256 is verified.",
     "runtimeAlso": "The first download also fetches the inference server (llama.cpp, {size}) from GitHub.",
     "per4k": "About {seconds} seconds per 4,000 input tokens on the development machine",
+    "trialOnly": "For checking that it runs. Too small for conversation — choose 4B or larger",
     "alreadyInstalled": "Downloaded",
     "download": "Download",
     "repo": "Repository",

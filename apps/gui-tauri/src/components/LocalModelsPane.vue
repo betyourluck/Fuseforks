@@ -241,6 +241,7 @@ const target = computed(() =>
               <p class="text-[11px] text-ink-dim">
                 {{ $t("localModels.per4k", { seconds: r.secondsPer4k }) }}
               </p>
+              <p v-if="r.trialOnly" class="text-[11px] text-warn">{{ $t("localModels.trialOnly") }}</p>
             </div>
             <span v-if="installed(r)" class="text-[11px] text-run">{{ $t("localModels.alreadyInstalled") }}</span>
             <button

@@ -13,7 +13,7 @@ import { LOCAL_DOWNLOAD_EVENT } from "../composables/useLocalModels";
 import en from "../locales/en.json";
 import ja from "../locales/ja.json";
 import zhHans from "../locales/zh-Hans.json";
-import { DOWNLOAD_FAILURES, LOCAL_MODEL_REASONS, START_REFUSALS } from "./localModels";
+import { DOWNLOAD_FAILURES, LOCAL_MODEL_REASONS, RECOMMENDED, START_REFUSALS } from "./localModels";
 
 const read = (rel: string): string => readFileSync(new URL(rel, import.meta.url), "utf8");
 /** コメントを落とす（説明文に名前を書くのは自由）。 */
@@ -89,6 +89,12 @@ describe("画面", () => {
       }
     }
   });
+  it("0.6B にだけ、会話には足りないと添える（Spec 86 P4 の実機）", () => {
+    expect(RECOMMENDED.filter((r) => r.trialOnly).map((r) => r.label)).toEqual(["Qwen3 0.6B"]);
+    expect(pane).toContain('v-if="r.trialOnly"');
+    expect(pane).toContain('$t("localModels.trialOnly")');
+  });
+
   it("ローカルのテンプレートでは接続先・プロトコル・鍵の欄を出さない", () => {
     const form = dialog.slice(dialog.indexOf("<template>"));
     for (const [what, field] of [

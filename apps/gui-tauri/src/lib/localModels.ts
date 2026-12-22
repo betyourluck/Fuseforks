@@ -12,6 +12,8 @@ export interface RecommendedModel extends LocalModelRef {
   bytes: number;
   /** 入力 4,000 トークンの処理にかかった秒数（Spec 86 の「P0 実測記録」。開発機の CPU）。 */
   secondsPer4k: number;
+  /** 動くことを確かめるための大きさで、会話には足りない（Spec 86 P4 の実機）。 */
+  trialOnly?: boolean;
 }
 
 /**
@@ -25,6 +27,7 @@ export const RECOMMENDED: readonly RecommendedModel[] = [
     file: "Qwen3-0.6B-IQ4_XS.gguf",
     bytes: 367_804_096,
     secondsPer4k: 24,
+    trialOnly: true,
   },
   {
     label: "Qwen3 1.7B",
