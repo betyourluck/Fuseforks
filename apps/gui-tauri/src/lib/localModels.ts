@@ -1,4 +1,11 @@
-import type { LocalDownload, LocalDownloadFailure, LocalModelRef, ModelTemplate, ModelTemplateId } from "../types";
+import type {
+  LocalDownload,
+  LocalDownloadFailure,
+  LocalModelRef,
+  LocalPlacement,
+  ModelTemplate,
+  ModelTemplateId,
+} from "../types";
 
 /**
  * ローカルのモデル（Spec 86 P2）の画面側の規則。訳語ではなく**辞書の鍵**を返す（純関数は i18n を知らない）。
@@ -10,14 +17,17 @@ export interface RecommendedModel extends LocalModelRef {
   label: string;
   /** 大きさ（バイト。2026-12-22 に Hugging Face の tree API で確かめた）。 */
   bytes: number;
-  /** 入力 4,000 トークンの処理にかかった秒数（Spec 86 の「P0 実測記録」。開発機の CPU）。 */
-  secondsPer4k: number;
+  /** CPU だけで、入力 4,000 トークンの処理にかかった秒数（Spec 87 の「P2 実装記録」。開発機）。 */
+  cpuSecondsPer4k: number;
+  /** 8 GB の GPU で、入力 38,000 トークンの処理にかかった秒数（Spec 87 の「P0 実測記録」）。測っていなければ無い。 */
+  gpuSecondsPer38k?: number;
   /** 動くことを確かめるための大きさで、会話には足りない（Spec 86 P4 の実機）。 */
   trialOnly?: boolean;
 }
 
 /**
- * 推奨リスト（小さい順）。**P0 で速さを測った 3 つだけ** — 測っていないモデルに目安の数字は書けない。
+ * 推奨リスト（小さい順）。**速さを測ったものだけ** — 測っていないモデルに目安の数字は書けない。
+ * 4B と 9B は、記憶の要る量が Qwen3 の約 1/4.5 の Qwen3.5 にする（9B と長い入力が 8 GB の GPU に載る — Spec 87）。
  * sha256 はここに書かない（取るたびに tree API から引く — `local_llm_contract` 5）。
  */
 export const RECOMMENDED: readonly RecommendedModel[] = [
@@ -26,7 +36,7 @@ export const RECOMMENDED: readonly RecommendedModel[] = [
     repo: "unsloth/Qwen3-0.6B-GGUF",
     file: "Qwen3-0.6B-IQ4_XS.gguf",
     bytes: 367_804_096,
-    secondsPer4k: 24,
+    cpuSecondsPer4k: 19,
     trialOnly: true,
   },
   {
@@ -34,14 +44,23 @@ export const RECOMMENDED: readonly RecommendedModel[] = [
     repo: "unsloth/Qwen3-1.7B-GGUF",
     file: "Qwen3-1.7B-IQ4_XS.gguf",
     bytes: 1_010_383_424,
-    secondsPer4k: 34,
+    cpuSecondsPer4k: 35,
   },
   {
-    label: "Qwen3 4B Instruct 2507",
-    repo: "unsloth/Qwen3-4B-Instruct-2507-GGUF",
-    file: "Qwen3-4B-Instruct-2507-IQ4_XS.gguf",
-    bytes: 2_270_751_840,
-    secondsPer4k: 89,
+    label: "Qwen3.5 4B",
+    repo: "unsloth/Qwen3.5-4B-GGUF",
+    file: "Qwen3.5-4B-IQ4_XS.gguf",
+    bytes: 2_477_053_088,
+    cpuSecondsPer4k: 72,
+    gpuSecondsPer38k: 18,
+  },
+  {
+    label: "Qwen3.5 9B",
+    repo: "unsloth/Qwen3.5-9B-GGUF",
+    file: "Qwen3.5-9B-IQ4_XS.gguf",
+    bytes: 5_168_653_536,
+    cpuSecondsPer4k: 128,
+    gpuSecondsPer38k: 26,
   },
 ];
 
@@ -134,6 +153,28 @@ export const LOCAL_MODEL_REASONS = [
 export interface LocalText {
   key: string;
   params: Record<string, string | number>;
+}
+
+/** どこで動いているかの文と色。 */
+export interface PlacementText extends LocalText {
+  tone: "run" | "warn" | "dim";
+}
+
+/**
+ * どこで動いているかの文（Spec 87 D3）。**読めなかったときは何も言わない**（`null`）— サーバーのログの書式が
+ * 変わっただけのときに、GPU とも CPU とも言わない。一部だけ載った形と、GPU で起こせなかった形だけが注意色。
+ */
+export function placementText(placement: LocalPlacement | null | undefined): PlacementText | null {
+  if (!placement || placement.device === "unknown") return null;
+  if (placement.device === "cpu") {
+    return placement.fellBack
+      ? { key: "localModels.placement.cpuFallback", params: {}, tone: "warn" }
+      : { key: "localModels.placement.cpu", params: {}, tone: "dim" };
+  }
+  const params = { layers: placement.layers, total: placement.total };
+  return placement.layers < placement.total
+    ? { key: "localModels.placement.gpuPartial", params, tone: "warn" }
+    : { key: "localModels.placement.gpu", params, tone: "run" };
 }
 
 /** 進みの割合（0〜100）。全体が分からなければ `null`。 */

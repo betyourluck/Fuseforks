@@ -13,7 +13,7 @@ import { LOCAL_DOWNLOAD_EVENT } from "../composables/useLocalModels";
 import en from "../locales/en.json";
 import ja from "../locales/ja.json";
 import zhHans from "../locales/zh-Hans.json";
-import { DOWNLOAD_FAILURES, LOCAL_MODEL_REASONS, RECOMMENDED, START_REFUSALS } from "./localModels";
+import { DOWNLOAD_FAILURES, LOCAL_MODEL_REASONS, placementText, RECOMMENDED, START_REFUSALS } from "./localModels";
 
 const read = (rel: string): string => readFileSync(new URL(rel, import.meta.url), "utf8");
 /** コメントを落とす（説明文に名前を書くのは自由）。 */
@@ -29,6 +29,8 @@ const app = code(read("../App.vue"));
 const composable = code(read("../composables/useLocalModels.ts"));
 const manage = read("../../../../crates/fuseforks-host/src/local_llm/manage.rs");
 const coreLocal = read("../../../../crates/fuseforks-core/src/llm/local.rs");
+const server = read("../../../../crates/fuseforks-host/src/local_llm/server.rs");
+const note = code(read("../components/LocalPlacementNote.vue"));
 const guiState = read("../../src-tauri/src/state.rs");
 const guiCommands = read("../../src-tauri/src/commands.rs");
 const hostBoot = read("../../../../crates/fuseforks-host/src/boot.rs");
@@ -80,19 +82,68 @@ describe("実行時に組む辞書の鍵", () => {
 });
 
 describe("画面", () => {
-  it("速さの目安を出し、その数字は測った 3 点（Spec 86 の P0 実測記録）", () => {
+  it("速さの目安を出し、その数字は測ったもの（GPU = Spec 87 の P0、CPU = Spec 86 の P0）", () => {
     expect(pane).toContain("data-local-speed");
     expect(pane).toContain('$t("localModels.speed")');
     for (const dict of Object.values(dicts)) {
-      for (const n of ["0.6B", "4,000", "24", "16,000", "5", "38,000", "22"]) {
+      for (const n of ["38,000", "8 GB", "RTX 2080 SUPER", "9B", "26", "Ryzen 7 PRO 4750U", "0.6B", "22"]) {
         expect(dict.localModels.speed).toContain(n);
       }
     }
   });
+  it("推奨には 2 つの速さを、測った端末ごとに分けて出す（Spec 87）", () => {
+    expect(RECOMMENDED.map((r) => r.label)).toEqual(["Qwen3 0.6B", "Qwen3 1.7B", "Qwen3.5 4B", "Qwen3.5 9B"]);
+    expect(RECOMMENDED.filter((r) => r.gpuSecondsPer38k).map((r) => r.label)).toEqual(["Qwen3.5 4B", "Qwen3.5 9B"]);
+    expect(pane).toContain('$t("localModels.cpu4k", { seconds: r.cpuSecondsPer4k })');
+    expect(pane).toContain('$t("localModels.gpu38k", { seconds: r.gpuSecondsPer38k })');
+    for (const dict of Object.values(dicts)) {
+      expect(dict.localModels.cpu4k).toContain("4,000");
+      expect(dict.localModels.gpu38k).toContain("38,000");
+      expect(dict.localModels.gpu38k).toContain("8 GB");
+    }
+  });
+
   it("0.6B にだけ、会話には足りないと添える（Spec 86 P4 の実機）", () => {
     expect(RECOMMENDED.filter((r) => r.trialOnly).map((r) => r.label)).toEqual(["Qwen3 0.6B"]);
     expect(pane).toContain('v-if="r.trialOnly"');
     expect(pane).toContain('$t("localModels.trialOnly")');
+  });
+
+  it("どこで動いているかを、入れたモデルの行と接続テストの結果の 2 か所に同じ部品で出す（Spec 87）", () => {
+    expect(pane).toContain('<LocalPlacementNote :placement="m.placement" />');
+    expect(dialog).toContain('<LocalPlacementNote :placement="localPlacement" />');
+    expect(note).toContain("placementText(props.placement)");
+    // 接続テストがサーバーを起こすので、結果を出す前に読み直す。
+    const run = dialog.slice(dialog.indexOf("async function runProbe"), dialog.indexOf("probe.value = { templateId, result }"));
+    expect(run.indexOf("refreshLocal()")).toBeGreaterThan(run.indexOf("ipc.testModelTemplate("));
+    // ワイヤの綴りは Rust が凍結したもの。
+    for (const wire of ['"device": "gpu", "layers": 3, "total": 4', '"device": "cpu", "fellBack": true', '"device": "unknown"']) {
+      expect(server).toContain(wire);
+    }
+    const texts = [
+      placementText({ device: "gpu", layers: 1, total: 1 }),
+      placementText({ device: "gpu", layers: 0, total: 1 }),
+      placementText({ device: "cpu", fellBack: false }),
+      placementText({ device: "cpu", fellBack: true }),
+    ].map((text) => text!.key.replace("localModels.placement.", ""));
+    for (const [locale, dict] of Object.entries(dicts)) {
+      expect(Object.keys(dict.localModels.placement).sort(), locale).toEqual([...texts].sort());
+    }
+  });
+
+  it("GPU のスイッチは押したときだけ保存し、読めない設定では触れない（Spec 87）", () => {
+    expect(pane.match(/ipc\.setLocalUseGpu\(/g)?.length).toBe(1);
+    expect(pane.match(/\bsetUseGpu\(/g)?.length, "定義と @change").toBe(2);
+    expect(pane).toContain('@change="setUseGpu($event.target as HTMLInputElement)"');
+    expect(pane).toContain(':disabled="view.settingsError !== null"');
+    for (const other of [dialog, app, composable]) expect(other).not.toContain("setLocalUseGpu");
+    expect(guiCommands.match(/\.set_use_gpu\(/g)?.length).toBe(1);
+    expect(hostBoot).not.toContain("set_use_gpu");
+  });
+
+  it("推論の深さの意味は、ローカルのテンプレートでだけ変わる（Spec 87 D7）", () => {
+    expect(dialog).toContain('$t("modelTemplate.effortNoneLocal")');
+    expect(dialog).toMatch(/<p v-if="draft\.localModel"[^>]*data-local-effort>/);
   });
 
   it("ローカルのテンプレートでは接続先・プロトコル・鍵の欄を出さない", () => {

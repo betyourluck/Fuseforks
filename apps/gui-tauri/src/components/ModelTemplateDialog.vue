@@ -10,6 +10,7 @@ import { computed, ref, watch } from "vue";
 import { dialogSizeClass } from "../lib/dialogSize";
 import DialogSizeButton from "./DialogSizeButton.vue";
 import LocalModelsPane from "./LocalModelsPane.vue";
+import LocalPlacementNote from "./LocalPlacementNote.vue";
 import { useI18n } from "vue-i18n";
 
 import * as ipc from "../lib/ipc";
@@ -585,6 +586,12 @@ const localModelMissing = computed(() => {
   return !localView.value.models.some((m) => m.present && sameModel(m, model));
 });
 
+/** 下書きが指すモデルがどこで動いているか（接続テストで起こした直後に読み直す — Spec 87）。 */
+const localPlacement = computed(() => {
+  const model = draft.value?.localModel;
+  return model ? localView.value?.models.find((m) => sameModel(m, model))?.placement : null;
+});
+
 /**
  * 接続テスト（Spec 68）の結果。**押したテンプレートに結び付け**、保存済みの値が変わる契機
  * （`reseedDraft` = 保存・鍵の登録・鍵の削除の 3 経路）と、選択の切り替え・削除で消す（D8）。
@@ -651,7 +658,10 @@ async function runProbe(): Promise<void> {
   clearProbe();
   probing.value = true;
   try {
+    const local = Boolean(current.localModel);
     const result = await ipc.testModelTemplate(templateId);
+    // ローカルのモデルは、このテストがサーバーを起こす。どこで動いたかを結果に添える。
+    if (local) await refreshLocal().catch(() => {});
     // 確かめている間に別のテンプレートへ移っていたら捨てる。
     if (draft.value?.id === templateId) probe.value = { templateId, result };
   } catch (err) {
@@ -1015,9 +1025,19 @@ const maximized = ref(false);
               class="rounded border border-line bg-surface-0 px-2 py-1 outline-none focus:border-accent"
             >
               <option v-for="e in EFFORTS" :key="String(e.value)" :value="e.value">
-                {{ e.value === null ? $t("modelTemplate.effortNone") : e.label }}
+                {{
+                  e.value !== null
+                    ? e.label
+                    : draft.localModel
+                      ? $t("modelTemplate.effortNoneLocal")
+                      : $t("modelTemplate.effortNone")
+                }}
               </option>
             </select>
+            <!-- ローカルのモデルへ渡せるのは「考えるか」の入り切りだけ（Spec 87 D7）。 -->
+            <p v-if="draft.localModel" class="col-start-2 -mt-1 text-[11px] text-ink-dim" data-local-effort>
+              {{ $t("modelTemplate.effortLocalHint") }}
+            </p>
 
             <label class="text-ink-dim">{{ $t("modelTemplate.timeout") }}</label>
             <input
@@ -1463,6 +1483,7 @@ const maximized = ref(false);
             <p v-if="shownProbeView.usage" class="text-ink-dim">
               {{ $t("modelTemplate.probe.usage", shownProbeView.usage) }}
             </p>
+            <LocalPlacementNote :placement="localPlacement" />
             <p
               v-if="shownProbe.result === 'failed'"
               class="max-h-24 overflow-y-auto whitespace-pre-wrap break-all rounded bg-surface-0 px-2 py-1 font-mono text-[10px] text-ink-dim"

@@ -224,15 +224,32 @@ export interface LocalModelView extends LocalModelRef {
   present: boolean;
   /** サーバーが動いているか。 */
   running: boolean;
+  /** どこで動いているか。動いていなければ `null`。 */
+  placement: LocalPlacement | null;
   /** 動いているサーヴァントが使っているか（使っている間は消せない）。 */
   inUse: boolean;
 }
+
+/**
+ * モデルをどこで動かしているか（Spec 87）。ホストの `server::Placement` の写し。
+ * `layers < total` は GPU のメモリに載りきっていない形で、出力が大きく遅くなる。
+ */
+export type LocalPlacement =
+  | { device: "gpu"; layers: number; total: number }
+  /** `fellBack` = GPU で起こせなかったので CPU で起こし直した。 */
+  | { device: "cpu"; fellBack: boolean }
+  /** サーバーのログから読めなかった。 */
+  | { device: "unknown" };
 
 /** ローカルのモデルの画面が読む全体。 */
 export interface LocalLlmView {
   /** この OS 向けの推論サーバーが無ければ `null`。 */
   runtime: { version: string; bytes: number; installed: boolean } | null;
   models: LocalModelView[];
+  /** GPU を使う設定か（端末の設定）。 */
+  useGpu: boolean;
+  /** 設定ファイルが読めなかった理由。あれば変えられない。 */
+  settingsError: string | null;
   catalogError: string | null;
   download: LocalDownload | null;
 }

@@ -873,6 +873,9 @@ export const cancelLocalDownload = () => call<void>("cancel_local_download");
 /** 終わった取得の結末を片付ける。 */
 export const dismissLocalDownload = () => call<void>("dismiss_local_download");
 
+/** ローカルのモデルに GPU を使うか（端末の設定）。動いているサーバーは次の呼び出しで起こし直す。 */
+export const setLocalUseGpu = (useGpu: boolean) => call<void>("set_local_use_gpu", { useGpu });
+
 /** モデルをごみ箱へ送る。使っているサーヴァントが動いていれば `in_use`。 */
 export const trashLocalModel = (model: LocalModelRef) =>
   call<LocalModelTrash>("trash_local_model", { model });

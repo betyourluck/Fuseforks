@@ -22,6 +22,7 @@ import {
   sameModel,
 } from "../lib/localModels";
 import type { ErrorPayload, LocalModelRef, LocalModelView } from "../types";
+import LocalPlacementNote from "./LocalPlacementNote.vue";
 
 const props = defineProps<{
   /** テンプレートが指しているのにこの端末に無いモデル。入力欄へ先に入れておく。 */
@@ -106,6 +107,18 @@ async function trash(model: LocalModelView): Promise<void> {
   trashing.value = false;
 }
 
+/** GPU を使うかを変える。書けなければ、読み直した値（元のまま）へチェックを戻す。 */
+async function setUseGpu(box: HTMLInputElement): Promise<void> {
+  await guard(async () => {
+    try {
+      await ipc.setLocalUseGpu(box.checked);
+    } finally {
+      await refresh();
+    }
+  });
+  box.checked = view.value?.useGpu ?? box.checked;
+}
+
 const percent = computed(() => (download.value ? downloadPercent(download.value) : null));
 const failure = computed(() => (download.value?.failure ? failureText(download.value.failure) : null));
 const cancelled = computed(() => download.value?.failure?.reason === "cancelled");
@@ -119,7 +132,7 @@ const target = computed(() =>
 <template>
   <div class="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 text-[12px]" data-local-models>
     <p class="text-ink-dim">{{ $t("localModels.intro") }}</p>
-    <!-- 速さの目安。測った値（Spec 86 の P0 実測記録）から書く。 -->
+    <!-- 速さの目安。測った値（Spec 86 と 87 の実測記録）から書く。 -->
     <p class="rounded border border-line bg-surface-0 p-2 text-[11px] text-ink-dim" data-local-speed>
       {{ $t("localModels.speed") }}
     </p>
@@ -189,7 +202,10 @@ const target = computed(() =>
                 {{ m.repo }} · {{ formatSize(m.bytes) }} · sha256 {{ m.sha256.slice(0, 12) }}
               </p>
               <p v-if="!m.present" class="text-[11px] text-warn">{{ $t("localModels.fileMissing") }}</p>
-              <p v-else-if="m.running" class="text-[11px] text-run">{{ $t("localModels.serverRunning") }}</p>
+              <template v-else-if="m.running">
+                <p class="text-[11px] text-run">{{ $t("localModels.serverRunning") }}</p>
+                <LocalPlacementNote :placement="m.placement" />
+              </template>
             </div>
             <button
               class="shrink-0 rounded border border-line px-2 py-1 text-[11px] hover:border-accent hover:text-accent disabled:opacity-40"
@@ -221,6 +237,23 @@ const target = computed(() =>
         </p>
       </section>
 
+      <!-- GPU（Spec 87）。端末の設定で、村には入らない。 -->
+      <section v-if="runtime" data-local-gpu>
+        <label class="flex items-center gap-2" :class="{ 'opacity-50': view.settingsError }">
+          <input
+            type="checkbox"
+            :checked="view.useGpu"
+            :disabled="view.settingsError !== null"
+            @change="setUseGpu($event.target as HTMLInputElement)"
+          />
+          <span>{{ $t("localModels.useGpu") }}</span>
+        </label>
+        <p v-if="view.settingsError" class="mt-1 text-[11px] text-fail">
+          {{ $t("localModels.settingsError", { detail: view.settingsError }) }}
+        </p>
+        <p v-else class="mt-1 text-[11px] text-ink-dim">{{ $t("localModels.useGpuHint") }}</p>
+      </section>
+
       <section v-if="runtime" class="space-y-2">
         <h4 class="font-semibold">{{ $t("localModels.addTitle") }}</h4>
         <!-- 押す前に、どこから何を取るかを言う。 -->
@@ -239,7 +272,10 @@ const target = computed(() =>
             <div class="min-w-0 flex-1">
               <p>{{ r.label }} · {{ formatSize(r.bytes) }}</p>
               <p class="text-[11px] text-ink-dim">
-                {{ $t("localModels.per4k", { seconds: r.secondsPer4k }) }}
+                <template v-if="r.gpuSecondsPer38k">
+                  {{ $t("localModels.gpu38k", { seconds: r.gpuSecondsPer38k }) }} ·
+                </template>
+                {{ $t("localModels.cpu4k", { seconds: r.cpuSecondsPer4k }) }}
               </p>
               <p v-if="r.trialOnly" class="text-[11px] text-warn">{{ $t("localModels.trialOnly") }}</p>
             </div>

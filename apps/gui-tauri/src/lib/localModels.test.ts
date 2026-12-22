@@ -7,6 +7,7 @@ import {
   formatSize,
   localTemplateDraft,
   parseModelUrl,
+  placementText,
   RECOMMENDED,
 } from "./localModels";
 import { isTemplateDirty } from "./templateDraft";
@@ -109,6 +110,22 @@ describe("進みと理由", () => {
       available: "900 MB",
     });
     expect(formatSize(10)).toBe("1 MB");
+  });
+});
+
+describe("どこで動いているか（Spec 87）", () => {
+  it("全部載った・一部だけ・CPU・GPU で落ちた を書き分け、困る 2 つだけ注意色", () => {
+    const gpu = (layers: number) => placementText({ device: "gpu", layers, total: 37 });
+    expect(gpu(37)).toEqual({ key: "localModels.placement.gpu", params: { layers: 37, total: 37 }, tone: "run" });
+    expect(gpu(28)).toEqual({ key: "localModels.placement.gpuPartial", params: { layers: 28, total: 37 }, tone: "warn" });
+    expect(placementText({ device: "cpu", fellBack: false })).toMatchObject({ key: "localModels.placement.cpu", tone: "dim" });
+    expect(placementText({ device: "cpu", fellBack: true })).toMatchObject({
+      key: "localModels.placement.cpuFallback",
+      tone: "warn",
+    });
+  });
+  it("読めなかった・動いていない ときは何も言わない", () => {
+    for (const none of [{ device: "unknown" } as const, null, undefined]) expect(placementText(none)).toBeNull();
   });
 });
 

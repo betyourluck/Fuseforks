@@ -310,6 +310,7 @@ pub fn run() {
             commands::start_local_download,
             commands::cancel_local_download,
             commands::dismiss_local_download,
+            commands::set_local_use_gpu,
             commands::trash_local_model,
             commands::get_autostart,
             commands::set_autostart,

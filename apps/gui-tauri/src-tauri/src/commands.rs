@@ -2314,6 +2314,20 @@ pub async fn dismiss_local_download(state: State<'_, AppState>) -> CoreResult<()
     Ok(())
 }
 
+/// ローカルのモデルに GPU を使うか（端末の設定。Spec 87・`local_llm_contract` 22）。
+///
+/// 動いているサーバーは止めず、次の呼び出しで起こし直す。
+///
+/// # Errors
+/// 設定ファイルが読めない（書き戻さない）・書けない場合。
+#[tauri::command]
+pub async fn set_local_use_gpu(state: State<'_, AppState>, use_gpu: bool) -> CoreResult<()> {
+    local_models(&state)?.set_use_gpu(use_gpu).map_err(|why| CoreError::ConfigIo {
+        path: format!("{}/settings.json", fuseforks_host::local_llm::LOCAL_LLM_DIR),
+        source: std::io::Error::other(why),
+    })
+}
+
 /// モデルをごみ箱へ送る。使っている個体が動いていれば `in_use` で断る。
 ///
 /// # Errors
