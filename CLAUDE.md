@@ -996,7 +996,8 @@ repos/betyourluck/winget-pkgs/git/refs/heads/master -f sha=<本家の先頭> -F 
 0.8.1 = PR #504794（2026-12-12 20:59 UTC 提出 = publish の 40 秒後。wingetcreate で通った。2026-12-12 22:14 UTC マージ = publish の 1 時間 16 分後）/
 0.8.2 = PR #505718（2026-12-13 23:40 UTC 提出 = publish の 44 秒後。wingetcreate で通った。2026-12-14 00:41 UTC マージ = publish の 1 時間 2 分後）/
 0.8.3 = PR #509125（2026-12-17 05:19 UTC 提出 = publish の 41 秒後。wingetcreate で通った。2026-12-17 06:45 UTC マージ = publish の 1 時間 27 分後）/
-0.8.4 = PR #510105（2026-12-18 04:29 UTC 提出 = publish の約 40 秒後。wingetcreate で通った。2026-12-18 16:29 UTC マージ = publish の 12 時間 1 分後。`Validation-Completed` は 05:19 UTC = publish の 51 分後で、待っていたのは `Moderator-Approved`）。** 所要を測れた update PR
+0.8.4 = PR #510105（2026-12-18 04:29 UTC 提出 = publish の約 40 秒後。wingetcreate で通った。2026-12-18 16:29 UTC マージ = publish の 12 時間 1 分後。`Validation-Completed` は 05:19 UTC = publish の 51 分後で、待っていたのは `Moderator-Approved`）/
+0.9.0 = PR #515305（2026-12-23 13:14 UTC 提出。wingetcreate で通った。マージ待ち）。** 所要を測れた update PR
 （0.1.12 / 0.2.0〜0.2.5 / 0.3.2〜0.3.7 / 0.4.0 / 0.5.0 / 0.6.0〜0.6.9 / 0.7.0〜0.7.9 / 0.8.0〜0.8.4）は、**0.3.4 と 0.8.4 を除く全部が 46 分〜6 時間 9 分・
 中央値 1 時間前後、0.8.4 は 12 時間 1 分、0.3.4 だけ 29 時間**。自動検証は毎回 1 時間以内に終わり、幅を作っているのは人の承認の待ち。
 **古い版は壊れずに止まる**（エラーが出ないので気づく契機が無い）ので、
@@ -3291,6 +3292,13 @@ D5 の検査でボタンが死ぬ」と指摘したが、**承認待ちが出る
 （`stop_agent` は `Stopping` にした直後に受信箱を外す）。Spec の P1 テスト項目も
 「3 状態とも試す」から 1 本へ縮んだ — **状態ごとの分岐が実装に無いので、
 テストも 3 通り書く理由が無い**（確かめられない項目を書かない = #68 の系譜）。
+
+## 現在地（2026-12-23 更新）
+
+**`v0.9.0` = `355e318` を 4 経路で配った**（ローカルモデルが初めて配布物に入った。タグ履歴が正。publish 13:13:34 UTC / winget PR #515305 / tap `636622a` / ランディングページ `7bd9491`）。
+**次の一手**: winget 0.9.0 のマージ確認 → タグ履歴と winget の節へ書き戻し / **ローカルモデルの準備の判定に鍵を使う**（`failures.md` #166・Spec 86 の「次の材料」。次の版で）/
+Spec 87 の P4 の残り（長い会話・ファイルを読ませる依頼・載りきらない表示を窓で見る・ノート PC）/ 利用者が 16 GB の GPU を足したら、Spec 87 の「次の材料」から候補を引き直して測る /
+未修正のまま残る 3 件（MCP の `isError` が `tool:` 行で `ok=true`・転送した依頼を次の `ask` に入れ直す・`skill file:` の行にパスを足すか）。
 
 ## 現在地（2026-12-17 更新）
 
@@ -5837,6 +5845,17 @@ P4 は D12 どおり単独コミット = revert 単位が撤去に一致）。
   **タグは利用者、publish・winget・tap は Neo** — winget 0.7.3 = PR #491181（`gh repo sync` → `wingetcreate update … --out` で生成して確かめてから
   `wingetcreate submit --token`。`InstallerLocale` 無し・ProductCode は `{6A5AC8BF-…}`・`InstallerSha256` は Release の digest と一致。13:47:51 UTC 提出 =
   publish の 52 秒後。14:39:51 UTC マージ = publish の 53 分後）/ tap `e0ea261`（sha256 は Release API の `digest`）/ LP は `releases/latest` なので触らない
+- **`v0.9.0` = `355e318`（2026-12-23 JST タグ。30 コミット — [Spec 86](specs/86_local-llm-download.md)（ローカル LLM をダウンロードして動かす）と
+  [Spec 87](specs/87_local-llm-gpu.md)（GPU で動かす）が初めて配布物に入った / 左ペインと絆の見出し・グループの行を狭いとき折り返さない）**。3 OS 緑・アセット 7 件・
+  publish 2026-12-23 13:13:34 UTC。0.8 系から 0.9 へのマイナーの繰り上げ。**1 度目のタグ（`50e7fff`）は macOS と Ubuntu が赤**（`failures.md` #166 — どちらも偽の推論サーバーを
+  使うテストの側）。下書き（Windows の 2 件）とタグを消して付け直した（利用者の了承）。**付け直す前に、足したばかりの `test.yml`（手動・3 OS のテストだけ）で 3 OS 緑を確かめた。**
+  ノートは英・中・日の 3 部（`extra/release/v0.9.0.md` に草案。gitignore 済み）で、主題はローカルモデルのダウンロードと実行、「利用者が負う条件」は、小さいモデルは
+  フロンティアの代わりにならない / CPU だけの長い入力は 0.6B でも約 22 分 / 載りきらないと遅い / 2 つ同時に動かすと全部載ったと出ていても遅いことがある / 答えの途中で GPU が
+  落ちても CPU へ替わらない / ダウンロードは Hugging Face と GitHub へつなぐ / ツールは外へつながる / モデルは村の外でアンインストール後も残る / v0.8.4 以前ではテンプレートが使えない /
+  CLI・コンテナ・Intel の Mac では動かない / Linux は `libgomp1` / 手で確かめたのは Windows と RTX 2080 SUPER だけ。**ポートの取り違え（#166 の製品側）は未修正のまま出した**。
+  **ノートの了承・タグの指示は利用者、タグ・publish・winget・tap・ランディングページは Neo** — winget 0.9.0 = PR #515305（`gh repo sync` → `wingetcreate update … --out` で生成して
+  確かめてから `wingetcreate submit --token`。`InstallerLocale` 無し・ProductCode は `{C06D08BE-…}`・`InstallerSha256` は Release の digest と一致。13:14 UTC 提出）/ tap `636622a`
+  （sha256 は Release API の `digest`）/ ランディングページ（Pages リポジトリ `7bd9491`。ローカル LLM のカードと FAQ・外向き通信の FAQ）
 - **`v0.8.4` = `d632801`（2026-12-18 JST タグ。10 コミット・うちコードは 4 本 — [Spec 85](specs/85_skill-file-editing.md)（スキルのフォルダの中の
   ファイルをダイアログで編集する）の P1・P2 / 判断役の編集ダイアログの最大化ボタン（`ae7447c`）/ ごみ箱のテストの修正（`d632801`））**。
   3 OS 緑・アセット 7 件・publish 2026-12-18 04:28:51 UTC。**1 度目のタグ（利用者が `0a06d79` に打った）は macOS だけ赤** — Spec 85 で足した
@@ -8660,6 +8679,15 @@ Kataribe（`D:\Github\Kataribe\.github\workflows\build.yml`）を写し、
 更新は入口側へ伝わらない。** 依存を足した本人の手元では動くので、壊れるのは CI か
 別の端末。**ロックファイルは「どちらでも動く」ものではなく、どちらが正かを
 1 つ決めるもの。**
+
+### タグを打つ前に、3 OS のテストを手動で回す（2026-12-23 追記）
+
+`build.yml` はタグでしか走らないので、macOS のテストは配布の本番が初回になる。**v0.8.4 と v0.9.0 の 2 回続けて、タグを打ってから macOS で落ちて付け直した。**
+手元の Windows と Docker の Linux が緑でも足りない（v0.9.0 の Ubuntu の失敗は、手元の Linux では 1 回では出なかった）。タグの前に回す（20 分ほど。Release は作らない）:
+
+```powershell
+gh workflow run test.yml --ref main
+```
 
 ### CI が GitHub の Release のダウンロードで落ちたとき（2026-11-09 追記。v0.6.8 で踏んだ）
 

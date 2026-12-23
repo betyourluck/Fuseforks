@@ -5,7 +5,7 @@
   `local_llm_contract` の 21〜25 に凍結。査読は開けていない）
 - 起点: 利用者（2026-12-22）—「小さいのだとほとんどなにを言ってるのかわからない。やっぱり GPU で動かすようにはしたい」→ 利用者が
   ゲーミング PC（RTX 2080 SUPER）で測定 →「起票して」
-- 前提: [Spec 86](86_local-llm-download.md)（Done。**まだどのタグにも入っていない**）。Spec 86 の決定 3「Windows / Linux は CPU 版から」を覆す
+- 前提: [Spec 86](86_local-llm-download.md)（Done。**起票の時点ではどのタグにも入っていない** → 本 Spec と一緒に v0.9.0 で配った）。Spec 86 の決定 3「Windows / Linux は CPU 版から」を覆す
 - 読んだもの: `crates/fuseforks-host/src/local_llm/`（`runtime.rs` / `server.rs` / `manage.rs`）・`LocalModelReason`・
   `data_contract.yaml` の `local_llm_contract`・llama.cpp `b13557` の配布物と `llama-server --help`
 
