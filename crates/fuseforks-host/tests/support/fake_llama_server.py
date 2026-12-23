@@ -16,6 +16,7 @@
 import http.server
 import json
 import os
+import socketserver
 import sys
 
 args = sys.argv[1:]
@@ -105,6 +106,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         })
 
 
+class Server(http.server.HTTPServer):
+    """`HTTPServer.server_bind` は待ち受けの前に `socket.getfqdn("127.0.0.1")` で名前を逆引きする。macOS の
+    CI ではこれが 30 秒を超えて「準備ができなかった」になった（v0.9.0 の 1 度目のタグ）。逆引きだけを省く。"""
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
 sys.stderr.write(f"listening on http://localhost:{port}\n")
 sys.stderr.flush()
-http.server.HTTPServer(("127.0.0.1", port), Handler).serve_forever()
+Server(("127.0.0.1", port), Handler).serve_forever()

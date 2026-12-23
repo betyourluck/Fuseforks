@@ -506,6 +506,14 @@ async fn a_server_starts_with_a_closed_environment_and_a_key_and_restarts_after_
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert_eq!(get_status_or_refused(&format!("{root}/health")).await, None, "落ちた");
+    // 接続を断り始めてから、プロセスとして終わったと読めるまでに短い間がある（Linux の CI でここを踏んだ）。
+    for _ in 0..50 {
+        if servers.running().await.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(servers.running().await.is_empty(), "終わったと読める");
     let second = servers.endpoint(&model, 4096).await.unwrap();
     assert_ne!(second.api_key, first.api_key, "起こし直した");
     let root2 = second.base_url.trim_end_matches("/v1").to_owned();
