@@ -229,7 +229,7 @@ const bidirectionalCount = computed(
   () => Object.values(edges.value).filter((e) => e.bidirectional).length,
 );
 
-/** 見出しの全文。狭い見出し（魂の印と数だけ）のホバーと読み上げに使う。 */
+/** 見出しの全文。狭い見出し（配線の印と数だけ）のホバーと読み上げに使う。 */
 const summaryFull = computed(() => {
   const head = `${t("map.heading")} ${t("map.summary", { nodes: visible.value.length, edges: tieCount.value })}`;
   return bidirectionalCount.value
@@ -793,7 +793,8 @@ onBeforeUnmount(() => {
     >
       <!-- 畳む矢印（2026-12-07）。絆と下段（黒板・作業状況）をまとめて畳む。戻す口は会話ペインの左端の付箋のタブ。 -->
       <PaneToggle pane="center" class="-ml-1" />
-      <!-- 広いときは題と件数の文、狭いときは魂の印と数だけ（2026-12-10。`style.css` の `.kizuna-header`）。 -->
+      <!-- 広いときは題と件数の文、狭いときは配線の印と数だけ（2026-12-10。`style.css` の `.kizuna-header`）。
+           魂の印は 2026-12-23 に左ペインの「サーヴァント」の見出しへ移した。 -->
       <span class="kizuna-head-wide font-medium text-ink">{{ $t("map.heading") }}</span>
       <span class="kizuna-head-wide">
         {{ $t("map.summary", { nodes: visible.length, edges: tieCount }) }}
@@ -817,8 +818,9 @@ onBeforeUnmount(() => {
           stroke-linejoin="round"
           aria-hidden="true"
         >
-          <path d="M12 3c1.2 2.6-.4 4.2 1.6 6.6C15.4 11.8 17 13.6 17 16a5 5 0 0 1-10 0c0-3 2.4-5 3.8-7.4C11.8 7 11.2 5 12 3z" />
-          <path d="M14 16a2 2 0 1 1-2-2" />
+          <circle cx="5" cy="18" r="3" />
+          <circle cx="19" cy="6" r="3" />
+          <path d="M8 18h1a3 3 0 0 0 3-3V9a3 3 0 0 1 3-3h1" />
         </svg>
         <span aria-hidden="true">{{ visible.length }} / {{ tieCount }}<template v-if="bidirectionalCount"> ({{ bidirectionalCount }})</template></span>
       </span>

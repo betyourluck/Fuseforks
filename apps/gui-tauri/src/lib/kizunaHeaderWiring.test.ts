@@ -1,6 +1,7 @@
 /**
- * サーヴァントの絆の見出し行が、狭いときに魂の印と数だけへ替わることの配線を機械で留める
- * （2026-12-10 利用者要望 —「中央ペインが狭いと文字がはみ出る。『<魂の印> 99 / 99 (99)』に」）。
+ * サーヴァントの絆の見出し行が、狭いときに配線の印と数だけへ替わることの配線を機械で留める
+ * （2026-12-10 利用者要望 —「中央ペインが狭いと文字がはみ出る。『<魂の印> 99 / 99 (99)』に」。印は 2026-12-23 に配線の絵へ替え、
+ * 魂の印は左ペインの見出しへ移した = `agentHeaderWiring`）。
  *
  * 出し分けは `style.css` の container query（`kizuna-header`）と、`TopologyMap.vue` が付ける
  * `kizuna-head-wide` / `kizuna-head-narrow` の 2 つの印で決まる。**名前は 2 ファイルで手で
@@ -35,7 +36,7 @@ describe("kizunaHeader: 絆の見出し行", () => {
     expect(open).toContain("whitespace-nowrap");
   });
 
-  it("題と件数の文は広いときだけ、魂の印と数は狭いときだけ", () => {
+  it("題と件数の文は広いときだけ、配線の印と数は狭いときだけ", () => {
     const wide = head.match(/class="kizuna-head-wide\b/g) ?? [];
     expect(wide.length).toBe(2);
     expect(head).toContain('{{ $t("map.heading") }}');

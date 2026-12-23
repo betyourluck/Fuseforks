@@ -222,6 +222,13 @@ const runningCount = computed(
   () => state.agents.filter((a) => a.status === "running").length,
 );
 
+const runningSummary = computed(() =>
+  t("agentList.runningSummary", { running: runningCount.value, total: state.agents.length }),
+);
+
+/** 見出しの全文。狭い見出し（魂の印だけ）のホバーと読み上げに使う。 */
+const headingFull = computed(() => `${t("agentList.heading")} ${runningSummary.value}`);
+
 /**
  * 見出しの一括ボタン。対象と役の規則は `useBatchRun`（縦バー `AgentRail.vue` と共有）。
  */
@@ -391,11 +398,32 @@ async function onDragEnd(evt: DragEndEvent): Promise<void> {
       テキストだけの側より 6px 高い）ので、padding を合わせても実効高は割れる。
     -->
     <header
-      class="flex h-[38px] shrink-0 items-center gap-2 border-b border-line px-3 text-xs"
+      class="flex h-[38px] shrink-0 items-center gap-2 border-b border-line px-3 text-xs whitespace-nowrap"
     >
       <!-- 畳む矢印（2026-12-07）。畳むと稼働中のアイコンだけの縦バー（AgentRail）になる。 -->
       <PaneToggle pane="left" class="-ml-1" />
-      <h2 class="font-semibold tracking-wide">{{ $t("agentList.heading") }}</h2>
+      <!-- 広いときは題と稼働数、狭いときは魂の印だけ（2026-12-23。下の `.agent-head-*`）。 -->
+      <h2 class="agent-head-wide font-semibold tracking-wide">{{ $t("agentList.heading") }}</h2>
+      <h2
+        class="agent-head-narrow"
+        :title="headingFull"
+        :aria-label="headingFull"
+        data-agent-heading-narrow
+      >
+        <svg
+          class="size-4 shrink-0"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M12 3c1.2 2.6-.4 4.2 1.6 6.6C15.4 11.8 17 13.6 17 16a5 5 0 0 1-10 0c0-3 2.4-5 3.8-7.4C11.8 7 11.2 5 12 3z" />
+          <path d="M14 16a2 2 0 1 1-2-2" />
+        </svg>
+      </h2>
 
       <!--
         一括起動 / 一括停止。対象は各カードのトグル（batchStart）で選ぶ。
@@ -417,11 +445,9 @@ async function onDragEnd(evt: DragEndEvent): Promise<void> {
         {{ batchView.icon }}
       </button>
 
-      <span class="flex-1 text-ink-dim tabular-nums">
-        {{ $t("agentList.runningSummary", { running: runningCount, total: state.agents.length }) }}
-      </span>
+      <span class="agent-head-wide text-ink-dim tabular-nums">{{ runningSummary }}</span>
       <button
-        class="flex items-center gap-1 rounded px-1 py-0.5 text-ink-dim transition-colors hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
+        class="ml-auto flex items-center gap-1 rounded px-1 py-0.5 text-ink-dim transition-colors hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent"
         :title="$t('agentList.manageTemplates')"
         :aria-label="$t('agentList.manageTemplates')"
         data-tour="models"
@@ -838,7 +864,38 @@ async function onDragEnd(evt: DragEndEvent): Promise<void> {
   container-name: agent-list;
 }
 
-@container agent-list (max-width: 329px) {
+/*
+ * 見出し行（2026-12-23 利用者要望）。幅が足りないときは題と稼働数を外して魂の印だけにする。
+ * 全文は印のホバーと読み上げに残す。**先に縮めるのは題の側**で、「モデル登録」「追加」の文字は
+ * それでも足りない幅まで残す。2 桁の数で全部出した形の実測は 日本語 383px・英語 405px・中文 334px、
+ * 題を外した形は 254 / 276 / 237px。短い中文だけを名指しし、長さの分からない言語は広い側
+ * （`style.css` の `.kizuna-header` と同じ向き）。狭い側が既定。
+ */
+.agent-head-wide {
+  display: none;
+}
+
+@container agent-list (min-width: 345px) {
+  :root:lang(zh) .agent-head-wide {
+    display: inline;
+  }
+
+  :root:lang(zh) .agent-head-narrow {
+    display: none;
+  }
+}
+
+@container agent-list (min-width: 410px) {
+  .agent-head-wide {
+    display: inline;
+  }
+
+  .agent-head-narrow {
+    display: none;
+  }
+}
+
+@container agent-list (max-width: 279px) {
   .agent-list-action-label {
     display: none;
   }
