@@ -63,3 +63,28 @@ describe("agentHeader: 左ペインの見出し行", () => {
     for (const m of wide) expect(Number(m[1])).toBeGreaterThan(Number(label![1]));
   });
 });
+
+describe("agentHeader: グループの見出し行", () => {
+  const at = list.indexOf("data-group-header");
+  const row = list.slice(at, list.indexOf("<VueDraggable", at));
+
+  it("折り返さず、縮むのは名前だけ（全文と数はホバー）", () => {
+    expect(at).toBeGreaterThan(-1);
+    expect(row.slice(0, row.indexOf(">"))).toContain("whitespace-nowrap");
+    expect((row.match(/\btruncate\b/g) ?? []).length).toBe(1);
+    expect(row).toContain('class="truncate font-semibold" :title="sectionHover(section, shown)"');
+    expect(list).toContain('${sectionCount(section, shown)}`;');
+  });
+
+  it("狭いときは「非表示」の札、次に数の順で外す", () => {
+    const limit = (cls: string): number => {
+      expect(row, cls).toMatch(new RegExp(`class="${cls}\\b`));
+      const m = list.match(
+        new RegExp(`@container agent-list \\(max-width: (\\d+)px\\) \\{\\s*\\.${cls}\\s*\\{\\s*display:\\s*none;`),
+      );
+      expect(m, cls).not.toBeNull();
+      return Number(m![1]);
+    };
+    expect(limit("agent-group-hidden-label")).toBeGreaterThan(limit("agent-group-count"));
+  });
+});

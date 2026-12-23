@@ -124,6 +124,18 @@ function sectionBatch(section: Section<AgentSnapshot>) {
   return { action, view: batchLabel(action, eligible) };
 }
 
+/** グループの行に出す数。絞り込み中は「当たった数 / 全員」。 */
+function sectionCount(section: Section<AgentSnapshot>, shown: AgentSnapshot[]): string {
+  return searching.value
+    ? t("agentList.searchMatches", { matched: shown.length, total: section.agents.length })
+    : t("agentList.groupMembers", { count: section.agents.length });
+}
+
+/** グループ名のホバー。狭いと名前は「…」で切れ、数は出ないので両方を入れる。 */
+function sectionHover(section: Section<AgentSnapshot>, shown: AgentSnapshot[]): string {
+  return `${section.group?.name ?? t("agentList.unassigned")} ${sectionCount(section, shown)}`;
+}
+
 /**
  * 見出しの ▶/■ の説明。全体のものと文が違う（グループ名を言う）ので、辞書キーを
  * ここで差し替える。`none` のときは全体と同じ理由文。
@@ -623,7 +635,7 @@ async function onDragEnd(evt: DragEndEvent): Promise<void> {
         <div
           v-if="hasGroups"
           data-group-header
-          class="mb-1 flex items-center gap-1.5 text-[11px]"
+          class="mb-1 flex items-center gap-1.5 text-[11px] whitespace-nowrap"
           :class="section.group ? 'text-ink' : 'text-ink-dim'"
           :title="$t('agentList.groupMoveSelect')"
           @mousedown="(e: MouseEvent) => e.shiftKey && e.preventDefault()"
@@ -658,18 +670,13 @@ async function onDragEnd(evt: DragEndEvent): Promise<void> {
               <path v-if="isCollapsed(section)" d="M4 4l16 16" />
             </svg>
           </button>
-          <span class="truncate font-semibold">
+          <!-- 幅が足りないときに縮むのは名前だけ（全文と数はホバー）。数やボタンは折り返さない。 -->
+          <span class="truncate font-semibold" :title="sectionHover(section, shown)">
             {{ section.group?.name ?? $t("agentList.unassigned") }}
           </span>
           <!-- 絞り込み中は「当たった数 / 全員」。▶ と門は区分けの全員に効くまま。 -->
-          <span class="tabular-nums text-ink-dim">
-            {{
-              searching
-                ? $t("agentList.searchMatches", { matched: shown.length, total: section.agents.length })
-                : $t("agentList.groupMembers", { count: section.agents.length })
-            }}
-          </span>
-          <span v-if="isCollapsed(section)" class="text-ink-dim">
+          <span class="agent-group-count tabular-nums text-ink-dim">{{ sectionCount(section, shown) }}</span>
+          <span v-if="isCollapsed(section)" class="agent-group-hidden-label text-ink-dim">
             {{ $t("agentList.groupHidden") }}
           </span>
           <!-- 改名・削除はダイアログ（見出しから開く）。作成は一覧の最下段の点線エリア。 -->
@@ -891,6 +898,23 @@ async function onDragEnd(evt: DragEndEvent): Promise<void> {
   }
 
   .agent-head-narrow {
+    display: none;
+  }
+}
+
+/*
+ * 隠したグループの「非表示」の札。狭いと名前を押しつぶすので外す — 隠していることは
+ * 目の印の斜線と、点線だけの中身でも分かる（2026-12-23）。
+ */
+@container agent-list (max-width: 299px) {
+  .agent-group-hidden-label {
+    display: none;
+  }
+}
+
+/* さらに狭いときは数も外す（名前が 1 文字ほどになるため。数は名前のホバーに残る）。 */
+@container agent-list (max-width: 249px) {
+  .agent-group-count {
     display: none;
   }
 }
