@@ -1,7 +1,7 @@
 /**
- * サーヴァントの絆の見出し行が、狭いときに配線の印と数だけへ替わることの配線を機械で留める
- * （2026-12-10 利用者要望 —「中央ペインが狭いと文字がはみ出る。『<魂の印> 99 / 99 (99)』に」。印は 2026-12-23 に配線の絵へ替え、
- * 魂の印は左ペインの見出しへ移した = `agentHeaderWiring`）。
+ * サーヴァントの絆の見出し行が、狭いときに件数を数だけに替え、題を「…」で縮めることの配線を機械で留める
+ * （2026-12-10 利用者要望「中央ペインが狭いと文字がはみ出る」。題を印に替える形は 2026-12-23 にやめた —
+ * 「サーヴァ…のほうがよかった」）。
  *
  * 出し分けは `style.css` の container query（`kizuna-header`）と、`TopologyMap.vue` が付ける
  * `kizuna-head-wide` / `kizuna-head-narrow` の 2 つの印で決まる。**名前は 2 ファイルで手で
@@ -36,15 +36,16 @@ describe("kizunaHeader: 絆の見出し行", () => {
     expect(open).toContain("whitespace-nowrap");
   });
 
-  it("題と件数の文は広いときだけ、配線の印と数は狭いときだけ", () => {
-    const wide = head.match(/class="kizuna-head-wide\b/g) ?? [];
-    expect(wide.length).toBe(2);
-    expect(head).toContain('{{ $t("map.heading") }}');
+  it("題はどの幅でも文字のまま「…」で縮み、件数は狭いときに数だけになる", () => {
+    expect(head).toContain(
+      '<span class="min-w-0 truncate font-medium text-ink" :title="summaryFull">{{ $t("map.heading") }}</span>',
+    );
+    expect(head).not.toContain("<svg");
+    expect((head.match(/class="kizuna-head-wide\b/g) ?? []).length).toBe(1);
     expect(head).toContain('$t("map.summary"');
     const at = head.indexOf("kizuna-head-narrow");
     expect(at).toBeGreaterThan(-1);
-    const narrow = head.slice(at, head.indexOf("</svg>", at));
-    expect(narrow).toContain("<svg");
+    const narrow = head.slice(at, head.indexOf("</span>", at));
     // 全文はホバーと読み上げに残す。
     expect(narrow).toContain(':title="summaryFull"');
     expect(narrow).toContain(':aria-label="summaryFull"');
