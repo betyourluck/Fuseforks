@@ -390,7 +390,7 @@ impl LocalServers {
         );
 
         let health = health_client();
-        let url = format!("http://127.0.0.1:{port}/health");
+        let root = format!("http://127.0.0.1:{port}");
         loop {
             if let Ok(Some(_)) = child.try_wait() {
                 let tail = read_log_tail(&log_path, log_start);
@@ -402,27 +402,26 @@ impl LocalServers {
                 );
                 return Err(failure);
             }
-            if let Ok(resp) = health.get(&url).send().await
-                && resp.status().is_success() {
-                    let placement = read_placement(&log_path, log_start);
-                    fuseforks_core::note!(
-                        "local llm server: model={} event=ready port={port} ms={} gpu_layers={}",
-                        model.label(),
-                        started.elapsed().as_millis(),
-                        placement.label()
-                    );
-                    return Ok(Running {
-                        child,
-                        endpoint: LocalEndpoint {
-                            base_url: format!("http://127.0.0.1:{port}/v1"),
-                            api_key: key,
-                        },
-                        context_length,
-                        port,
-                        cpu_only,
-                        placement,
-                    });
-                }
+            if is_our_server(&health, &root, &key).await {
+                let placement = read_placement(&log_path, log_start);
+                fuseforks_core::note!(
+                    "local llm server: model={} event=ready port={port} ms={} gpu_layers={}",
+                    model.label(),
+                    started.elapsed().as_millis(),
+                    placement.label()
+                );
+                return Ok(Running {
+                    child,
+                    endpoint: LocalEndpoint {
+                        base_url: format!("http://127.0.0.1:{port}/v1"),
+                        api_key: key,
+                    },
+                    context_length,
+                    port,
+                    cpu_only,
+                    placement,
+                });
+            }
             if started.elapsed() >= self.opts.ready_timeout {
                 let _ = child.kill().await;
                 let _ = child.wait().await;
@@ -554,6 +553,25 @@ fn new_key() -> String {
         uuid::Uuid::new_v4().simple(),
         uuid::Uuid::new_v4().simple()
     )
+}
+
+/// そのポートで答えているのが、いま起こした自分のサーバーで、準備も終わっているか（契約 12）。
+///
+/// `/health` は鍵なしで誰にでも答えるので、それだけでは**同じポートを取ったほかのプログラム**と見分けられない
+/// （`free_port` は選んだポートをすぐ手放す。`failures.md` #166）。取り違えると依頼文が相手へ渡るので、起動ごとの鍵が
+/// 通り、**かつ鍵なしは断られる**ことまで見る（何にでも 200 を返す相手は、鍵が通るだけでは落とせない）。
+/// 違えば準備中と同じに扱う — ポートを取られた自分の子は bind の失敗で終わり、呼び手がポートを選び直す。
+async fn is_our_server(client: &reqwest::Client, root: &str, key: &str) -> bool {
+    let ok = |sent: reqwest::Result<reqwest::Response>| sent.is_ok_and(|resp| resp.status().is_success());
+    if !ok(client.get(format!("{root}/health")).send().await) {
+        return false;
+    }
+    let models = format!("{root}/v1/models");
+    let without_key = client.get(&models).send().await;
+    if !without_key.is_ok_and(|resp| resp.status() == reqwest::StatusCode::UNAUTHORIZED) {
+        return false;
+    }
+    ok(client.get(&models).bearer_auth(key).send().await)
 }
 
 /// `/health` を叩くクライアント。**プロキシを通さない** — システムのプロキシ設定が 127.0.0.1 へ向かう要求を

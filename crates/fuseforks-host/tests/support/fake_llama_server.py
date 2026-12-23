@@ -6,6 +6,9 @@
   - `ok` — 普通に起動する
   - `libgomp` — `llama-server` が共有ライブラリを読めないときと同じ 1 行を標準エラーへ出して終わる
   - `bind-once` — 1 回目だけ「couldn't bind」を出して終わる（印のファイルで 2 回目を見分ける）
+  - `port-taken` / `port-taken-open` — 1 回目だけ、同じポートをほかのプログラムに取られた形。そのポートでは**相手**が
+    答え（`/health` は 200。前者は別の鍵を求め、後者は鍵が無くても何にでも 200 を返す）、少し後に自分が
+    「couldn't bind」を出して終わる（`failures.md` #166）
   - `never-ready` — `/health` に 503 を返し続ける
   - `gpu-crash` — `--device none` が無ければ準備の前に終わる（ドライバーとの相性・GPU のメモリ不足の形）
   - `broken` — どの装置でも準備の前に終わる（モデルのファイルが壊れている形）
@@ -18,6 +21,8 @@ import json
 import os
 import socketserver
 import sys
+import threading
+import time
 
 args = sys.argv[1:]
 model = args[args.index("-m") + 1]
@@ -58,6 +63,22 @@ if mode == "bind-once":
         sys.exit(1)
 
 KEY = os.environ.get("LLAMA_API_KEY", "")
+OPEN = False
+if mode in ("port-taken", "port-taken-open"):
+    marker = model + ".taken"
+    if not os.path.exists(marker):
+        open(marker, "w").close()
+        KEY = "somebody-else"
+        OPEN = mode == "port-taken-open"
+
+        def lose_the_port():
+            time.sleep(1.0)
+            sys.stderr.write("0.00.1 E srv start: couldn't bind HTTP server socket, hostname: 127.0.0.1, "
+                             f"port: {port}\n")
+            sys.stderr.flush()
+            os._exit(1)
+
+        threading.Thread(target=lose_the_port, daemon=True).start()
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -73,7 +94,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def _authorized(self):
-        return KEY and self.headers.get("Authorization", "") == f"Bearer {KEY}"
+        return OPEN or KEY and self.headers.get("Authorization", "") == f"Bearer {KEY}"
 
     def do_GET(self):
         if self.path == "/health":

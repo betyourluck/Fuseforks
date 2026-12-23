@@ -547,6 +547,27 @@ async fn a_bind_failure_is_retried_on_another_port() {
     servers.stop_all().await;
 }
 
+/// 同じポートをほかのプログラムに取られ、その相手が `/health` に 200 を返しても、自分のサーバーと取り違えない
+/// （`failures.md` #166）。取り違えると、依頼文がその相手へ渡る。
+#[tokio::test]
+async fn a_stranger_on_the_same_port_is_not_mistaken_for_our_server() {
+    for mode in ["port-taken", "port-taken-open"] {
+        let dir = temp_dir("srv-taken");
+        let Some(servers) = fake_servers(&dir, Duration::from_secs(30)) else { return };
+        let (model, file) = place_model(&dir, mode);
+
+        let endpoint = servers.endpoint(&model, 4096).await.unwrap();
+        let mut starts = file.file_name().unwrap().to_os_string();
+        starts.push(".starts");
+        let starts = std::fs::read_to_string(file.with_file_name(starts)).unwrap();
+        assert_eq!(starts.lines().count(), 2, "{mode}: 相手を断って、別のポートで起こし直す");
+        let root = endpoint.base_url.trim_end_matches("/v1").to_owned();
+        assert_eq!(get(&format!("{root}/v1/models"), Some(&endpoint.api_key)).await, 200, "{mode}: 自分の鍵が通る");
+        assert_eq!(get(&format!("{root}/v1/models"), None).await, 401, "{mode}: 鍵なしは断る");
+        servers.stop_all().await;
+    }
+}
+
 #[tokio::test]
 async fn missing_pieces_are_named() {
     let dir = temp_dir("srv-missing");
