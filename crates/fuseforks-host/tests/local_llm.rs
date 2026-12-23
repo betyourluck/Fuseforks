@@ -474,7 +474,14 @@ async fn a_server_starts_with_a_closed_environment_and_a_key_and_restarts_after_
     // 環境は閉じている（鍵と Windows の 4 つだけ。Python が足す名前は除く）。
     let env: Vec<String> = serde_json::from_value(sidecar(&file, ".env.json")).unwrap();
     let allowed = ["LLAMA_API_KEY", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"];
-    let python_added = ["__CFBUNDLEIDENTIFIER", "LC_CTYPE", "PYTHONIOENCODING"];
+    // `__CF_USER_TEXT_ENCODING` は macOS の CoreFoundation、`__PYVENV_LAUNCHER__` は macOS の Python の起動役が足す。
+    let python_added = [
+        "__CFBUNDLEIDENTIFIER",
+        "__CF_USER_TEXT_ENCODING",
+        "__PYVENV_LAUNCHER__",
+        "LC_CTYPE",
+        "PYTHONIOENCODING",
+    ];
     for name in &env {
         let upper = name.to_ascii_uppercase();
         assert!(
