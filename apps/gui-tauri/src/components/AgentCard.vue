@@ -11,6 +11,7 @@ import { useI18n } from "vue-i18n";
 import { avatarHue, avatarInitial } from "../lib/avatar";
 import type { ToolRun } from "../lib/chatRows";
 import { formatError } from "../lib/errorText";
+import { cacheRate as cacheRateOf } from "../lib/agentUsage";
 import { compactNumber, exactNumber } from "../lib/format";
 import { roleBadge } from "../lib/roleLabel";
 import { toolLabel } from "../lib/toolLabel";
@@ -165,13 +166,7 @@ const lastToolTitle = computed(() => {
  * 気づいたのは請求ダッシュボードのグラフからだった。設定を変えた次のターンで
  * 効果が分かるように、ここへ出す。
  */
-const cacheRate = computed(() => {
-  // **分母は入力だけ。** 出力はキャッシュできないので、合計を分母にすると
-  // 天井が 100% にならず「あと何が取り残されているか」が読めない。
-  const input = props.agent.promptTokens;
-  if (input <= 0) return null;
-  return Math.round((props.agent.cachedTokens / input) * 100);
-});
+const cacheRate = computed(() => cacheRateOf(props.agent));
 
 /** 出力が占める割合。キャッシュ率の天井を理解するための補助情報。 */
 const outputShare = computed(() => {

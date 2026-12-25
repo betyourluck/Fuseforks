@@ -45,6 +45,7 @@ import { approvalBanner } from "../lib/approvalBanner";
 import SessionDialog from "./SessionDialog.vue";
 import CausalTimelineDialog from "./CausalTimelineDialog.vue";
 import ImagePreview from "./ImagePreview.vue";
+import { usageLines } from "../lib/agentUsage";
 import { avatarHue as hueOfName, avatarInitial } from "../lib/avatar";
 import {
   buildTimeline,
@@ -205,6 +206,18 @@ function initial(endpoint: Endpoint): string {
 /** アバターの色。規則は 3 画面共通（lib/avatar.ts）。 */
 function avatarHue(endpoint: Endpoint): string {
   return hueOfName(label(endpoint));
+}
+
+/** サーヴァントのアイコンのホバー。名前の下に、起動してからのトークンを並べる。 */
+function agentTitle(agent: AgentSnapshot): string {
+  return [agent.name, ...usageLines(agent).map((line) => t(line.key, line.params))].join("\n");
+}
+
+/** 発言のアイコンのホバー。数字を持つのはサーヴァントだけで、ほかは名前だけ。 */
+function avatarTitle(endpoint: Endpoint): string {
+  if (endpoint.kind !== "agent") return label(endpoint);
+  const agent = state.agents.find((a) => a.id === endpoint.id);
+  return agent ? agentTitle(agent) : label(endpoint);
 }
 
 /** 設定されたアイコン。無ければ頭文字の円にフォールバックする。 */
@@ -1520,7 +1533,7 @@ async function newChat(): Promise<void> {
               v-if="iconFor(entry.row.message.from)"
               :src="iconFor(entry.row.message.from)!"
               class="size-7 rounded-full object-cover ring-1 ring-line"
-              :title="label(entry.row.message.from)"
+              :title="avatarTitle(entry.row.message.from)"
               :alt="label(entry.row.message.from)"
             />
             <div
@@ -1549,7 +1562,7 @@ async function newChat(): Promise<void> {
               v-else
               class="flex size-7 items-center justify-center rounded-full text-[11px] font-semibold text-surface-0"
               :style="{ backgroundColor: avatarHue(entry.row.message.from) }"
-              :title="label(entry.row.message.from)"
+              :title="avatarTitle(entry.row.message.from)"
             >
               {{ initial(entry.row.message.from) }}
             </div>
@@ -1928,14 +1941,14 @@ async function newChat(): Promise<void> {
             v-if="state.icons[agent.id]"
             :src="state.icons[agent.id]!"
             class="size-7 rounded-full object-cover ring-1 ring-line"
-            :title="agent.name"
+            :title="agentTitle(agent)"
             :alt="agent.name"
           />
           <div
             v-else
             class="flex size-7 items-center justify-center rounded-full text-[11px] font-semibold text-surface-0"
             :style="{ backgroundColor: hueOfName(agent.name) }"
-            :title="agent.name"
+            :title="agentTitle(agent)"
           >
             {{ avatarInitial(agent.name) }}
           </div>

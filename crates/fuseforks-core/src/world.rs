@@ -27,9 +27,8 @@ pub struct AgentRecord {
     pub status: AgentStatus,
     /// 現在の稼働区間の開始時刻。停止中は `None`。
     pub started_at: Option<Instant>,
-    /// 過去の稼働区間の合計。
-    pub accumulated_uptime_secs: u64,
-    /// 累積トークン数。
+    /// いまの稼働で使ったトークン数。停止で 0 に戻る（[`AgentRecord::end_run`]。
+    /// 下の 2 欄も同じ。通算は統計画面の `Record::Turn` が持つ）。
     pub total_tokens: u64,
     /// うち入力トークン数（プロンプト側）。
     ///
@@ -46,12 +45,12 @@ pub struct AgentRecord {
     pub cached_tokens: u64,
     /// **直近の LLM 呼び出し 1 回ぶん**の入力トークン（Spec 49 D1）。
     ///
-    /// 上の 3 欄と違い**累計ではなく代入** — 会話ペインの輪
+    /// 上の 3 欄と違い**足し込みではなく代入**で、起動し直しても残る — 会話ペインの輪
     /// （`lastPromptTokens ÷ ModelTemplate.contextLength`）の分子。
     /// ターンの合計（`TurnRecord.prompt`）でもない — あれは全周の和で、6 周のターンでは
     /// 窓の何倍にもなる。`None` = まだ 1 度も呼び出していない（0 を番兵にしない）。
     /// `usage` が返らなかった失敗ターンでは上書きしない（前回値が残る）。
-    /// 累計と同じく揮発で、再起動で `None` に戻る（`PersistedWorld` に無い）。
+    /// 上の 3 欄と同じく揮発で、アプリの再起動で `None` に戻る（`PersistedWorld` に無い）。
     pub last_prompt_tokens: Option<u64>,
     /// 直近の失敗。
     pub last_error: Option<ErrorPayload>,
@@ -80,7 +79,6 @@ impl AgentRecord {
             spec,
             status: AgentStatus::Idle,
             started_at: None,
-            accumulated_uptime_secs: 0,
             total_tokens: 0,
             prompt_tokens: 0,
             cached_tokens: 0,
@@ -90,12 +88,28 @@ impl AgentRecord {
         }
     }
 
-    /// 現時点の累積稼働秒数。稼働中なら進行中の区間を足して返す。
+    /// 新しい稼働を始める。
+    pub fn begin_run(&mut self) {
+        self.end_run();
+        self.started_at = Some(Instant::now());
+    }
+
+    /// 稼働を終える。カードのトークンと稼働時間は**いまの稼働のぶん**なので 0 に戻す。
+    ///
+    /// ターンごとの払いは `Record::Turn` が持ち、統計画面で読める。会話の履歴と、
+    /// 履歴の大きさを表す `last_prompt_tokens`（輪の分子）には触らない。
+    pub fn end_run(&mut self) {
+        self.started_at = None;
+        self.total_tokens = 0;
+        self.prompt_tokens = 0;
+        self.cached_tokens = 0;
+    }
+
+    /// いまの稼働の秒数。停止中は 0。
     pub fn uptime_secs(&self) -> u64 {
-        let current = self
-            .started_at
-            .map_or(0, |start| start.elapsed().as_secs());
-        self.accumulated_uptime_secs + current
+        self.started_at
+            .map(|started| started.elapsed().as_secs())
+            .unwrap_or_default()
     }
 
     /// 1 往復を履歴へ積み、直近 `max_turns` 往復だけ残す。

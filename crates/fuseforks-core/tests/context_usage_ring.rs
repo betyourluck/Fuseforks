@@ -226,3 +226,60 @@ async fn a_turn_without_usage_keeps_the_previous_value() {
 
     let _ = orchestrator.stop_agent(&id).await;
 }
+
+/// カードのトークンと稼働時間は**いまの稼働のぶん**で、停止で 0 に戻る。
+/// 輪の分子（直近の 1 呼び出し）は会話の履歴と一緒に残る。
+#[tokio::test]
+async fn stopping_resets_the_card_counters_but_not_the_ring() {
+    let dir = TempDir::new("reset-on-stop");
+    let backend = Arc::new(Scripted::new(vec![Ok(stop(250, 200)), Ok(stop(300, 100))]));
+    let (orchestrator, id) = boot(&dir, backend).await;
+
+    ask(&orchestrator, &id, "1 本目").await;
+    // 稼働時間は秒の整数なので、1 秒を越えるまで待たないと 0 との区別が付かない。
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let running = orchestrator.snapshot(&id).await.unwrap();
+    assert_eq!(
+        (running.total_tokens, running.prompt_tokens, running.cached_tokens),
+        (255, 250, 200),
+        "対照: 稼働中は数えている"
+    );
+    assert!(running.uptime_secs >= 1, "対照: 稼働時間も進んでいる");
+
+    orchestrator.stop_agent(&id).await.unwrap();
+    let stopped = orchestrator.snapshot(&id).await.unwrap();
+    assert_eq!(
+        (stopped.total_tokens, stopped.prompt_tokens, stopped.cached_tokens),
+        (0, 0, 0),
+        "停止で 0 に戻る"
+    );
+    assert_eq!(stopped.uptime_secs, 0, "稼働時間も同じ");
+    assert_eq!(stopped.last_prompt_tokens, Some(250), "輪の分子は残る");
+
+    orchestrator.start_agent(&id).await.unwrap();
+    ask(&orchestrator, &id, "2 本目").await;
+    let second = orchestrator.snapshot(&id).await.unwrap();
+    assert_eq!(second.total_tokens, 305, "次の稼働のぶんだけ");
+
+    let _ = orchestrator.stop_agent(&id).await;
+}
+
+/// 失敗で落ちた個体は「停止」を通らない。数字は落ちた後も読め、起動し直すと 0 から。
+#[tokio::test]
+async fn restarting_a_failed_agent_also_starts_from_zero() {
+    let dir = TempDir::new("reset-after-failure");
+    let backend = Arc::new(Scripted::new(vec![
+        Ok(stop(250, 200)),
+        Err(LlmError::Config("鍵が無い".into())),
+    ]));
+    let (orchestrator, id) = boot(&dir, backend).await;
+
+    ask(&orchestrator, &id, "1 本目").await;
+    ask(&orchestrator, &id, "2 本目（失敗）").await;
+    assert_eq!(orchestrator.snapshot(&id).await.unwrap().total_tokens, 255);
+
+    orchestrator.start_agent(&id).await.unwrap();
+    assert_eq!(orchestrator.snapshot(&id).await.unwrap().total_tokens, 0);
+
+    let _ = orchestrator.stop_agent(&id).await;
+}

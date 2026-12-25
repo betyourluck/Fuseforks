@@ -638,6 +638,7 @@ export interface AgentSnapshot {
   model: string;
   modelTemplateId: ModelTemplateId;
   status: AgentStatus;
+  /** いまの稼働の秒数。停止で 0 に戻る（`totalTokens` も同じ）。 */
   uptimeSecs: number;
   totalTokens: number;
   ragSources: string[];
@@ -686,7 +687,7 @@ export interface AgentSnapshot {
   /** 所属（Spec 51）。`roleId` と同じ理由で**投影にも要る**。 */
   groupId: GroupId | null;
   /**
-   * 累積トークンのうち入力（プロンプト）側。
+   * `totalTokens` のうち入力（プロンプト）側。
    * **キャッシュ率の分母はこちら。出力はキャッシュできないので、
    * 合計を分母にすると天井が 100% にならず、取り残し量が読めない。**
    */

@@ -53,12 +53,9 @@ impl Orchestrator {
                 let mut world = self.shared.world.write().await;
                 match world.agent_mut(id) {
                     Ok(record) => {
-                        // 失敗した瞬間までを稼働時間に含める。畳まないと
-                        // `started_at` が残り、停止しているのにカードの
-                        // 稼働時間が増え続ける。
-                        if let Some(started) = record.started_at.take() {
-                            record.accumulated_uptime_secs += started.elapsed().as_secs();
-                        }
+                        // `stop_agent` と同じく稼働を閉じる。この先で起動が
+                        // 断られても、落ちた稼働の時計が回り続けない。
+                        record.end_run();
                         record.last_error.is_some()
                     }
                     Err(_) => false,
@@ -102,7 +99,7 @@ impl Orchestrator {
         {
             let mut world = self.shared.world.write().await;
             if let Ok(record) = world.agent_mut(id) {
-                record.started_at = Some(std::time::Instant::now());
+                record.begin_run();
                 record.last_error = None;
                 // **履歴は消さない**（Spec 12 で変更。それ以前はここで clear していた）。
                 //
@@ -245,10 +242,8 @@ impl Orchestrator {
 
         {
             let mut world = self.shared.world.write().await;
-            if let Ok(record) = world.agent_mut(id)
-                && let Some(started) = record.started_at.take()
-            {
-                record.accumulated_uptime_secs += started.elapsed().as_secs();
+            if let Ok(record) = world.agent_mut(id) {
+                record.end_run();
             }
         }
         self.shared.set_status(id, AgentStatus::Idle).await;

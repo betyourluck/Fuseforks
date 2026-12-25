@@ -953,8 +953,8 @@ enums:
       ## 原本 = Record::Turn (session_store の 4 種別目)
 
       数字の原本は session_store の turn レコード 1 つ。**turn: 行と同じ構造体
-      (TurnSpend) から 1 実装 settle_turn が両方を書く**。AgentRecord の累計 4 欄
-      (プロセスをまたぐ生涯累計・会話をまたぐ) は原本にしない — 「いつ」を持たず、
+      (TurnSpend) から 1 実装 settle_turn が両方を書く**。AgentRecord の 4 欄
+      (いまの稼働のぶん。停止で 0・会話をまたぐ) は原本にしない — 「いつ」を持たず、
       セッション別・時系列が原理的に出ない。fuseforks.log からの埋め戻しも
       **しない** (8MB 1 世代で回る + テキストの再解析は書式の 2 実装目)。
       **帰結: この版より前の会話は遡れない。** 記録の無い会話は 0 の表を出さず
@@ -1061,9 +1061,10 @@ enums:
         - forkedFrom は **セッションの属性** (SessionMeta.parentId) であって
           ターンの属性ではない。fork は seq 込みで複製するので、分岐先の統計に
           「分岐前に払ったぶん」が載る — 正しい記録 (その会話の文脈を作った費用)
-        - AgentRecord の生涯累計 (カードの数字) と統計の all の個体別合計が
-          **一致するのは、この版より後に作られた村だけ**。既存の村では累計 > 統計で、
-          欠陥ではない。カードの数字は触らない (素の合計のまま — 別の問い)
+        - カードの数字 (AgentRecord) は**いまの稼働のぶん**で、個体の停止で 0 に戻る
+          (2026-12-25 利用者裁定。稼働時間も同じ。以前は停止をまたいで足していた)。
+          失敗で落ちた個体は停止を通らないので、次の起動まで残る。会話ペインの輪
+          (lastPromptTokens) は戻さない。統計の合計とは区間が違うので一致しない。通算は統計が持つ
 
       ## 画面 (Spec 39 D4)
 
@@ -3222,8 +3223,8 @@ entities:
       model: String                 # テンプレートから解決。欠落時は "<unknown>"
       modelTemplateId: ModelTemplateId
       status: AgentStatus
-      uptimeSecs: u64               # 停止しても保持。再起動で加算
-      totalTokens: u64              # 入力 + 出力
+      uptimeSecs: u64               # いまの稼働の秒数。停止で 0 (2026-12-25。以前は停止をまたいで加算)
+      totalTokens: u64              # 入力 + 出力。いまの稼働のぶんで、停止で 0 (下の 2 欄も)
       promptTokens: u64             # うち入力。キャッシュ率の分母
       cachedTokens: u64             # うちキャッシュ読み取り
       # 直近の LLM 呼び出し 1 回ぶんの入力 (Usage.prompt = 未キャッシュ + cache_read +
@@ -3231,7 +3232,7 @@ entities:
       # 違い settle_turn で代入する。**ターンの合計 (TurnRecord.prompt) でもない** —
       # あれは全周の和で、分子に使うと 6 周で窓の何倍にもなる (Spec 49 D1)。
       # null = まだ 1 度も呼び出していない (0 を番兵にしない)。usage が返らなかった
-      # 失敗ターンでは上書きしない (前回値が残る)。累計 4 欄と同じく揮発 —
+      # 失敗ターンでは上書きしない (前回値が残る)。**個体の停止では消えない** (履歴が残るので) —
       # PersistedWorld に無く、再起動で null に戻る (Spec 49 D6)。
       # 用途: 会話ペインの入力欄の下の輪 = lastPromptTokens ÷ ModelTemplate.contextLength
       lastPromptTokens: u64 | null

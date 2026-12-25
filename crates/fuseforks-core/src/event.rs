@@ -39,9 +39,9 @@ pub enum CoreEvent {
     AgentStatsUpdated {
         /// 対象エージェント。
         agent_id: AgentId,
-        /// 累積稼働秒数。
+        /// いまの稼働の秒数。
         uptime_secs: u64,
-        /// 累積トークン数。
+        /// いまの稼働で使ったトークン数。
         total_tokens: u64,
         /// うち入力トークン数（キャッシュ率の分母）。
         prompt_tokens: u64,

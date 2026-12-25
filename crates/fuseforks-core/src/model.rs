@@ -1482,9 +1482,9 @@ pub struct AgentSnapshot {
     pub model_template_id: ModelTemplateId,
     /// ライフサイクル状態。
     pub status: AgentStatus,
-    /// 累積稼働秒数。停止しても保持され、再起動で加算される。
+    /// いまの稼働の秒数。停止で 0 に戻る。
     pub uptime_secs: u64,
-    /// 累積トークン数。
+    /// いまの稼働で使ったトークン数。停止で 0 に戻る（下の 2 欄も同じ）。
     pub total_tokens: u64,
     /// うち入力トークン数。キャッシュ率の分母（出力はキャッシュできない）。
     pub prompt_tokens: u64,
