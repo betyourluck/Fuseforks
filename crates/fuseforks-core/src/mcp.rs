@@ -574,7 +574,9 @@ pub fn render_tool_output(result: &CallToolResult, language: crate::world::Langu
 
     let body = parts.join("\n");
     // 失敗は隠さない。会話は止めないが、モデルが「失敗した」と分かる形で返す。
-    let text = if result.is_error.unwrap_or(false) {
+    // 本文の頭の 1 文はモデル向けで、計器と画面は `ToolOutput::failed` を読む。
+    let failed = result.is_error.unwrap_or(false);
+    let text = if failed {
         match language {
             Language::Ja => format!("ツールはエラーを返しました:\n{body}"),
             Language::En => format!("The tool returned an error:\n{body}"),
@@ -588,6 +590,7 @@ pub fn render_tool_output(result: &CallToolResult, language: crate::world::Langu
         dropped,
         // MCP のツールは承認待ちを作らない（旗を立てるのは `run` だけ — Spec 72 D2）。
         approval_pending: false,
+        failed,
         // 枠と「圧縮しない」は `fetch` だけのもの（Spec 78 D6）。MCP の結果は全体を圧縮の対象にする。
         frame_head: String::new(),
         frame_tail: String::new(),
@@ -1758,6 +1761,8 @@ mod tests {
         assert!(rendered.contains("ファイルがありません"));
         let en = render_tool_output(&result, Language::En).text;
         assert!(en.starts_with("The tool returned an error:\n"), "実際: {en}");
+        // 失敗は文面だけでなく型でも運ぶ（`tool:` 行の `ok=` が読む）。
+        assert!(render_tool_output(&result, Language::Ja).failed);
     }
 
     /// 音声・埋め込みリソースは今の注記のまま（D6）。**注記は村の言語で**書く —

@@ -1199,7 +1199,8 @@ external tools look like the ones running silently.
 **The outcome reads "returned" / "returned an error", never "succeeded" / "failed".**
 Built-in tools report failure in the **body** rather than as a return error, so the outcome
 marker only means "did the return value carry an error" — **whether the side effect
-succeeded is a separate question**, and the screen cannot answer it.
+succeeded is a separate question**, and the screen cannot answer it. For MCP tools, a result
+the server marked as failed (`isError`) also counts as "returned an error".
 
 **Villages that never use it still pay.** Unlike attachments or path completion, this is
 on for everyone by default. Measured over 969 tool calls across 355 turns in

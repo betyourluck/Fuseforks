@@ -216,7 +216,7 @@ impl Lineage {
 pub enum ToolSpanState {
     /// 走って `Ok` を返した。
     Ok,
-    /// 走って `Err` を返した。
+    /// 走って `Err` を返したか、MCP の `isError` で失敗と申告された。
     Failed,
     /// RepeatGuard が止めた（走っていない）。
     Blocked,
