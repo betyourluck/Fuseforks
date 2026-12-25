@@ -21,6 +21,7 @@
 //! `formatError`。契約 14・`failures.md` #149）。[`LlmError::LocalModel`] の `detail` は診断用の原文
 //! （ホストが見た事実。鍵と URL は入れない）。
 
+use std::any::Any;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -80,6 +81,16 @@ impl std::fmt::Debug for LocalEndpoint {
     }
 }
 
+/// 1 回の呼び出しのために引いた入口と、**使っている印**（契約 27）。
+pub struct LocalConnection {
+    /// 送り先。
+    pub endpoint: LocalEndpoint,
+    /// 使っている印。**答えを受け取り終わるまで落とさない** — 持っている間、ホストはこのサーバーを
+    /// 別のコンテキスト長や装置で起こし直さず、使う個体が居なくなっても止めない（アプリの終了だけは待たない）。
+    /// 中身はホストの都合で、コアは持って落とすだけ。
+    pub lease: Box<dyn Any + Send + Sync>,
+}
+
 /// 使えなかった理由。`detail` はホストが見た事実（`server.log` の 1 行など）で、**鍵と URL を入れない**。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocalModelUnavailable {
@@ -105,13 +116,16 @@ pub trait LocalModelHost: Send + Sync {
     /// そのモデルのサーバーへの入口を返す。**動いていなければ起こす**（起こす・待つ・落ちていれば 1 回だけ
     /// 起こし直す — 契約 13）。`context_length` は起こすときの `-c`（テンプレートの値）。
     ///
+    /// 同じモデルを別の設定で使っている要求があれば、**答え終わるのを待ってから**起こし直す（契約 27）。
+    /// 待ちは長くなりうるので、呼び手は待つのをやめてよい（この future を落としても安全なこと）。
+    ///
     /// # Errors
     /// 起こせない・モデルや実行ファイルが無い場合。理由は閉じた値で返す。
     async fn endpoint(
         &self,
         model: &LocalModelRef,
         context_length: u32,
-    ) -> Result<LocalEndpoint, LocalModelUnavailable>;
+    ) -> Result<LocalConnection, LocalModelUnavailable>;
 }
 
 /// 呼び出しのたびに URL と鍵を引くバックエンド（`local_llm_contract` 2）。
@@ -159,9 +173,9 @@ impl LocalLlmBackend {
         })
     }
 
-    /// いまの入口で組んだ HTTP バックエンド。
-    async fn resolve(&self) -> Result<Arc<HttpLlmBackend>, LlmError> {
-        let endpoint = self
+    /// いまの入口で組んだ HTTP バックエンドと、使っている印（**答えを受け取るまで持つ**）。
+    async fn resolve(&self) -> Result<(Arc<HttpLlmBackend>, Box<dyn Any + Send + Sync>), LlmError> {
+        let LocalConnection { endpoint, lease } = self
             .host
             .endpoint(&self.model, self.context_length)
             .await
@@ -175,7 +189,7 @@ impl LocalLlmBackend {
             if let Some((seen, backend)) = cached.as_ref()
                 && *seen == endpoint
             {
-                return Ok(Arc::clone(backend));
+                return Ok((Arc::clone(backend), lease));
             }
         }
         let mut config = self.base.clone();
@@ -185,7 +199,7 @@ impl LocalLlmBackend {
         let backend = Arc::new(HttpLlmBackend::new_direct(config)?);
         *self.cached.lock().unwrap_or_else(|p| p.into_inner()) =
             Some((endpoint, Arc::clone(&backend)));
-        Ok(backend)
+        Ok((backend, lease))
     }
 }
 
@@ -197,7 +211,8 @@ impl LlmBackend for LocalLlmBackend {
     }
 
     async fn chat(&self, req: ChatRequest) -> Result<ChatResponse, LlmError> {
-        self.resolve().await?.chat(req).await
+        let (backend, _lease) = self.resolve().await?;
+        backend.chat(req).await
     }
 
     async fn chat_cancellable(
@@ -205,11 +220,27 @@ impl LlmBackend for LocalLlmBackend {
         req: ChatRequest,
         cancel: Option<tokio_util::sync::CancellationToken>,
     ) -> Result<ChatResponse, LlmError> {
-        self.resolve().await?.chat_cancellable(req, cancel).await
+        // 入口を待つ間（サーバーの起動・ほかの要求の答え終わり）は、まだ何も送っていないので打ち切れる。
+        let (backend, _lease) = match &cancel {
+            Some(token) => tokio::select! {
+                biased;
+                () = token.cancelled() => {
+                    return Err(LlmError::LocalModel {
+                        model: self.model.label(),
+                        reason: LocalModelReason::NotRunning,
+                        detail: "サーバーを待つ間に打ち切られました".to_owned(),
+                    });
+                }
+                resolved = self.resolve() => resolved?,
+            },
+            None => self.resolve().await?,
+        };
+        backend.chat_cancellable(req, cancel).await
     }
 
     async fn chat_once(&self, req: ChatRequest) -> Result<ChatResponse, LlmError> {
-        self.resolve().await?.chat_once(req).await
+        let (backend, _lease) = self.resolve().await?;
+        backend.chat_once(req).await
     }
 }
 

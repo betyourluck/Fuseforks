@@ -412,6 +412,7 @@ impl HttpLlmBackend {
             Provider::OpenAiCompat => {
                 let mut body = openai_compat::encode(req, self.config.use_tools);
                 if self.local {
+                    body.messages = openai_compat::fold_system_messages(body.messages);
                     // **省くと考えさせる側へ倒れる** — `llama-server` は対応モデルで考えさせるのが既定で、
                     // あいさつ 1 つに 800 トークン使う（Spec 87 P0）。未指定なら切る（契約 25）。
                     body.chat_template_kwargs = Some(super::wire::OaiChatTemplateKwargs {

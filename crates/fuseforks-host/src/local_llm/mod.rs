@@ -219,12 +219,20 @@ pub fn spawn_reconcile(
     orchestrator: &std::sync::Arc<fuseforks_core::Orchestrator>,
     servers: std::sync::Arc<server::LocalServers>,
 ) {
+    /// 答えている途中で止めずに残したサーバーを見直す間隔。
+    const RECHECK: std::time::Duration = std::time::Duration::from_secs(2);
     let mut events = orchestrator.subscribe();
     let weak = std::sync::Arc::downgrade(orchestrator);
     tokio::spawn(async move {
         use tokio::sync::broadcast::error::RecvError;
+        // 答え終わったら止めるサーバーが残っている（答え終わりはイベントにならない）。
+        let mut left = false;
         loop {
-            let relevant = match events.recv().await {
+            let event = tokio::select! {
+                event = events.recv() => event,
+                () = tokio::time::sleep(RECHECK), if left => Err(RecvError::Lagged(0)),
+            };
+            let relevant = match event {
                 Ok(fuseforks_core::CoreEvent::AgentStatusChanged { .. }) => true,
                 Ok(_) => false,
                 Err(RecvError::Lagged(_)) => true,
@@ -236,7 +244,7 @@ pub fn spawn_reconcile(
             let Some(orchestrator) = weak.upgrade() else { break };
             let in_use = models_in_use(&orchestrator).await;
             drop(orchestrator);
-            servers.retain(&in_use).await;
+            left = !servers.retain(&in_use).await;
         }
     });
 }

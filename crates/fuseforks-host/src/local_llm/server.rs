@@ -13,6 +13,9 @@
 //! - **起動の待ちは鍵なしの `/health` が 200 を返すまで**、上限 120 秒（契約 12）
 //! - **GPU は llama.cpp に任せる**（契約 21〜24）。設定で切ったときだけ `--device none`。GPU で準備の前に終わったら
 //!   CPU で 1 回だけ起こし直し、動いたらそのモデルはアプリの終了か設定の切り替えまで GPU を試さない
+//! - **答えている途中のサーバーは止めない**（契約 27）。別のコンテキスト長・GPU の設定で起こし直すときと、使う個体が
+//!   居なくなって止めるときは、要求が持つ印（[`LocalConnection::lease`]）が全部落ちるのを待つ。**アプリの終了だけは
+//!   待たない** — 答えている途中でも、起こしている途中でも止める
 //! - 落ちていたら次の呼び出しで 1 回だけ起こし直す。起こせなければその呼び出しは理由つきで失敗する（契約 13）
 //! - 標準出力と標準エラーは `server.log` へ（`fuseforks.log` に流さない）。起動できなかった理由はその
 //!   ログの末尾から読む（`error while loading shared libraries: X` → `missing_library`）
@@ -21,13 +24,17 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use command_group::{AsyncCommandGroup, AsyncGroupChild};
-use fuseforks_core::llm::local::{LocalEndpoint, LocalModelHost, LocalModelReason, LocalModelUnavailable};
+use fuseforks_core::llm::local::{
+    LocalConnection, LocalEndpoint, LocalModelHost, LocalModelReason, LocalModelUnavailable,
+};
 use fuseforks_core::LocalModelRef;
 use serde::Serialize;
+use tokio_util::sync::CancellationToken;
 
 use super::settings::LocalLlmSettings;
 use super::{runtime, LocalLlmPaths};
@@ -77,6 +84,16 @@ struct Running {
     /// `--device none` で起こしたか。
     cpu_only: bool,
     placement: Placement,
+    /// 答えている途中の要求が読みの錠を持つ。書きの錠が取れたら、誰も使っていない。
+    gate: Arc<tokio::sync::RwLock<()>>,
+}
+
+impl Running {
+    /// 入口と使っている印。止める側が待っていれば `None`（先に通す）。
+    fn connect(&self) -> Option<LocalConnection> {
+        let lease = Arc::clone(&self.gate).try_read_owned().ok()?;
+        Some(LocalConnection { endpoint: self.endpoint.clone(), lease: Box::new(lease) })
+    }
 }
 
 /// モデルをどこで動かしているか（契約 24。**表示にだけ使う** — この値で動作を変えない）。
@@ -124,9 +141,12 @@ struct GpuState {
 pub struct LocalServers {
     paths: LocalLlmPaths,
     opts: ServerOptions,
-    /// 起こすのも止めるのもこの 1 本で直列にする（同じモデルを 2 つ起こさない）。
+    /// 起こすのも止めるのもこの 1 本で直列にする（同じモデルを 2 つ起こさない）。**起こしている間は持ち続け、
+    /// 答え終わるのを待つ間は持たない**（持つと、ほかのモデルの呼び出しとアプリの終了まで待たされる）。
     servers: tokio::sync::Mutex<HashMap<LocalModelRef, Running>>,
     gpu: std::sync::Mutex<GpuState>,
+    /// アプリの終了が始まった。待っている呼び出しを切り上げ、以後は起こさない。
+    closed: CancellationToken,
 }
 
 /// 起こせなかった理由（内側）。bind の失敗は選び直し、準備の前に終わった形は CPU で起こし直す。
@@ -148,6 +168,7 @@ impl LocalServers {
             opts,
             servers: tokio::sync::Mutex::new(HashMap::new()),
             gpu: std::sync::Mutex::new(GpuState { settings, error, failed: HashSet::new() }),
+            closed: CancellationToken::new(),
         }
     }
 
@@ -224,7 +245,7 @@ impl LocalServers {
             .collect()
     }
 
-    /// そのモデルのサーバーを止める。
+    /// そのモデルのサーバーを**今すぐ**止める（モデルを消す前。使っている個体が居ないことは呼び手が見ている）。
     pub async fn stop(&self, model: &LocalModelRef) {
         let running = self.servers.lock().await.remove(model);
         if let Some(running) = running {
@@ -232,22 +253,41 @@ impl LocalServers {
         }
     }
 
-    /// 使っているモデル以外のサーバーを止める（使う個体が 0 になったら止める — D5）。
-    pub async fn retain(&self, in_use: &HashSet<LocalModelRef>) {
-        let stale: Vec<(LocalModelRef, Running)> = {
-            let mut servers = self.servers.lock().await;
-            let keys: Vec<_> = servers.keys().filter(|m| !in_use.contains(*m)).cloned().collect();
-            keys.into_iter()
-                .filter_map(|m| servers.remove(&m).map(|r| (m, r)))
-                .collect()
-        };
-        for (model, running) in stale {
-            shut(&model, running).await;
+    /// 使っているモデル以外のサーバーを止める（使う個体が 0 になったら止める — D5）。**答えている途中のもの
+    /// （接続テスト・下書きの補助）は止めずに残し、残っていれば `false`** — 呼び手が後でもう一度呼ぶ。ここで
+    /// 待たないのは、待つ間にまた使われ始めたら止めてはいけないため。
+    #[must_use = "false なら、答え終わった後にもう一度呼ぶ"]
+    pub async fn retain(&self, in_use: &HashSet<LocalModelRef>) -> bool {
+        let mut servers = self.servers.lock().await;
+        let unused: Vec<_> = servers.keys().filter(|m| !in_use.contains(*m)).cloned().collect();
+        let mut done = true;
+        for model in unused {
+            // 新しい要求が印を取るのも `servers` の錠の中なので、いま空いていれば止めるまで空いている。
+            if servers.get(&model).is_some_and(|r| r.gate.try_write().is_err()) {
+                done = false;
+            } else if let Some(running) = servers.remove(&model) {
+                shut(&model, running).await;
+            }
+        }
+        done
+    }
+
+    /// 印が全部落ちるのを待って、そのサーバーを止める。
+    async fn shut_when_idle(&self, model: &LocalModelRef, gate: &Arc<tokio::sync::RwLock<()>>) {
+        let _idle = gate.write().await;
+        let mut servers = self.servers.lock().await;
+        // 待つ間に、ほかの呼び出しが止めて起こし直していることがある。
+        if servers.get(model).is_some_and(|r| Arc::ptr_eq(&r.gate, gate))
+            && let Some(running) = servers.remove(model)
+        {
+            shut(model, running).await;
         }
     }
 
-    /// 全部止める（アプリの終了 — 契約 13）。
+    /// 全部止め、以後は起こさない（アプリの終了 — 契約 13）。**答えている途中の要求も、起こしている途中も待たない。**
     pub async fn stop_all(&self) {
+        // 起こしている途中の呼び出しは、錠と子プロセスごと落ちる（`kill_on_drop`）。
+        self.closed.cancel();
         let all: Vec<(LocalModelRef, Running)> = self.servers.lock().await.drain().collect();
         for (model, running) in all {
             shut(&model, running).await;
@@ -420,6 +460,7 @@ impl LocalServers {
                     port,
                     cpu_only,
                     placement,
+                    gate: Arc::default(),
                 });
             }
             if started.elapsed() >= self.opts.ready_timeout {
@@ -441,36 +482,63 @@ impl LocalModelHost for LocalServers {
         &self,
         model: &LocalModelRef,
         context_length: u32,
-    ) -> Result<LocalEndpoint, LocalModelUnavailable> {
-        let mut servers = self.servers.lock().await;
-        let cpu_only = self.wants_cpu(model);
-        if let Some(running) = servers.get_mut(model) {
-            match running.child.try_wait() {
-                Ok(None) if running.context_length == context_length && running.cpu_only == cpu_only => {
-                    return Ok(running.endpoint.clone());
-                }
-                Ok(None) => {
-                    // 別のコンテキスト長で使う・GPU の設定が変わった — 起こし直す（どちらも起動時にしか決められない）。
-                    if let Some(old) = servers.remove(model) {
-                        shut(model, old).await;
-                    }
-                }
-                _ => {
+    ) -> Result<LocalConnection, LocalModelUnavailable> {
+        tokio::select! {
+            biased;
+            () = self.closed.cancelled() => Err(LocalModelUnavailable::new(
+                LocalModelReason::NotRunning,
+                "アプリを終了しています",
+            )),
+            connection = self.connect(model, context_length) => connection,
+        }
+    }
+}
+
+impl LocalServers {
+    /// 動いていれば印を取って返し、違う設定で動いていれば空くのを待って起こし直し、無ければ起こす。
+    /// **どの待ちで落とされても安全** — 起こしかけの子は `kill_on_drop` で止まり、錠と印は落ちる。
+    async fn connect(
+        &self,
+        model: &LocalModelRef,
+        context_length: u32,
+    ) -> Result<LocalConnection, LocalModelUnavailable> {
+        loop {
+            let mut servers = self.servers.lock().await;
+            let cpu_only = self.wants_cpu(model);
+            if let Some(running) = servers.get_mut(model) {
+                if !matches!(running.child.try_wait(), Ok(None)) {
                     // 落ちていた。この呼び出しで 1 回だけ起こし直す（契約 13）。
-                    if let Some(old) = servers.remove(model) {
-                        fuseforks_core::note!(
-                            "local llm server: model={} event=crash port={} ms=0",
-                            model.label(),
-                            old.port
-                        );
+                    fuseforks_core::note!(
+                        "local llm server: model={} event=crash port={} ms=0",
+                        model.label(),
+                        running.port
+                    );
+                    servers.remove(model);
+                } else {
+                    let gate = Arc::clone(&running.gate);
+                    if running.context_length == context_length && running.cpu_only == cpu_only {
+                        if let Some(connection) = running.connect() {
+                            return Ok(connection);
+                        }
+                        // 別の設定で使いたい呼び出しが待っている。先に通してから見直す。
+                        drop(servers);
+                        drop(gate.read().await);
+                    } else {
+                        // 別のコンテキスト長で使う・GPU の設定が変わった（どちらも起動時にしか決められない）。
+                        drop(servers);
+                        self.shut_when_idle(model, &gate).await;
                     }
+                    continue;
                 }
             }
+            let running = self.start(model, context_length).await?;
+            // 起こしたばかりで、錠もまだ手放していない — 止める側は居ない。
+            let connection = running.connect().ok_or_else(|| {
+                LocalModelUnavailable::new(LocalModelReason::StartFailed, "起こしたサーバーの印を取れませんでした")
+            })?;
+            servers.insert(model.clone(), running);
+            return Ok(connection);
         }
-        let running = self.start(model, context_length).await?;
-        let endpoint = running.endpoint.clone();
-        servers.insert(model.clone(), running);
-        Ok(endpoint)
     }
 }
 

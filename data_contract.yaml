@@ -8107,6 +8107,14 @@ conversation_termination:
      25. **考えさせるかはテンプレートの `effort` に従う**: ローカルのモデルへの要求にだけ
          `chat_template_kwargs: { enable_thinking: effort が有るか }` を足す。`llama-server` は対応モデルで考えさせるのが既定
          (実測) なので、欄を省くと「未指定なら考えない」にならない。外の互換サーバーへの要求は 1 バイトも変えない
+     26. **system は先頭の 1 本だけで送る** (2026-12-25。failures.md #167)。Qwen3.5 の会話の雛形は先頭以外の system を断り、
+         サーバーは 500 を返す。送る直前に `openai_compat::fold_system_messages` で畳む: 先頭に並ぶものは 1 本に、途中と末尾の
+         ものは直前の利用者の発話へ足し、直前がツールの結果などならその場所で利用者の発話にする。ローカルのモデルへの要求だけ
+     27. **答えている途中のサーバーは止めない** (2026-12-25)。`LocalModelHost::endpoint` は入口と一緒に使っている印
+         (`LocalConnection.lease`) を返し、コアは答えを受け取るまで (再試行の待ちも含む) 持つ。別のコンテキスト長・`useGpu` の
+         変更で起こし直すときは、印が全部落ちるのを待つ (待つ間、ほかのモデルは塞がない)。使う個体が 0 になって止めるときは、
+         答えている途中のものを残して 2 秒ごとに見直す。入口を待つ間はターンの打ち切りが効く。
+         **アプリの終了だけは待たない** — 答えている途中でも、起こしている途中 (最大 120 秒) でも止め、以後は起こさない
 
     計器: `local llm download: repo=… file=… bytes=… secs=… outcome=ok|sha_mismatch|cancelled|no_space|host_refused|file_not_found|http_<code>|io`
     / `local llm runtime: version=… outcome=ok|sha_mismatch|bad_archive|…` / `local llm server: model=… event=start|ready|stop|crash|bind_retry|gpu_fallback port=… ms=…`

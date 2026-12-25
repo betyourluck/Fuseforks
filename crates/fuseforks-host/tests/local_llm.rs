@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use fuseforks_core::llm::local::{LocalModelHost, LocalModelReason};
+use fuseforks_core::llm::local::{LocalEndpoint, LocalModelHost, LocalModelReason, LocalModelUnavailable};
 use fuseforks_core::LocalModelRef;
 use fuseforks_host::local_llm::fetch::{self, FetchError, HostPolicy, Progress};
 use fuseforks_host::local_llm::manage::{
@@ -433,6 +433,11 @@ fn fake_servers(dir: &Path, ready_timeout: Duration) -> Option<LocalServers> {
     ))
 }
 
+/// 入口だけを取り、使っている印はすぐ落とす（1 回の呼び出しが終わった形）。
+async fn open(servers: &LocalServers, model: &LocalModelRef, ctx: u32) -> Result<LocalEndpoint, LocalModelUnavailable> {
+    servers.endpoint(model, ctx).await.map(|connection| connection.endpoint)
+}
+
 /// 偽物の振る舞いをモデルのファイルの中身で選ぶ。
 fn place_model(dir: &Path, mode: &str) -> (LocalModelRef, PathBuf) {
     let model = LocalModelRef { repo: "owner/name".to_owned(), file: format!("{mode}.gguf") };
@@ -463,7 +468,7 @@ async fn a_server_starts_with_a_closed_environment_and_a_key_and_restarts_after_
     let Some(servers) = fake_servers(&dir, Duration::from_secs(30)) else { return };
     let (model, file) = place_model(&dir, "ok");
 
-    let first = servers.endpoint(&model, 4096).await.unwrap();
+    let first = open(&servers, &model, 4096).await.unwrap();
     assert!(first.base_url.starts_with("http://127.0.0.1:") && first.base_url.ends_with("/v1"));
     assert_eq!(first.api_key.len(), 64);
     let root = first.base_url.trim_end_matches("/v1").to_owned();
@@ -495,7 +500,7 @@ async fn a_server_starts_with_a_closed_environment_and_a_key_and_restarts_after_
     assert!(!args.iter().any(|a| a.contains(&first.api_key)), "鍵はコマンド行に出さない");
 
     // 2 回目は同じ入口（起こし直さない）。
-    assert_eq!(servers.endpoint(&model, 4096).await.unwrap(), first);
+    assert_eq!(open(&servers, &model, 4096).await.unwrap(), first);
 
     // プロセスが外で落ちる → 次の呼び出しで 1 回だけ起こし直す（ポートと鍵が変わる）。
     let _ = get_status_or_refused_with_key(&format!("{root}/quit"), &first.api_key).await;
@@ -514,7 +519,7 @@ async fn a_server_starts_with_a_closed_environment_and_a_key_and_restarts_after_
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     assert!(servers.running().await.is_empty(), "終わったと読める");
-    let second = servers.endpoint(&model, 4096).await.unwrap();
+    let second = open(&servers, &model, 4096).await.unwrap();
     assert_ne!(second.api_key, first.api_key, "起こし直した");
     let root2 = second.base_url.trim_end_matches("/v1").to_owned();
     assert_eq!(get(&format!("{root2}/v1/models"), Some(&second.api_key)).await, 200);
@@ -542,7 +547,7 @@ async fn a_bind_failure_is_retried_on_another_port() {
     let dir = temp_dir("srv-bind");
     let Some(servers) = fake_servers(&dir, Duration::from_secs(30)) else { return };
     let (model, _) = place_model(&dir, "bind-once");
-    let endpoint = servers.endpoint(&model, 4096).await.unwrap();
+    let endpoint = open(&servers, &model, 4096).await.unwrap();
     assert!(endpoint.base_url.starts_with("http://127.0.0.1:"));
     servers.stop_all().await;
 }
@@ -556,7 +561,7 @@ async fn a_stranger_on_the_same_port_is_not_mistaken_for_our_server() {
         let Some(servers) = fake_servers(&dir, Duration::from_secs(30)) else { return };
         let (model, file) = place_model(&dir, mode);
 
-        let endpoint = servers.endpoint(&model, 4096).await.unwrap();
+        let endpoint = open(&servers, &model, 4096).await.unwrap();
         let mut starts = file.file_name().unwrap().to_os_string();
         starts.push(".starts");
         let starts = std::fs::read_to_string(file.with_file_name(starts)).unwrap();
@@ -568,27 +573,118 @@ async fn a_stranger_on_the_same_port_is_not_mistaken_for_our_server() {
     }
 }
 
+/// アプリの終了は、起こしている途中のサーバーを待たない（本番の待ちの上限は 120 秒）。終了の後は起こさない。
+#[tokio::test]
+async fn quitting_does_not_wait_for_a_server_that_is_still_starting() {
+    let dir = temp_dir("srv-quit");
+    let Some(servers) = fake_servers(&dir, Duration::from_secs(20)) else { return };
+    let servers = Arc::new(servers);
+    let (model, file) = place_model(&dir, "never-ready");
+    let starting = tokio::spawn({
+        let (servers, model) = (Arc::clone(&servers), model.clone());
+        async move { open(&servers, &model, 4096).await.map(|_| ()) }
+    });
+    let mut log = file.file_name().unwrap().to_os_string();
+    log.push(".starts");
+    let log = file.with_file_name(log);
+    for _ in 0..100 {
+        if log.exists() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(log.exists(), "起こし始めた");
+
+    let asked = std::time::Instant::now();
+    servers.stop_all().await;
+    assert!(asked.elapsed() < Duration::from_secs(5), "{:?} 待った", asked.elapsed());
+    let err = starting.await.unwrap().unwrap_err();
+    assert_eq!(err.reason, LocalModelReason::NotRunning, "起動の失敗ではない");
+    let err = open(&servers, &model, 4096).await.map(|_| ()).unwrap_err();
+    assert_eq!(err.reason, LocalModelReason::NotRunning);
+    assert_eq!(cpu_starts(&file).len(), 1, "終了の後は起こさない");
+}
+
+/// 同じモデルを違うコンテキスト長で 2 体が使っても、答えている途中のサーバーは止めない（契約 27）。
+#[tokio::test]
+async fn a_server_that_is_answering_is_not_replaced_until_it_is_done() {
+    let dir = temp_dir("srv-lease");
+    let Some(servers) = fake_servers(&dir, Duration::from_secs(30)) else { return };
+    let servers = Arc::new(servers);
+    let (model, file) = place_model(&dir, "ok");
+    let (other, _) = place_model(&dir, "no-gpu");
+    let answering = servers.endpoint(&model, 4096).await.unwrap();
+    let root = answering.endpoint.base_url.trim_end_matches("/v1").to_owned();
+
+    let wants = |ctx: u32| {
+        let (servers, model) = (Arc::clone(&servers), model.clone());
+        tokio::spawn(async move { open(&servers, &model, ctx).await })
+    };
+    let longer = wants(8192);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    // 待っている呼び出しの後から来た、今の設定のままの呼び出し（追い越さず、固まりもしない）。
+    let same = wants(4096);
+    // 待つ間、ほかのモデルは動かせる。
+    tokio::time::timeout(Duration::from_secs(20), open(&servers, &other, 4096)).await.expect("塞がない").unwrap();
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert!(!longer.is_finished() && !same.is_finished(), "答え終わるのを待つ");
+    assert_eq!(get_status_or_refused(&format!("{root}/health")).await, Some(200), "答えている途中のサーバーは生きている");
+    assert_eq!(cpu_starts(&file).len(), 1);
+
+    drop(answering);
+    let wait = Duration::from_secs(30);
+    let longer = tokio::time::timeout(wait, longer).await.expect("空いたら起こし直す").unwrap().unwrap();
+    assert_ne!(longer.base_url.trim_end_matches("/v1"), root);
+    tokio::time::timeout(wait, same).await.expect("その後で通る").unwrap().unwrap();
+    assert_eq!(cpu_starts(&file).len(), 3, "4096 → 8192 → 4096");
+    servers.stop_all().await;
+}
+
+/// 使う個体が居なくなっても、答えている途中（接続テスト・下書きの補助）は止めない。終わったら止める。
+/// アプリの終了だけは待たない。
+#[tokio::test]
+async fn an_unused_server_is_stopped_after_its_answer_but_quitting_does_not_wait() {
+    let dir = temp_dir("srv-retain");
+    let Some(servers) = fake_servers(&dir, Duration::from_secs(30)) else { return };
+    let (model, _) = place_model(&dir, "ok");
+    let (idle, _) = place_model(&dir, "no-gpu");
+    let answering = servers.endpoint(&model, 4096).await.unwrap();
+    open(&servers, &idle, 4096).await.unwrap();
+
+    let nobody = std::collections::HashSet::new();
+    assert!(!servers.retain(&nobody).await, "残したことを返す");
+    assert_eq!(servers.running().await, std::slice::from_ref(&model), "空いているほうだけ止める");
+    drop(answering);
+    assert!(servers.retain(&nobody).await);
+    assert!(servers.running().await.is_empty());
+
+    let answering = servers.endpoint(&model, 4096).await.unwrap();
+    let root = answering.endpoint.base_url.trim_end_matches("/v1").to_owned();
+    tokio::time::timeout(Duration::from_secs(5), servers.stop_all()).await.expect("終了は待たない");
+    assert_eq!(get_status_or_refused(&format!("{root}/health")).await, None, "止めた");
+}
+
 #[tokio::test]
 async fn missing_pieces_are_named() {
     let dir = temp_dir("srv-missing");
     let Some(servers) = fake_servers(&dir, Duration::from_secs(5)) else { return };
 
     let (lib, _) = place_model(&dir, "libgomp");
-    let err = servers.endpoint(&lib, 4096).await.unwrap_err();
+    let err = open(&servers, &lib, 4096).await.unwrap_err();
     assert_eq!(err.reason, LocalModelReason::MissingLibrary);
     assert_eq!(err.detail, "libgomp.so.1");
 
     let absent = LocalModelRef { repo: "owner/name".to_owned(), file: "absent.gguf".to_owned() };
-    assert_eq!(servers.endpoint(&absent, 4096).await.unwrap_err().reason, LocalModelReason::MissingModel);
+    assert_eq!(open(&servers, &absent, 4096).await.unwrap_err().reason, LocalModelReason::MissingModel);
 
     let (slow, _) = place_model(&dir, "never-ready");
-    let err = servers.endpoint(&slow, 4096).await.unwrap_err();
+    let err = open(&servers, &slow, 4096).await.unwrap_err();
     assert_eq!(err.reason, LocalModelReason::StartFailed);
     assert!(servers.running().await.is_empty(), "待ちの上限で止めたサーバーは残さない");
 
     // 推論サーバーを取っていない棚（本番の起こし方）では missing_runtime。
     let shelf = LocalServers::new(LocalLlmPaths::new(temp_dir("srv-rt")), ServerOptions::default());
-    let err = shelf.endpoint(&model_ref(), 4096).await.unwrap_err();
+    let err = open(&shelf, &model_ref(), 4096).await.unwrap_err();
     assert!(
         matches!(err.reason, LocalModelReason::MissingRuntime),
         "{err:?}"
@@ -620,24 +716,24 @@ async fn a_gpu_crash_falls_back_to_cpu_once_and_only_for_that_model() {
     let (good, good_file) = place_model(&dir, "partial");
     let fell_back = Placement::Cpu { fell_back: true };
 
-    servers.endpoint(&good, 4096).await.unwrap();
-    servers.endpoint(&bad, 4096).await.expect("CPU で起こし直して動く");
+    open(&servers, &good, 4096).await.unwrap();
+    open(&servers, &bad, 4096).await.expect("CPU で起こし直して動く");
     assert_eq!(cpu_starts(&bad_file), [false, true], "GPU で 1 回、CPU で 1 回");
     let now = servers.running_now();
     assert_eq!(now[&bad], fell_back);
     assert_eq!(now[&good], Placement::Gpu { layers: 28, total: 37 }, "載りきらない形は数が読める");
 
     // 起こし直しても GPU は試さない（呼び出しのたびに落ちて待たせない）。印も消えない。
-    servers.endpoint(&bad, 8192).await.unwrap();
+    open(&servers, &bad, 8192).await.unwrap();
     assert_eq!(cpu_starts(&bad_file), [false, true, true]);
     assert_eq!(servers.running_now()[&bad], fell_back);
     // もう 1 つのモデルは GPU のまま（端末全体を CPU へ移さない）。
-    servers.endpoint(&good, 4096).await.unwrap();
+    open(&servers, &good, 4096).await.unwrap();
     assert_eq!(cpu_starts(&good_file), [false], "起こし直していない");
 
     // 設定を触ると、もう一度 GPU を試す。
     servers.set_use_gpu(true).unwrap();
-    servers.endpoint(&bad, 8192).await.unwrap();
+    open(&servers, &bad, 8192).await.unwrap();
     assert_eq!(cpu_starts(&bad_file), [false, true, true, false, true]);
     servers.stop_all().await;
 }
@@ -647,11 +743,11 @@ async fn a_model_that_fails_everywhere_is_not_blamed_on_the_gpu() {
     let dir = temp_dir("srv-broken");
     let Some(servers) = fake_servers(&dir, Duration::from_secs(30)) else { return };
     let (model, file) = place_model(&dir, "broken");
-    let err = servers.endpoint(&model, 4096).await.unwrap_err();
+    let err = open(&servers, &model, 4096).await.unwrap_err();
     assert_eq!(err.reason, LocalModelReason::StartFailed);
     assert!(servers.running_now().is_empty());
     // CPU でも落ちた = GPU のせいとは言えない。次の呼び出しはまた GPU から試す。
-    servers.endpoint(&model, 4096).await.unwrap_err();
+    open(&servers, &model, 4096).await.unwrap_err();
     assert_eq!(cpu_starts(&file), [false, true, false, true]);
 }
 
@@ -662,7 +758,7 @@ async fn the_gpu_switch_is_kept_on_this_device_and_restarts_on_the_next_call() {
     let (model, file) = place_model(&dir, "no-gpu");
     assert!(servers.use_gpu(), "既定は使う");
 
-    let first = servers.endpoint(&model, 4096).await.unwrap();
+    let first = open(&servers, &model, 4096).await.unwrap();
     assert_eq!(
         servers.running_now()[&model],
         Placement::Cpu { fell_back: false },
@@ -670,10 +766,10 @@ async fn the_gpu_switch_is_kept_on_this_device_and_restarts_on_the_next_call() {
     );
     servers.set_use_gpu(false).unwrap();
     assert_eq!(servers.running().await, std::slice::from_ref(&model), "答えている途中かもしれないので、その場では止めない");
-    let second = servers.endpoint(&model, 4096).await.unwrap();
+    let second = open(&servers, &model, 4096).await.unwrap();
     assert_ne!(first.api_key, second.api_key, "次の呼び出しで起こし直す");
     assert_eq!(cpu_starts(&file), [false, true]);
-    assert_eq!(servers.endpoint(&model, 4096).await.unwrap(), second, "以後は同じ入口");
+    assert_eq!(open(&servers, &model, 4096).await.unwrap(), second, "以後は同じ入口");
     assert_eq!(servers.running_now()[&model], Placement::Cpu { fell_back: false }, "切ったのは利用者 — 落ちた印は出さない");
     servers.stop_all().await;
 
@@ -721,7 +817,7 @@ async fn old_runtimes_are_swept_only_when_nothing_is_running() {
 
     make("b2-vulkan");
     let (model, _) = place_model(&dir, "ok");
-    servers.endpoint(&model, 4096).await.unwrap();
+    open(&servers, &model, 4096).await.unwrap();
     servers.sweep_runtimes(&asset).await;
     assert_eq!(left().len(), 6, "動いている間は消さない");
     servers.stop_all().await;

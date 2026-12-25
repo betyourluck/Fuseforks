@@ -9,11 +9,15 @@
 //! 4. **使えないときは `LlmError::LocalModel` と理由**、`ErrorPayload.localModel` に印が付く（契約 14）
 //! 5. **ホストを差し込まない起動では `not_running`**（GUI なし — 契約 16 の前に止まる形）
 //! 6. **考えさせるかはテンプレートの思考段階に従い、ローカルへの要求にだけ書く**（契約 25）
+//! 7. **system は先頭の 1 本だけ**（契約 26）— Qwen3.5 の会話の雛形は 2 本目を断る。外への要求は変えない
+//! 8. **使っている印は答えを受け取るまで持つ**。入口を待つ間は打ち切れる（契約 27）
 
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use fuseforks_core::llm::local::{LocalEndpoint, LocalModelHost, LocalModelReason, LocalModelUnavailable};
+use fuseforks_core::llm::local::{
+    LocalConnection, LocalEndpoint, LocalModelHost, LocalModelReason, LocalModelUnavailable,
+};
 use fuseforks_core::llm::{BackendFactory, ChatMessage, ChatRequest, HttpBackendFactory, LlmError};
 use fuseforks_core::{CoreError, ErrorPayload, InMemorySecretStore, LocalModelRef, ModelTemplate};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -99,9 +103,10 @@ struct FakeHost {
 
 #[async_trait]
 impl LocalModelHost for FakeHost {
-    async fn endpoint(&self, model: &LocalModelRef, context_length: u32) -> Result<LocalEndpoint, LocalModelUnavailable> {
+    async fn endpoint(&self, model: &LocalModelRef, context_length: u32) -> Result<LocalConnection, LocalModelUnavailable> {
         self.calls.lock().unwrap().push((model.clone(), context_length));
-        self.answer.lock().unwrap().clone()
+        let endpoint = self.answer.lock().unwrap().clone()?;
+        Ok(LocalConnection { endpoint, lease: Box::new(()) })
     }
 }
 
@@ -199,6 +204,149 @@ async fn thinking_follows_the_effort_and_only_local_requests_say_so() {
     let sent: Vec<_> = bodies.iter().map(|b| b.get("chat_template_kwargs").cloned()).collect();
     let says = |on: bool| Some(serde_json::json!({ "enable_thinking": on }));
     assert_eq!(sent, [says(false), says(true), says(false), None]);
+}
+
+/// Qwen3.5 の会話の雛形は、先頭以外の system を断る（`System message must be at the beginning.` = サーバーは 500）。
+/// 村は、つながりのある個体の毎ターン（人格 + 手順）と、ツールの上限に達した後のまとめで 2 本目を積む。
+#[tokio::test]
+async fn a_local_request_has_one_system_message_at_the_head() {
+    use fuseforks_core::llm::{Provider, ToolCall};
+    let bodies = Arc::new(Mutex::new(Vec::new()));
+    let port = spawn_recording_stub("key", Arc::default(), Arc::clone(&bodies)).await;
+    let host = Arc::new(FakeHost {
+        answer: Mutex::new(Ok(endpoint(port, "key"))),
+        calls: Mutex::new(Vec::new()),
+    });
+    let secrets = Arc::new(InMemorySecretStore::new());
+    let factory = HttpBackendFactory::strict(Arc::clone(&secrets) as Arc<dyn fuseforks_core::SecretStore>)
+        .with_local_models(host as Arc<dyn LocalModelHost>);
+    let mut remote = ModelTemplate::new("remote", "外", "some-model");
+    remote.base_url = format!("http://127.0.0.1:{port}/v1");
+    remote.provider = Some(Provider::OpenAiCompat);
+    remote.credential = fuseforks_core::CredentialSource::Keyring;
+    fuseforks_core::SecretStore::set(secrets.as_ref(), "remote", "key").unwrap();
+
+    let call = ToolCall {
+        id: "c1".to_owned(),
+        name: "fetch".to_owned(),
+        args: serde_json::json!({}),
+        extra: None,
+    };
+    let after_tools = vec![
+        ChatMessage::system("人格"),
+        ChatMessage::system("手順"),
+        ChatMessage::user("依頼"),
+        ChatMessage::assistant_tool_calls("", vec![call]),
+        ChatMessage::tool_result("c1", "fetch", "結果"),
+        ChatMessage::system("まとめて"),
+    ];
+    let after_user = vec![ChatMessage::system("人格"), ChatMessage::user("依頼"), ChatMessage::system("JSON で")];
+    let send = |messages: Vec<ChatMessage>| ChatRequest::plain("m", messages, 16);
+    let local = factory.create(&local_template()).unwrap().backend;
+    local.chat(send(after_tools.clone())).await.unwrap();
+    local.chat(send(after_user)).await.unwrap();
+    factory.create(&remote).unwrap().backend.chat(send(after_tools)).await.unwrap();
+
+    let bodies = bodies.lock().unwrap();
+    let shape = |i: usize| -> Vec<(String, String)> {
+        bodies[i]["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| {
+                (m["role"].as_str().unwrap().to_owned(), m["content"].as_str().unwrap_or_default().to_owned())
+            })
+            .collect()
+    };
+    let pair = |role: &str, text: &str| (role.to_owned(), text.to_owned());
+    assert_eq!(
+        shape(0),
+        [
+            pair("system", "人格\n\n手順"),
+            pair("user", "依頼"),
+            pair("assistant", ""),
+            pair("tool", "結果"),
+            pair("user", "まとめて"),
+        ],
+        "ツールの結果の後ろの指示は、その場所で利用者の発話にする"
+    );
+    assert_eq!(shape(1), [pair("system", "人格"), pair("user", "依頼\n\nJSON で")], "利用者の発話の直後なら足す");
+    let roles: Vec<String> = shape(2).into_iter().map(|(role, _)| role).collect();
+    assert_eq!(roles, ["system", "system", "user", "assistant", "tool", "system"], "外への要求は変えない");
+}
+
+/// 印を配り、いま持たれているかを外から数えられるホスト。`endpoint` が `None` なら入口を返さず待たせ続ける。
+struct LeasingHost {
+    endpoint: Option<LocalEndpoint>,
+    lease: Arc<()>,
+}
+
+#[async_trait]
+impl LocalModelHost for LeasingHost {
+    async fn endpoint(&self, _: &LocalModelRef, _: u32) -> Result<LocalConnection, LocalModelUnavailable> {
+        match &self.endpoint {
+            Some(endpoint) => Ok(LocalConnection {
+                endpoint: endpoint.clone(),
+                lease: Box::new(Arc::clone(&self.lease)),
+            }),
+            None => std::future::pending().await,
+        }
+    }
+}
+
+fn leasing_backend(host: LeasingHost) -> Arc<dyn fuseforks_core::llm::LlmBackend> {
+    HttpBackendFactory::strict(Arc::new(InMemorySecretStore::new()))
+        .with_local_models(Arc::new(host))
+        .create(&local_template())
+        .unwrap()
+        .backend
+}
+
+#[tokio::test]
+async fn the_lease_is_held_until_the_answer_arrives() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let lease = Arc::new(());
+    let backend = leasing_backend(LeasingHost { endpoint: Some(endpoint(port, "key")), lease: Arc::clone(&lease) });
+    // テストの 1 つ + ホストの 1 つ。答えている間は、呼び出しの 1 つが足される。
+    let idle = Arc::strong_count(&lease);
+    for which in ["chat", "chat_cancellable", "chat_once"] {
+        let call = tokio::spawn({
+            let backend = Arc::clone(&backend);
+            async move {
+                match which {
+                    "chat" => backend.chat(request()).await,
+                    "chat_once" => backend.chat_once(request()).await,
+                    _ => backend.chat_cancellable(request(), Some(Default::default())).await,
+                }
+            }
+        });
+        // 要求が届いた = サーバーが答えている途中。
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut buf = [0u8; 8192];
+        assert!(socket.read(&mut buf).await.unwrap() > 0);
+        assert_eq!(Arc::strong_count(&lease), idle + 1, "{which}: 答えている間は持つ");
+        let body = r#"{"choices":[{"index":0,"message":{"role":"assistant","content":"答え"},"finish_reason":"stop"}]}"#;
+        let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+        socket.write_all(resp.as_bytes()).await.unwrap();
+        call.await.unwrap().unwrap();
+        assert_eq!(Arc::strong_count(&lease), idle, "{which}: 答えたら落とす");
+    }
+}
+
+#[tokio::test]
+async fn waiting_for_the_server_can_be_interrupted() {
+    let backend = leasing_backend(LeasingHost { endpoint: None, lease: Arc::new(()) });
+    let token = tokio_util::sync::CancellationToken::new();
+    let call = tokio::spawn({
+        let token = token.clone();
+        async move { backend.chat_cancellable(request(), Some(token)).await }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    assert!(!call.is_finished(), "入口を待っている");
+    token.cancel();
+    let err = tokio::time::timeout(std::time::Duration::from_secs(5), call).await.expect("すぐ戻る").unwrap().unwrap_err();
+    assert!(matches!(err, LlmError::LocalModel { reason: LocalModelReason::NotRunning, .. }), "{err:?}");
 }
 
 #[tokio::test]

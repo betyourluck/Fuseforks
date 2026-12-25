@@ -2184,6 +2184,8 @@ servants with little persona, few skills and few MCP servers, or ones that read 
     (from 38 to 4 tokens per second with Qwen3 4B). Lower the context length or choose a smaller model
   - **Two models running at once can be slow while still showing "33/33 layers".** The one started later does not see the memory
     the first one uses (4B and 9B on an RTX 2080 SUPER). Use a single model on the GPU
+  - **Using one model with different context lengths reloads it every time they alternate.** The reload waits until the
+    current answer is finished, so give templates that point to the same model the same context length
   - **"Could not start on the GPU, so it is running on the CPU"** — it died before it was ready, so it was restarted once on the
     CPU. That model does not try the GPU again until you quit the app or toggle "Use the GPU". **If it dies in the middle of an
     answer it does not switch** — the next request starts on the GPU again, so turn "Use the GPU" off if it keeps happening

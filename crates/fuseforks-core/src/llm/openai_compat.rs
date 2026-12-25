@@ -81,6 +81,45 @@ pub fn encode(req: &ChatRequest, use_tools: bool) -> wire::OaiRequest {
     }
 }
 
+/// system を先頭の 1 本だけにする（`local_llm_contract` 26。**ローカルのモデルへの要求にだけ使う**）。
+///
+/// Qwen3.5 の会話の雛形は、先頭以外の system を `System message must be at the beginning.` で断り、
+/// `llama-server` は 500 を返す。村が 2 本目を積むのは、つながりのある個体の毎ターン（人格 + 手順）・
+/// ツールの上限に達した後のまとめ・下書きの補助の 3 箇所で、どれも積む側では直せない
+/// （ほかの adapter は分かれた形に寄りかかる）ので、送る直前に畳む。
+///
+/// - 先頭に並ぶ system は 1 本にまとめる
+/// - 途中と末尾の system は、直前が利用者の発話ならその末尾へ足し、そうでなければ（ツールの結果の後ろなど）
+///   **その場所で**利用者の発話にする。前の発話へ戻して足すと、指示が効く位置と前方一致が変わる
+pub fn fold_system_messages(messages: Vec<wire::OaiMessage>) -> Vec<wire::OaiMessage> {
+    let mut out: Vec<wire::OaiMessage> = Vec::with_capacity(messages.len());
+    for mut message in messages {
+        if message.role != wire::OaiRole::System || out.is_empty() {
+            out.push(message);
+            continue;
+        }
+        let Some(wire::OaiContent::Text(text)) = &message.content else { continue };
+        let only_head = out.len() == 1 && out[0].role == wire::OaiRole::System;
+        match out.last_mut() {
+            Some(last) if only_head || last.role == wire::OaiRole::User => match &mut last.content {
+                Some(wire::OaiContent::Text(before)) => {
+                    before.push_str("\n\n");
+                    before.push_str(text);
+                }
+                Some(wire::OaiContent::Blocks(parts)) => {
+                    parts.push(wire::OaiContentPart::Text { text: text.clone() });
+                }
+                None => last.content = message.content,
+            },
+            _ => {
+                message.role = wire::OaiRole::User;
+                out.push(message);
+            }
+        }
+    }
+    out
+}
+
 /// OpenAI の o 系推論モデルか（o1 / o3 / o4-mini ...）。
 fn is_o_series(model: &str) -> bool {
     model.starts_with('o') && model.chars().nth(1).is_some_and(|c| c.is_ascii_digit())
