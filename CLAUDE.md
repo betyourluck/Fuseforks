@@ -998,8 +998,9 @@ repos/betyourluck/winget-pkgs/git/refs/heads/master -f sha=<本家の先頭> -F 
 0.8.3 = PR #509125（2026-12-17 05:19 UTC 提出 = publish の 41 秒後。wingetcreate で通った。2026-12-17 06:45 UTC マージ = publish の 1 時間 27 分後）/
 0.8.4 = PR #510105（2026-12-18 04:29 UTC 提出 = publish の約 40 秒後。wingetcreate で通った。2026-12-18 16:29 UTC マージ = publish の 12 時間 1 分後。`Validation-Completed` は 05:19 UTC = publish の 51 分後で、待っていたのは `Moderator-Approved`）/
 0.9.0 = PR #515305（2026-12-23 13:14 UTC 提出 = publish の 45 秒後。wingetcreate で通った。2026-12-23 14:19 UTC マージ = publish の 1 時間 6 分後。2026-12-24 に `winget search` が 0.9.0 を返すことを確認）/
-0.9.1 = PR #517867（2026-12-26 08:21 UTC 提出 = publish の 51 秒後。wingetcreate で通った。マージ待ち）。** 所要を測れた update PR
-（0.1.12 / 0.2.0〜0.2.5 / 0.3.2〜0.3.7 / 0.4.0 / 0.5.0 / 0.6.0〜0.6.9 / 0.7.0〜0.7.9 / 0.8.0〜0.8.4 / 0.9.0）は、**0.3.4 と 0.8.4 を除く全部が 46 分〜6 時間 9 分・
+0.9.1 = PR #517867（2026-12-26 08:21 UTC 提出 = publish の 51 秒後。wingetcreate で通った。2026-12-26 15:55 UTC マージ = publish の 7 時間 35 分後）/
+0.9.2 = PR #518161（2026-12-26 16:47:58 UTC 提出。wingetcreate で通った。マージ待ち）。** 所要を測れた update PR
+（0.1.12 / 0.2.0〜0.2.5 / 0.3.2〜0.3.7 / 0.4.0 / 0.5.0 / 0.6.0〜0.6.9 / 0.7.0〜0.7.9 / 0.8.0〜0.8.4 / 0.9.0〜0.9.1）は、**0.3.4 と 0.8.4 を除く全部が 46 分〜7 時間 35 分・
 中央値 1 時間前後、0.8.4 は 12 時間 1 分、0.3.4 だけ 29 時間**。自動検証は毎回 1 時間以内に終わり、幅を作っているのは人の承認の待ち。
 **古い版は壊れずに止まる**（エラーが出ないので気づく契機が無い）ので、
 下の「版を出すたびに 2 経路の更新が要る」が唯一の追従経路。
@@ -3361,8 +3362,8 @@ D5 の検査でボタンが死ぬ」と指摘したが、**承認待ちが出る
 `lib/markdownEmphasis.ts` = 両隣が空白でなく、どちらかが CJK の文字か記号なら、開きにも閉じにもなれる（`*` と `~~`。`_`・英文・空白の隣は標準のまま）。
 `State` はこの md だけのサブクラスへ差し替える（prototype を書き換えない）。単体 5 本・変異 4 回（うち 2 回は初回に見逃し、検査を 2 つ足して赤）・vitest 1,614。
 
-**[Spec 88](specs/88_activity-board.md)（作業状況を依頼の盤にする）を起票から Done まで 2 日で通した**（2026-12-26〜27。次の版から。「Spec の状態」の行が正）。
-**次の一手**: winget 0.9.1（PR #517867）のマージ確認 → タグ履歴と winget の節へ書き戻し。
+**[Spec 88](specs/88_activity-board.md)（作業状況を依頼の盤にする）を起票から Done まで 2 日で通し、`v0.9.2` = `dd66887` で 4 経路に配った**（2026-12-26〜27。タグ履歴が正。下の「次の版から」はすべてこの版に入った）。
+**次の一手**: winget 0.9.2（PR #518161）のマージ確認 → タグ履歴と winget の節へ書き戻し。
 
 ## 現在地（2026-12-23 更新）
 
@@ -5934,13 +5935,19 @@ P4 は D12 どおり単独コミット = revert 単位が撤去に一致）。
   **タグは利用者、publish・winget・tap は Neo** — winget 0.7.3 = PR #491181（`gh repo sync` → `wingetcreate update … --out` で生成して確かめてから
   `wingetcreate submit --token`。`InstallerLocale` 無し・ProductCode は `{6A5AC8BF-…}`・`InstallerSha256` は Release の digest と一致。13:47:51 UTC 提出 =
   publish の 52 秒後。14:39:51 UTC マージ = publish の 53 分後）/ tap `e0ea261`（sha256 は Release API の `digest`）/ LP は `releases/latest` なので触らない
+- **`v0.9.2` = `dd66887`（2026-12-27 JST タグ。13 コミット・うちコードは 6 本 — [Spec 88](specs/88_activity-board.md)（作業状況を依頼の盤にする）の P1〜P3・P5 /
+  転送した次のターンへ渡した相手と答えの行き先を伝える（`6eb622e`）/ 日本語の太字が記号の隣で閉じる（`3598a18`））**。3 OS 緑（1 度目で通った）・アセット 7 件・
+  publish 2026-12-26 16:47:21 UTC。タグの前に macOS と Linux のテストは回していない（CI が最初の確認になった）。ノートは英・中・日の 3 部（`extra/release/v0.9.2.md`。gitignore 済み）で、
+  「利用者が負う条件」は、盤はメモリに 50 件まで・並べ直すのは起動時に開いた会話の 20 件だけ / 並べ直した列に「届かなかった」は出ない / 会話を消すと盤からも消える / 判断役は盤に出ない /
+  手で確かめたのは Windows だけ。**タグは利用者、ノート・publish・winget・tap は Neo** — winget 0.9.2 = PR #518161（`InstallerLocale` 無し・ProductCode は `{1C12742F-…}`・
+  `InstallerSha256` は Release の digest と一致。16:47:58 UTC 提出）/ tap `63f3d77`（sha256 は Release API の `digest`）/ LP は `releases/latest` なので触らない
 - **`v0.9.1` = `4bd858d`（2026-12-26 JST タグ。7 コミット・うちコードは 5 本 — ローカルモデルのポートの取り違え（#166 の製品側・`40985a2`）/ MCP の `isError` を
   失敗として記録（`908ec72`）/ Qwen3.5 が絆のあるサーヴァントで毎回 500 になる・答えの途中のサーバーを止める・起動中に閉じると最大 120 秒待つ（#167・`77f69e2`）/
   カードのトークンと稼働時間を停止で 0 に・会話のアイコンのホバーにトークン（`12ecdc8` / `4bd858d`））**。3 OS 緑（1 度目で通った・34 分）・アセット 7 件・publish 2026-12-26 08:20:57 UTC。
   ノートは英・中・日の 3 部（`extra/release/v0.9.1.md`。gitignore 済み）で、先頭に「v0.9.0 で Qwen3.5 を使っている人は更新を」と置いた。「利用者が負う条件」は、通算のトークンは
   カードから消えて統計で見る / 同じローカルモデルを違うコンテキスト長で使うと交替のたびに読み込み直す / ログの MCP の失敗は v0.9.0 まで `ok=true` / **画面では手で確かめていない**。
   **タグは利用者、ノート・publish・winget・tap は Neo** — winget 0.9.1 = PR #517867（`InstallerLocale` 無し・ProductCode は `{4921116B-…}`・`InstallerSha256` は Release の digest と一致。
-  08:21:48 UTC 提出 = publish の 51 秒後）/ tap `96988d9`（sha256 は Release API の `digest`）/ LP は `releases/latest` なので触らない
+  08:21:48 UTC 提出 = publish の 51 秒後。15:55:35 UTC マージ = publish の 7 時間 35 分後）/ tap `96988d9`（sha256 は Release API の `digest`）/ LP は `releases/latest` なので触らない
 - **`v0.9.0` = `355e318`（2026-12-23 JST タグ。30 コミット — [Spec 86](specs/86_local-llm-download.md)（ローカル LLM をダウンロードして動かす）と
   [Spec 87](specs/87_local-llm-gpu.md)（GPU で動かす）が初めて配布物に入った / 左ペインと絆の見出し・グループの行を狭いとき折り返さない）**。3 OS 緑・アセット 7 件・
   publish 2026-12-23 13:13:34 UTC。0.8 系から 0.9 へのマイナーの繰り上げ。**1 度目のタグ（`50e7fff`）は macOS と Ubuntu が赤**（`failures.md` #166 — どちらも偽の推論サーバーを
