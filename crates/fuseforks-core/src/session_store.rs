@@ -318,6 +318,12 @@ pub struct TurnRecord {
     /// 取り込まれずに次のターンになった発話はここに入らない（自分が根のターンの記録になる）。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub steered: Vec<String>,
+    /// このターンが会話を転送して終わったとき、**配送できる見込みで渡した**相手の id（`tool_trace_contract`
+    /// 凍結 9。渡した順）。`transfer_to_*` はツールの区間を持たないので、ここにしか残らない。
+    ///
+    /// `#[serde(default)]` の加算で、空なら書かない — 転送しなかったターンの記録は 1 バイトも変わらない。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub handed_to: Vec<String>,
 }
 
 /// AI 下書き補助の LLM 呼び出し 1 回ぶんの使用量（Spec 63 D10・`Record::Assist` の中身）。
@@ -1634,6 +1640,7 @@ mod tests {
             tools: Vec::new(),
             tools_dropped: 0,
             steered: Vec::new(),
+            handed_to: Vec::new(),
         }
     }
 

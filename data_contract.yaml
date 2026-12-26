@@ -380,7 +380,9 @@ enums:
                      completion, reasoning, cacheWrite, cacheWrite1h,
                      model, backend, elapsedMs,
                      messageId?, rootId?, parentId?, via?, planWave?,   # Spec 80 (2026-12-04 P0)
-                     tools, toolsDropped }
+                     tools, toolsDropped,
+                     steered?,                                          # Spec 84 (空なら書かない)
+                     handedTo? }                                        # tool_trace_contract 凍結 9 (空なら書かない)
                    — **Spec 80 の 7 欄はどれも `#[serde(default)]` の加算** (causal_timeline_contract)。
                    新しい版が書く記録は messageId / rootId / via が必ず埋まり、parentId は根以外、
                    planWave は via が plan / verify のときだけ。旧い記録は 5 欄が省略・tools が空・
@@ -448,8 +450,8 @@ enums:
           (保存時に切ると、設定を広げても過去は戻らない)。
           実測: 後ろから 16 件の逆順範囲走査が 0.03 ms (20,000 件のテーブル)
         - **Record::Turn.tools はプロンプトの材料にもなる (Spec 82・tool_trace_contract)。** 統計と図に加えて、
-          次のターンの可変文脈の「直前のターンの記録」の節を組む。欄は足さない (旧い版が書いた
-          Record::Turn は tools が空なので節が出ないだけ)
+          次のターンの可変文脈の「直前のターンの記録」の節を組む。旧い版が書いた
+          Record::Turn は tools が空なので節が出ないだけ。転送した相手は handedTo に持つ (凍結 9。2026-12-26)
         - **Shared.log の 5,000 件はメモリ上の上限であって保存の上限ではない。**
           ファイルには全量が残り、起動時に読むのは末尾 5,000 件
         - **復元しないもの**: plan の波 (Spec 08 が in-memory と凍結。
@@ -6911,7 +6913,7 @@ conversation_termination:
       会話の記録が開けない村では節を出さない (記録が正本)
     凍結 3 (対象): ToolSpan に載る呼び出しだけ。state = Ok / Failed / ApprovalPending を「呼んだ」に数え、
       Blocked (RepeatGuard が止めた・走っていない) は数えない。提示外の名前と transfer_to_* は区間が無いので
-      構造で載らない (render に提示集合は渡さない)。omitted はモデルが呼ぶ合成ツールなので載る。
+      構造で載らない (転送は凍結 9 の行が持つ。render に提示集合は渡さない)。omitted はモデルが呼ぶ合成ツールなので載る。
       止まったターン (打ち切り・予算切れ・失敗・承認待ち) も 4 出口とも Record::Turn を書くので同じ経路
     凍結 4 (中身): 名前ごとに畳んで回数を添える。**引数・理由・結果は 1 字も入れない** (#71 / Spec 57)。
       名前は登録された識別子のまま (表示名に訳さない)。並びは子を持つ区間を含む名前が先、残りは最初に呼んだ順。
@@ -6928,10 +6930,21 @@ conversation_termination:
       項目 = `{name} ×{n}`、内訳 `{name} ×{n} ({f} failed, {a} awaiting approval)`、超過 `, and {k} more`、
       省略は前に空白 1 つで `(the record omitted {d} calls)` (d = 1 のときは `(the record omitted 1 call)`)。
       ja の内訳と省略は全角の括弧で空白を挟まない
-    凍結 7 (バイト等価): 直前のターンが数える呼び出しを 1 本も持たない (Blocked だけも含む) なら節ごと出さない —
+    凍結 7 (バイト等価): 直前のターンが数える呼び出しを 1 本も持たず (Blocked だけも含む)、転送もしていない (凍結 9) なら節ごと出さない —
       そのとき sent は日英とも Spec 82 以前と 1 バイトも変わらない。システムプロンプト (安定プレフィックス) には
       何も足さない
     凍結 8 (配らない): 節は sent の中だけ。AgentMessage (会話ペイン) / Reply (依頼主) / replied には入らない
+    凍結 9 (転送。2026-12-26 追加): 直前のターンが会話の転送で終わっていれば、節の最後に 1 行足す (見出しは 1 つ。
+      ツールの行があればその下)。ツールを呼ばず転送だけのターンでも節が出る。文面:
+        コアが記録した、あなたが直前のターンで会話を転送した相手です（あなたが書いた文ではありません）: {id}。渡した依頼は相手が引き受けており、答えはあなたではなく利用者へ直接返ります。
+        Recorded by the core — who you transferred the conversation to in your previous turn (not text you wrote): {ids}. They have taken over that request, and the answer goes directly to the user, not to you.
+      相手は識別子を渡した順に `, ` で連ねる (ja も同じ)。**渡した文は書かない** (履歴の replied に今までどおり残る)。
+      材料は Record::Turn.handedTo (serde(default)・空なら書かない加算)。transfer_to_* は区間を持たないので tools からは作れない。
+      **届かないと分かっている相手は handedTo に入れない** — hop の上限なら全員・受信箱の無い (止まっている) 個体はその 1 体。
+      書くと「引き受けた」が嘘になる。受信箱の飽和だけは清算の後の配送で分かるので拾えない (残余)。
+      動機: 相手 1 体への転送では履歴に渡した文しか残らず、宛先も転送の事実も無い (Outcome::spoken)。2026-12-17 の実機で、
+      転送した側が済んだ依頼を次の ask に入れ直した。効くかは実機で見ていない。
+      転送後に元の個体を再開する機構は作らない (続きがあるなら ask_* で待つ)
     退けた形: replied の末尾に足す (rev1 の A 案) / sent へ後から足す (#45) / 結果の要約 / 直前のターンの印を
       メモリに持つ / モデルが真似た見出しを寄せる機構 (P0 で真似 0/160 — 実機で出てから決める)
 

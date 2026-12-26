@@ -265,6 +265,8 @@ struct TurnContext {
     spans: std::sync::Mutex<Vec<crate::causal::ToolSpan>>,
     /// 周の途中で取り込んだ利用者の発話の id（Spec 84 凍結 9）。清算で `TurnRecord.steered` へ写す。
     steered: std::sync::Mutex<Vec<String>>,
+    /// 会話を渡した相手の id（`tool_trace_contract` 凍結 9）。清算で `TurnRecord.handed_to` へ写す。
+    handed_to: std::sync::Mutex<Vec<String>>,
 }
 
 impl TurnContext {
@@ -292,6 +294,7 @@ impl TurnContext {
             lineage,
             spans: std::sync::Mutex::new(Vec::new()),
             steered: std::sync::Mutex::new(Vec::new()),
+            handed_to: std::sync::Mutex::new(Vec::new()),
         }
     }
 
@@ -390,6 +393,7 @@ async fn settle_turn(
         tools,
         tools_dropped,
         steered: std::mem::take(&mut *ctx.steered.lock().unwrap_or_else(std::sync::PoisonError::into_inner)),
+        handed_to: std::mem::take(&mut *ctx.handed_to.lock().unwrap_or_else(std::sync::PoisonError::into_inner)),
     };
     let own_line = matches!(
         record.stop,
@@ -2562,6 +2566,19 @@ async fn run_turn_inner(
     // `settle_turn` を呼ぶ他の 3 出口はターンループに入る前なので持っていない
     // （あちらでは 0 のままで、それが正しい）。
     spend.repeat_max = repeat_guard.max_calls();
+    // 転送で終わるなら、渡した相手を記録へ写す（`tool_trace_contract` 凍結 9）。配送は清算の後
+    // （`dispatch_outcome`）なので、**届かないと分かっている相手は書かない** — hop の上限なら全員、
+    // 受信箱の無い（止まっている）個体はその 1 体。書くと「引き受けた」が嘘になる。
+    if let Outcome::Handoff { deliveries } = &outcome
+        && spend.hop.saturating_add(1) < shared.config.max_hops
+    {
+        let mailboxes = shared.mailboxes.read().await;
+        *ctx.handed_to.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = deliveries
+            .iter()
+            .filter(|(to, _)| mailboxes.contains_key(to))
+            .map(|(to, _)| to.as_str().to_owned())
+            .collect();
+    }
     // 累計・`turn:` 行・Record::Turn・TurnRecorded は 4 出口共通の 1 実装
     // （[`settle_turn`]）。`max_tool_iterations` は行の `rounds=` の分母にだけ使う。
     settle_turn(shared, agent_id, ctx, spend, plan_wave, stop, Some(u32::from(max_tool_iterations))).await;
@@ -3535,11 +3552,11 @@ async fn build_prompt(
         });
     }
 
-    // 直前のターンで呼んだツール（Spec 82・tool_trace_contract）。他の可変文脈の後・封筒の直前。
+    // 直前のターンで呼んだツールと、会話を転送した相手（Spec 82・tool_trace_contract）。他の可変文脈の後・封筒の直前。
     //
     // 履歴の 1 往復はツールを呼んだ事実を持たないので、モデルは自分の過去の報告を裏付けにできず、
     // 実際に頼んだ検証を「頼んでいなかった」と取り消した（2026-12-09 05:01）。材料は会話の記録の
-    // `Record::Turn.tools` だけで、メモリに状態を持たない（再起動・会話の切り替え・分岐で同じものが
+    // `Record::Turn` の tools と handed_to だけで、メモリに状態を持たない（再起動・会話の切り替え・分岐で同じものが
     // 組める）。**送る前に確定して `sent` に畳まれる**ので、入力キャッシュは外れない（#45）。
     // assistant の席（replied）には 1 字も足さない — 自分の過去の発言と区別できなくなる。
     if let Some(section) = previous_turn_trace(shared, agent_id, session, language) {
@@ -3602,7 +3619,7 @@ fn previous_turn_trace(
     match store.last_turn_of(session_id, agent_id.as_str()) {
         Ok(turn) => {
             let turn = turn?;
-            crate::tool_trace::render(&turn.tools, turn.tools_dropped, language)
+            crate::tool_trace::render(&turn.tools, turn.tools_dropped, &turn.handed_to, language)
         }
         Err(err) => {
             note!(

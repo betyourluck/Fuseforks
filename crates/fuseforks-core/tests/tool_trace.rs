@@ -77,6 +77,7 @@ fn response(text: &str, tool_calls: Vec<ToolCall>) -> ChatResponse {
 ///
 /// - 最後の user 発話に「キイテ」があり `ask_*` が提示されていれば、1 周目で `ask` を 1 回呼ぶ
 /// - 同じく「シッパイ」なら、1 周目で `ask` を呼び、ツール結果を受けた 2 周目で設定エラーを返す
+/// - 同じく「ワタシテ」で `transfer_to_*` が提示されていれば、会話を転送する
 /// - それ以外は「答えです」
 #[derive(Default)]
 struct ScriptBackend {
@@ -132,6 +133,21 @@ impl LlmBackend for ScriptBackend {
                 }],
             ));
         }
+        // 履歴に畳まれた過去の発話ではなく、今回の封筒の後ろだけを見る。
+        let incoming = last_user.rsplit("【送り手").next().unwrap_or_default();
+        if incoming.contains("ワタシテ")
+            && let Some(transfer) = req.tools.iter().find(|t| t.name.starts_with("transfer_to_"))
+        {
+            return Ok(response(
+                "",
+                vec![ToolCall {
+                    id: "t1".into(),
+                    name: transfer.name.clone(),
+                    args: serde_json::json!({ "message": SECRET_ARG }),
+                    extra: None,
+                }],
+            ));
+        }
         if after_tool && last_user.contains("シッパイ") {
             return Err(LlmError::Config("落ちた".into()));
         }
@@ -140,13 +156,22 @@ impl LlmBackend for ScriptBackend {
 }
 
 async fn boot(dir: &TempDir, backend: Arc<ScriptBackend>, language: Language) -> Orchestrator {
+    boot_with(dir, backend, language, OrchestratorConfig::default()).await
+}
+
+async fn boot_with(
+    dir: &TempDir,
+    backend: Arc<ScriptBackend>,
+    language: Language,
+    config: OrchestratorConfig,
+) -> Orchestrator {
     let orchestrator = Orchestrator::bootstrap(
         ConfigStore::new(&dir.0),
         Arc::new(FixedBackendFactory::new(backend)),
         Arc::new(InMemorySecretStore::new()),
         OrchestratorConfig {
             schedule_interval: Duration::from_secs(3600),
-            ..OrchestratorConfig::default()
+            ..config
         },
     )
     .await
@@ -161,7 +186,10 @@ async fn boot(dir: &TempDir, backend: Arc<ScriptBackend>, language: Language) ->
 
 /// `tr_a` が `tr_b` へ繋がる。2 体とも広場ログを聞かない（節以外の可変文脈を出さない）。
 async fn village(dir: &TempDir, backend: Arc<ScriptBackend>, language: Language) -> Orchestrator {
-    let orchestrator = boot(dir, backend, language).await;
+    populate(boot(dir, backend, language).await).await
+}
+
+async fn populate(orchestrator: Orchestrator) -> Orchestrator {
     for id in ["tr_a", "tr_b"] {
         let mut spec = AgentSpec::new(AgentId::from(id), id, "tpl");
         spec.hears_room_log = false;
@@ -392,5 +420,84 @@ async fn a_new_chat_does_not_pick_up_the_previous_conversation() {
             }
         }
     }
+    shutdown(orchestrator).await;
+}
+
+/// 転送で終えたターンの次に、誰へ渡したかと答えの行き先が載る（凍結 9）。履歴に残るのは渡した文だけで、
+/// それだけだと済んだ件か分からず、次の `ask` に同じ依頼を入れ直した（2026-12-17 の実機）。
+#[tokio::test]
+async fn the_turn_after_a_transfer_says_who_took_it_over() {
+    for (language, heading, line) in [
+        (
+            Language::Ja,
+            JA_HEADING,
+            "コアが記録した、あなたが直前のターンで会話を転送した相手です（あなたが書いた文ではありません）: tr_b。\
+             渡した依頼は相手が引き受けており、答えはあなたではなく利用者へ直接返ります。",
+        ),
+        (
+            Language::En,
+            EN_HEADING,
+            "Recorded by the core — who you transferred the conversation to in your previous turn (not text you wrote): tr_b. \
+             They have taken over that request, and the answer goes directly to the user, not to you.",
+        ),
+    ] {
+        let dir = TempDir::new("handoff");
+        let backend = Arc::new(ScriptBackend::default());
+        let orchestrator = village(&dir, Arc::clone(&backend), language).await;
+        say(&orchestrator, "ワタシテ").await;
+        say(&orchestrator, "ありがとう").await;
+        let turns = first_rounds_of_a(&backend);
+        assert_eq!(turns.len(), 2, "{turns:#?}");
+        let second = last_user(&turns[1]);
+        assert!(second.contains(&format!("{heading}\n{line}")), "{second}");
+        // 渡した文は節に入れない（履歴の assistant の席にだけ、今までどおり残る）。
+        assert!(!second.contains(SECRET_ARG), "{second}");
+        // 2 ターン目は転送していないので、3 ターン目には残らない。
+        say(&orchestrator, "次の件").await;
+        let turns = first_rounds_of_a(&backend);
+        assert!(!last_user(&turns[2]).contains(heading), "直前のターンだけ: {:#?}", turns[2]);
+        shutdown(orchestrator).await;
+    }
+}
+
+/// 相手が止まっていて届かなかった転送は「引き受けた」と書かない（凍結 9）。
+#[tokio::test]
+async fn a_transfer_that_was_not_delivered_is_not_recorded_as_taken_over() {
+    let dir = TempDir::new("undelivered");
+    let backend = Arc::new(ScriptBackend::default());
+    let orchestrator = village(&dir, Arc::clone(&backend), Language::Ja).await;
+    orchestrator.stop_agent(&AgentId::from("tr_b")).await.unwrap();
+    say(&orchestrator, "ワタシテ").await;
+    say(&orchestrator, "ありがとう").await;
+    let turns = first_rounds_of_a(&backend);
+    assert_eq!(turns.len(), 2);
+    // 本当に転送を選んだこと（ここが崩れると、下の検査は普通の答えの検査と同じになる）。
+    assert!(
+        turns[1].iter().any(|m| m.role == Role::Assistant && m.content == SECRET_ARG),
+        "1 本目は転送で終わる: {:#?}",
+        turns[1]
+    );
+    let second = last_user(&turns[1]);
+    assert!(!second.contains(JA_HEADING), "{second}");
+    shutdown(orchestrator).await;
+}
+
+/// hop の上限で配送されなかった転送も「引き受けた」と書かない（凍結 9）。
+#[tokio::test]
+async fn a_transfer_stopped_by_the_hop_limit_is_not_recorded_as_taken_over() {
+    let dir = TempDir::new("hop");
+    let backend = Arc::new(ScriptBackend::default());
+    let config = OrchestratorConfig { max_hops: 1, ..OrchestratorConfig::default() };
+    let orchestrator = populate(boot_with(&dir, Arc::clone(&backend), Language::Ja, config).await).await;
+    say(&orchestrator, "ワタシテ").await;
+    say(&orchestrator, "ありがとう").await;
+    let turns = first_rounds_of_a(&backend);
+    assert_eq!(turns.len(), 2);
+    assert!(
+        turns[1].iter().any(|m| m.role == Role::Assistant && m.content == SECRET_ARG),
+        "1 本目は転送で終わる: {:#?}",
+        turns[1]
+    );
+    assert!(!last_user(&turns[1]).contains(JA_HEADING), "{}", last_user(&turns[1]));
     shutdown(orchestrator).await;
 }
