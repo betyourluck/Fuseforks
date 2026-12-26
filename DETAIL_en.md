@@ -379,7 +379,7 @@ Initialization failures surface visibly on top of the overlay with a reason prov
 "Hide in the tray when closed" is on, it starts without showing the window and shows only the tray icon. Even then,
 **a failed initialization shows the window with the reason** (no process is left with neither a window nor a tray icon).
 
-Chat displays conversations in speech bubbles separating speakers by side, grouping consecutive messages under a single avatar and name. Hovering a servant's avatar shows the tokens used since it was started below its name (the same number as the card on the left, not the cost of that one message).
+Chat displays conversations in speech bubbles separating speakers by side, grouping consecutive messages under a single avatar and name. Hovering a servant's avatar shows the tokens used since it was started below its name (the same number as the card on the left, not the cost of that one message). While that number is 0, only the name is shown.
 **The name and icon on your own rows come from "System Settings" > "General" > "User"**
 ([Spec 19](specs/19_user-identity.md)); unset, they fall back to "You" and a circle with your initial.
 However, **destinations are never dropped** — since this is an orchestration screen, "who sent it to whom" is essential information, so destinations and hops remain outside the speech bubble. Information is never discarded merely to mimic casual chat.

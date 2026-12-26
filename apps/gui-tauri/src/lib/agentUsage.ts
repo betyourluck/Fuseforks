@@ -23,8 +23,9 @@ export function cacheRate(usage: Usage): number | null {
 /** ホバーの 1 行分。辞書の鍵と差し込みを返す（この層は i18n を知らない）。 */
 export type UsageLine = { key: string; params: Record<string, string | number> };
 
-/** 会話ペインのアイコンのホバーに、名前の下へ並べる行。 */
+/** 会話ペインのアイコンのホバーに、名前の下へ並べる行。0 のときは空（名前だけになる）。 */
 export function usageLines(usage: Usage): UsageLine[] {
+  if (usage.totalTokens <= 0) return [];
   const rate = cacheRate(usage);
   const lines: UsageLine[] = [
     { key: "chat.avatarTokens", params: { total: compactNumber(usage.totalTokens) } },

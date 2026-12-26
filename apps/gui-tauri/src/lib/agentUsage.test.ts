@@ -33,10 +33,8 @@ describe("usageLines", () => {
     ]);
   });
 
-  it("喋っていなければ合計の 0 だけ", () => {
-    expect(usageLines(usage(0, 0, 0))).toEqual([
-      { key: "chat.avatarTokens", params: { total: "0" } },
-    ]);
+  it("0 のときは行を出さない（ホバーは名前だけになる）", () => {
+    expect(usageLines(usage(0, 0, 0))).toEqual([]);
   });
 });
 
