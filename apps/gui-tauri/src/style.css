@@ -446,6 +446,56 @@ body.kizuna-drop-target * {
 }
 
 /*
+ * 作業状況の盤の行の名前（2026-12-27 利用者要望）。**絆の見出しが短くなるのと同じ幅で**、名前を消して
+ * アイコンだけにする（名前は行のホバーで読む。読み上げには残すので `display: none` にしない）。
+ *
+ * 上の `.kizuna-header` は見出し行の中身の幅を測るので、こちらはペインの幅で測って**左右の余白 24px を足す**
+ * （310 → 334 / 380 → 404）。上の閾値を変えたらここも変える（`activityWiring.test.ts` が突き合わせる）。
+ */
+.activity-pane {
+  container-type: inline-size;
+  container-name: activity-pane;
+}
+
+.activity-names {
+  width: 36px;
+}
+
+.activity-name {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@container activity-pane (min-width: 334px) {
+  :root:is(:lang(en), :lang(zh)) .activity-names {
+    width: 150px;
+  }
+
+  :root:is(:lang(en), :lang(zh)) .activity-name {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+}
+
+@container activity-pane (min-width: 404px) {
+  .activity-names {
+    width: 150px;
+  }
+
+  .activity-name {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+}
+
+/*
  * 会話バブル内の Markdown 描画（ChatPanel の .md-body、v-html で挿す）。
  *
  * v-html の中身には Vue の scoped 属性が付かないため、ここ（グローバル）に置く。

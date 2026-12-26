@@ -80,6 +80,21 @@ describe("作業状況の盤の配線", () => {
     expect(map.indexOf(".is-selected .kizuna-ring")).toBeGreaterThan(map.indexOf(".is-lit .kizuna-ring"));
   });
 
+  it("行の名前は、絆の見出しが短くなるのと同じ幅で消える", () => {
+    const css = read("../style.css");
+    const widths = (name: string) =>
+      [...css.matchAll(new RegExp(`@container ${name} \\(min-width: (\\d+)px\\)`, "g"))].map((m) => Number(m[1]));
+    // 見出し行は左右 12px の余白の内側を測る（`px-3`）。盤はペインの幅を測る。
+    expect(map).toMatch(/class="kizuna-header [^"]*\bpx-3\b/);
+    expect(widths("kizuna-header")).toHaveLength(2);
+    expect(widths("activity-pane")).toEqual(widths("kizuna-header").map((w) => w + 24));
+    expect(pane).toContain('class="activity-pane ');
+    expect(pane).toContain('class="activity-names ');
+    expect(pane.match(/class="activity-name[ "]/g)).toHaveLength(2);
+    // 名前が消えてもホバーで読める。
+    expect(pane).toMatch(/:title="\$t\('waves\.agentTitle'[^>]*data-activity-row/s);
+  });
+
   it("辞書は 3 言語で同じ鍵を持ち、差し込みも揃う", () => {
     const dicts = ["ja", "en", "zh-Hans"].map(
       (loc) => (JSON.parse(read(`../locales/${loc}.json`)) as { activity: Record<string, string> }).activity,

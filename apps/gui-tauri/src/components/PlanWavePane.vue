@@ -330,7 +330,7 @@ watch(
 </script>
 
 <template>
-  <div class="flex h-full flex-col">
+  <div class="activity-pane flex h-full flex-col">
     <!--
       高さは 4 ペイン共通の 38px 固定（AgentList のコメント参照）。
       下線は引かない — VS Code のパネル（問題 / 出力）と同じで、タブと中身の
@@ -570,11 +570,12 @@ watch(
     <div v-else ref="scroller" class="min-h-0 flex-1 overflow-auto" data-activity-board>
       <div class="flex w-max min-w-full">
         <!-- 名前の列。横のスクロールでも残り、左上の角だけは縦にも残る。 -->
-        <div class="sticky left-0 z-20 w-[150px] shrink-0 bg-surface-0">
+        <!-- 狭いときはアイコンだけ（`style.css` の `.activity-pane`。絆の見出しが短くなるのと同じ幅）。 -->
+        <div class="activity-names sticky left-0 z-20 shrink-0 bg-surface-0">
           <div
             class="sticky top-0 z-10 flex h-10 items-center border-b border-line bg-surface-0 px-3 text-[11px] text-ink-dim"
           >
-            {{ $t("waves.servant") }}
+            <span class="activity-name">{{ $t("waves.servant") }}</span>
           </div>
           <div
             v-for="row in board.rows"
@@ -596,7 +597,7 @@ watch(
               :style="{ backgroundColor: avatarHue(displayName(row.id)) }"
               aria-hidden="true"
             >{{ avatarInitial(displayName(row.id)) }}</span>
-            <span class="truncate">{{ displayName(row.id) }}</span>
+            <span class="activity-name truncate">{{ displayName(row.id) }}</span>
           </div>
         </div>
 
