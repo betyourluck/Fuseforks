@@ -205,6 +205,8 @@ impl Orchestrator {
                 let deleted = store.delete_session(session_id);
                 if deleted.is_ok() {
                     self.shared.clear_approval_stopped_in(session_id);
+                    // 依頼文の頭を作業状況の盤に残さない（Spec 88 凍結 8）。
+                    self.shared.activity_lock().remove_session(session_id);
                 }
                 deleted
             })

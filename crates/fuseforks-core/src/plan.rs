@@ -152,6 +152,13 @@ pub struct PlanWaveRecord {
     /// 「別の会話」と出す。保存先の無い村では `None`。
     #[serde(default)]
     pub session_id: Option<String>,
+    /// この波を撒いた・提示したターンの図の根（Spec 88 / `activity_contract` 凍結 6）。
+    /// 作業状況の盤がこれで依頼の列に重ねる。
+    #[serde(default)]
+    pub root_id: Option<String>,
+    /// この波を撒いた・提示したターンの id（同上）。
+    #[serde(default)]
+    pub turn_id: Option<String>,
 }
 
 /// リングから押し出された**確認待ちの提案**（Spec 77 #14）。押し出しは状態を問わないので、承認も
@@ -243,6 +250,8 @@ impl PlanWaveStore {
             bundle_chars: None,
             elapsed_ms: None,
             session_id: None,
+            root_id: None,
+            turn_id: None,
         });
         plan_id
     }
@@ -281,15 +290,35 @@ impl PlanWaveStore {
             bundle_chars: None,
             elapsed_ms: None,
             session_id: None,
+            root_id: None,
+            turn_id: None,
         });
         plan_id
     }
 
-    /// 波に会話 ID を付ける（Spec 75 凍結 6）。撒いた・提示した直後に呼ぶ。無い波は何もしない。
-    pub fn set_session(&mut self, plan_id: u64, session_id: Option<String>) {
+    /// 波に会話 ID（Spec 75 凍結 6）と、撒いた・提示したターン（Spec 88 凍結 6）を付ける。
+    /// 撒いた・提示した直後に呼ぶ。無い波は何もしない。
+    pub fn set_source(
+        &mut self,
+        plan_id: u64,
+        session_id: Option<String>,
+        link: &crate::causal::TurnLink,
+    ) {
         if let Some(record) = self.waves.iter_mut().find(|w| w.plan_id == plan_id) {
             record.session_id = session_id;
+            record.root_id = Some(link.root.clone());
+            record.turn_id = Some(link.turn.clone());
         }
+    }
+
+    /// 確認待ちの提案を持つ依頼の根（Spec 88 凍結 4 — 盤が押し出さない依頼）。
+    #[must_use]
+    pub fn pending_roots(&self) -> std::collections::HashSet<String> {
+        self.waves
+            .iter()
+            .filter(|w| w.state == PlanWaveState::Pending)
+            .filter_map(|w| w.root_id.clone())
+            .collect()
     }
 
     /// 提案の中身を返す（`dispatch_plan_wave` / `discard_plan_wave` の入口検査用）。

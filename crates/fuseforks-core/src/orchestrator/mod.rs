@@ -417,6 +417,9 @@ struct Shared {
     /// plan 実行の観測記録（Spec 08 — 波ペイン）。リングバッファでプロセス寿命。
     /// ファイルへは書かない — 再起動生存は別 Spec の管轄。
     plan_waves: RwLock<PlanWaveStore>,
+    /// 作業状況の盤の写し（Spec 88 / `activity_contract`）。依頼ごとのターンの進み具合。
+    /// ファイルへもログへも書かない。
+    activity: std::sync::Mutex<crate::activity::ActivityStore>,
     /// 承認待ちの波を提示した会話（Spec 75 凍結 6。key = plan_id）。
     ///
     /// `PlanWaveStore` は純粋な記録なので会話への参照（`SessionRef`）を持たせず、ここで持つ。
@@ -834,6 +837,60 @@ impl Shared {
         self.tool_calls
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// 盤の写しを握る。毒されたロックでも中身を使う（[`Self::tool_calls_lock`] と同じ判断）。
+    fn activity_lock(&self) -> std::sync::MutexGuard<'_, crate::activity::ActivityStore> {
+        self.activity
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn emit_activity(&self, change: crate::activity::ActivityChange) {
+        let crate::activity::ActivityChange { root_id, session_id, origin, label, started_at_ms, turn } = change;
+        self.emit(CoreEvent::ActivityChanged { root_id, session_id, origin, label, started_at_ms, turn });
+    }
+
+    /// ターンの始まりを盤へ書いて知らせる（Spec 88 凍結 3）。
+    async fn activity_begin(&self, agent_id: &AgentId, envelope: &Envelope) {
+        // 確認待ちの計画を持つ依頼は押し出さない（凍結 4）。
+        let pinned = self.plan_waves.read().await.pending_roots();
+        let cause = &envelope.cause;
+        let turn = crate::activity::ActivityTurn {
+            turn_id: envelope.incoming.id.clone(),
+            parent_id: cause.parent.clone(),
+            agent_id: agent_id.clone(),
+            via: cause.via,
+            plan_wave: cause.plan_wave,
+            started_at_ms: chrono::Utc::now().timestamp_millis().max(0) as u64,
+            elapsed_ms: None,
+            stop: None,
+            handed_to: Vec::new(),
+        };
+        let root_message = (cause.via == crate::causal::TurnVia::Root).then_some(&envelope.incoming);
+        let change = self.activity_lock().begin(
+            &cause.root,
+            envelope.session.id(),
+            root_message,
+            turn,
+            &pinned,
+        );
+        self.emit_activity(change);
+    }
+
+    /// ターンの終わりを盤へ書いて知らせる。もう終わっているターンには何もしない（凍結 3）。
+    fn activity_finish(
+        &self,
+        root_id: &str,
+        turn_id: &str,
+        stop: crate::session_store::TurnStop,
+        elapsed_ms: u64,
+        handed_to: Vec<AgentId>,
+    ) {
+        let change = self.activity_lock().finish(root_id, turn_id, stop, elapsed_ms, handed_to);
+        if let Some(change) = change {
+            self.emit_activity(change);
+        }
     }
 
     /// ログへ追記し、保存先へ書き、[`CoreEvent::MessageSent`] を発行する。
@@ -1549,6 +1606,12 @@ impl Orchestrator {
         self.shared.plan_waves.read().await.list()
     }
 
+    /// 作業状況の盤の写し（Spec 88）。古い順・**走っている依頼も含む**。
+    #[must_use]
+    pub fn list_activity(&self) -> Vec<crate::activity::ActivityRequest> {
+        self.shared.activity_lock().list()
+    }
+
     /// ツール呼び出し 1 件の中身（Spec 57 — 会話ペインの行を開いたとき）。
     ///
     /// **`None` は「押し出された / 会話を切り替えた」でエラーではない。**
@@ -1691,6 +1754,11 @@ impl Orchestrator {
             "plan wave: agent={coordinator} wave={wave} tasks={} to=[{to_list}] msg_chars={msg_chars}",
             accepted.len(),
         );
+        let source = self
+            .shared
+            .plan_sessions_lock()
+            .get(&plan_id)
+            .and_then(|(_, link)| link.clone());
         self.shared.emit(CoreEvent::PlanWaveStarted {
             plan_id,
             agent_id: coordinator.clone(),
@@ -1709,6 +1777,8 @@ impl Orchestrator {
                 .plan_sessions_lock()
                 .get(&plan_id)
                 .map_or_else(|| self.shared.open_ref().label().to_owned(), |(s, _)| s.label().to_owned()),
+            root_id: source.as_ref().map(|link| link.root.clone()),
+            turn_id: source.map(|link| link.turn),
         });
 
         // 新しい因果の根（凍結 5）。天井の式は増やさない — ユーザー発話・
@@ -2009,6 +2079,11 @@ async fn agent_loop(
                     session_id: session.label().to_owned(),
                 });
 
+                // 盤の写し（Spec 88 凍結 3）。終わりは settle_turn が書く。
+                shared.activity_begin(&agent_id, &envelope).await;
+                let activity_root = envelope.cause.root.clone();
+                let turn_started = std::time::Instant::now();
+
                 // ターンの割り込みハンドル（Spec 10）。ターンごとに新しい seq と
                 // トークンを発行する — エージェントに紐づくフラグを置くと、
                 // ターン A への割り込みが直後のターン B へ漏れる（不変条件 6）。
@@ -2074,6 +2149,21 @@ async fn agent_loop(
                         turns.remove(&agent_id);
                     }
                 }
+
+                // settle_turn を通らずに抜けたターン（プロンプトを組む前の失敗）を、盤で
+                // 「走っている」のまま残さない（Spec 88 凍結 3）。閉じてあれば何も起きない。
+                shared.activity_finish(
+                    &activity_root,
+                    &incoming.id,
+                    crate::session_store::TurnStop::Failed {
+                        code: outcome.as_ref().err().map_or_else(
+                            || crate::activity::NOT_SETTLED.to_owned(),
+                            |err| ErrorPayload::from(err).code.to_string(),
+                        ),
+                    },
+                    u64::try_from(turn_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                    Vec::new(),
+                );
 
                 shared.emit(CoreEvent::AgentTyping {
                     agent_id: agent_id.clone(),

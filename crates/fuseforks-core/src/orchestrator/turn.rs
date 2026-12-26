@@ -444,6 +444,15 @@ async fn settle_turn(
             session_id: ctx.session.label().to_owned(),
         });
     }
+    // 盤の写し（Spec 88 凍結 3）。**記録を書いた後** — 知らせを受けた画面が「この依頼の流れ」を
+    // 開いたとき、図の材料がもう在る。
+    shared.activity_finish(
+        &ctx.cause.root,
+        &ctx.lineage.link.turn,
+        record.stop.clone(),
+        record.elapsed_ms,
+        record.handed_to.iter().map(|id| AgentId::from(id.as_str())).collect(),
+    );
     record
 }
 

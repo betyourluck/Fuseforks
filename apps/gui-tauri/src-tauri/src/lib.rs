@@ -139,6 +139,7 @@ pub fn run() {
             commands::list_topology_positions,
             commands::list_messages,
             commands::list_plan_waves,
+            commands::list_activity,
             commands::get_tool_call,
             commands::token_usage,
             commands::list_model_templates,

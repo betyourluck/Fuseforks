@@ -345,6 +345,10 @@ pub enum CoreEvent {
         started_at_ms: u64,
         /// 波の会話（Spec 75 凍結 6。保存先の無い村では `-`）。
         session_id: String,
+        /// 撒いたターンの図の根（Spec 88 凍結 6）。
+        root_id: Option<String>,
+        /// 撒いたターンの id（同上）。
+        turn_id: Option<String>,
     },
 
     /// plan の 1 タスクが解決した（Spec 08）。波内の相互順序は解決順で、保証しない。
@@ -388,6 +392,10 @@ pub enum CoreEvent {
         started_at_ms: u64,
         /// 計画を提示した会話（Spec 75 凍結 6。保存先の無い村では `-`）。
         session_id: String,
+        /// 提示したターンの図の根（Spec 88 凍結 6）。
+        root_id: Option<String>,
+        /// 提示したターンの id（同上）。
+        turn_id: Option<String>,
     },
 
     /// plan の提案が破棄された（Spec 43）。配送は一度も起きていない。
@@ -395,6 +403,26 @@ pub enum CoreEvent {
     PlanWaveDiscarded {
         /// 波の同定子。
         plan_id: u64,
+    },
+
+    /// 依頼の中のターンが始まった・終わった（Spec 88 — 作業状況の盤）。
+    ///
+    /// ターン 1 本につき 2 通（`turn.stop` が無い 1 通と、有る 1 通）。受け手は `(rootId, turnId)` で
+    /// 上書きし、取りこぼしは `list_activity` の引き直しで埋める（`activity_contract` 凍結 5）。
+    #[serde(rename_all = "camelCase")]
+    ActivityChanged {
+        /// 図の根のターンの id。
+        root_id: String,
+        /// 根の会話。保存先の無い村では `None`。
+        session_id: Option<String>,
+        /// 出どころ。
+        origin: Option<crate::activity::ActivityOrigin>,
+        /// 依頼文の頭（40 字まで）。
+        label: Option<String>,
+        /// 最初のターンが始まった時刻（epoch ms）。
+        started_at_ms: u64,
+        /// 変わったターン。
+        turn: crate::activity::ActivityTurn,
     },
 }
 

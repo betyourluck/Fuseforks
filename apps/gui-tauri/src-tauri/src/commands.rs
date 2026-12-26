@@ -94,6 +94,14 @@ pub async fn list_plan_waves(
     Ok(state.host.orchestrator.list_plan_waves().await)
 }
 
+/// 作業状況の盤の写しを返す（Spec 88。古い順・走っている依頼も含む）。
+#[tauri::command]
+pub async fn list_activity(
+    state: State<'_, AppState>,
+) -> CoreResult<Vec<fuseforks_core::activity::ActivityRequest>> {
+    Ok(state.host.orchestrator.list_activity())
+}
+
 /// ツール呼び出し 1 件の中身を返す（Spec 57 — 会話ペインの行を開いたとき）。
 ///
 /// **`None` は「押し出された / 会話を切り替えた」でエラーではない。**

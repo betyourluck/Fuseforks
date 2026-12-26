@@ -160,6 +160,17 @@ impl Orchestrator {
                 }
             };
 
+        // 作業状況の盤を、開いた会話の記録から埋める（Spec 88 凍結 9）。読めなければ空で始める。
+        let activity = sessions.as_ref().map_or_else(Vec::new, |store| match store.records(&session_id) {
+            Ok(records) => {
+                crate::activity::from_records(&session_id, &records, crate::activity::ACTIVITY_SEED)
+            }
+            Err(err) => {
+                note!("WARN session store: 作業状況の記録を読めませんでした（盤は空で始まります）: {err}");
+                Vec::new()
+            }
+        });
+
         let (events, _) = broadcast::channel(config.event_capacity);
 
         // 添付の置き場（Spec 23）。起動時に保持期間と容量の GC を掛ける（D9）。
@@ -216,6 +227,7 @@ impl Orchestrator {
             probe_approvals: RwLock::new(None),
             village_id: RwLock::new(village_id),
             plan_waves: RwLock::new(PlanWaveStore::default()),
+            activity: std::sync::Mutex::new(crate::activity::ActivityStore::seeded(activity)),
             tool_calls: std::sync::Mutex::new(crate::tool_calls::ToolCallStore::default()),
             wave_runs: Mutex::new(HashMap::new()),
             turns: Mutex::new(HashMap::new()),

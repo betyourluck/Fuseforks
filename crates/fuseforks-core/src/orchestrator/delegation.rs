@@ -409,7 +409,7 @@ pub(super) async fn run_plan(
             .plan_waves
             .write()
             .await
-            .set_session(plan_id, session.id().map(str::to_owned));
+            .set_source(plan_id, session.id().map(str::to_owned), &lineage.link);
         // 提示した会話を控える（Spec 75 凍結 6）。承認で配る波・束ね・破棄の行はこの会話へ書く —
         // 承認を押した時点で開いている会話ではない。参照なので、控えている間その会話は消せない。
         shared
@@ -443,6 +443,8 @@ pub(super) async fn run_plan(
                 .collect(),
             started_at_ms,
             session_id: session.label().to_owned(),
+            root_id: Some(lineage.link.root.clone()),
+            turn_id: Some(lineage.link.turn.clone()),
         });
         // このターンでは結果を受け取らない（D3 — 嘘を書かない）。
         return super::reply_text::plan_proposed(language).to_owned();
@@ -494,7 +496,7 @@ pub(super) async fn run_plan(
         .plan_waves
         .write()
         .await
-        .set_session(plan_id, session.id().map(str::to_owned));
+        .set_source(plan_id, session.id().map(str::to_owned), &lineage.link);
     // 上限で押し出された確認待ちの提案の控えを外す（Spec 77 #14）。
     shared.release_evicted_proposals(evicted).await;
     shared.emit(CoreEvent::PlanWaveStarted {
@@ -510,6 +512,8 @@ pub(super) async fn run_plan(
             .collect(),
         started_at_ms,
         session_id: session.label().to_owned(),
+        root_id: Some(lineage.link.root.clone()),
+        turn_id: Some(lineage.link.turn.clone()),
     });
 
     // 3.-4. 配送 → 回収 → 束ね。**dispatch 経路（Spec 43）と 1 実装を共有**

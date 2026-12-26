@@ -474,11 +474,14 @@ fn plan_wave_wire_fields_are_frozen() {
             "bundleChars",
             "elapsedMs",
             "planId",
+            // Spec 88 凍結 6 — 盤が依頼の列に重ねる鍵。
+            "rootId",
             // Spec 75 凍結 6 — 波の会話。作業状況タブが開いていない会話の波に「別の会話」と出す。
             "sessionId",
             "startedAtMs",
             "state",
             "tasks",
+            "turnId",
             "wave",
         ],
         "PlanWaveRecord のフィールドが変わった"
@@ -521,6 +524,63 @@ fn plan_wave_wire_fields_are_frozen() {
     assert_eq!(
         serde_json::to_value(pending.state).unwrap(),
         serde_json::json!("pending")
+    );
+}
+
+/// 作業状況の盤のワイヤ形を固定する（Spec 88 / `activity_contract`）。
+///
+/// `list_activity` と `ActivityChanged` がこの型で境界を渡る。**走っている間の欄は `null` で出る**
+/// （省かない — 画面は `stop === null` を「走っている」と読む）。
+#[test]
+fn activity_wire_fields_are_frozen() {
+    use fuseforks_core::activity::{ActivityOrigin, ActivityStore, ActivityTurn};
+    use fuseforks_core::causal::TurnVia;
+    use fuseforks_core::event::CoreEvent;
+
+    let message = AgentMessage::new(
+        Endpoint::User,
+        Endpoint::Agent { id: AgentId::from("a") },
+        "調べて",
+        0,
+    );
+    let turn = ActivityTurn {
+        turn_id: "r".into(),
+        parent_id: None,
+        agent_id: AgentId::from("a"),
+        via: TurnVia::Root,
+        plan_wave: None,
+        started_at_ms: 5,
+        elapsed_ms: None,
+        stop: None,
+        handed_to: Vec::new(),
+    };
+    let mut store = ActivityStore::default();
+    store.begin("r", Some("s"), Some(&message), turn.clone(), &std::collections::HashSet::new());
+    let turn_json = serde_json::json!({
+        "turnId": "r", "parentId": null, "agentId": "a", "via": "root", "planWave": null,
+        "startedAtMs": 5, "elapsedMs": null, "stop": null, "handedTo": [],
+    });
+    assert_eq!(
+        serde_json::to_value(&store.list()[0]).unwrap(),
+        serde_json::json!({
+            "rootId": "r", "sessionId": "s", "origin": "user", "label": "調べて", "startedAtMs": 5,
+            "turns": [turn_json.clone()],
+        })
+    );
+    let event = CoreEvent::ActivityChanged {
+        root_id: "r".into(),
+        session_id: None,
+        origin: Some(ActivityOrigin::Schedule),
+        label: None,
+        started_at_ms: 5,
+        turn,
+    };
+    assert_eq!(
+        serde_json::to_value(&event).unwrap(),
+        serde_json::json!({
+            "type": "activityChanged", "rootId": "r", "sessionId": null, "origin": "schedule",
+            "label": null, "startedAtMs": 5, "turn": turn_json,
+        })
     );
 }
 

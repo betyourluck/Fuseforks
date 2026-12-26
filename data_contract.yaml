@@ -876,8 +876,8 @@ enums:
         (同じ相手への 2 回の ask・1 区間から N 子・受信箱の待ちで一意に決まらない) / ログに id の先頭 8 字 (衝突しうる)
 
     activity_contract: |
-      作業状況タブ = 依頼の盤 (Spec 88。2026-12-26 P0 で凍結。**実装は P1〜P3 で着地するまで無い** — それまでの画面は
-      entities の PlanWaveRecord が正)。1 列 = 1 つの依頼 (causal_timeline_contract の図の根)。plan の波だけでなく、
+      作業状況タブ = 依頼の盤 (Spec 88。2026-12-26 P0 で凍結・同日 P1 でコアが着地。**画面は P2〜P3 で着地するまで
+      変わらない** — それまでの画面は entities の PlanWaveRecord が正)。1 列 = 1 つの依頼 (causal_timeline_contract の図の根)。plan の波だけでなく、
       委譲・転送・判断役・検証役・束ね・承認の続行・検収の再依頼で動いたターンが同じ列に載る。
       不変条件:
         1. **持つのはコアのメモリの写し ActivityStore だけ。** sessions.redb にも fuseforks.log にも新しく書くものは無い。
@@ -886,7 +886,8 @@ enums:
         2. **依頼の鍵は Cause.root、ターンの鍵はそのターンを始めた受信の AgentMessage.id。** 新しい採番は作らない
         3. **書く点は 3 つだけ**: 始まり = agent_loop が agentTyping(true) を出す所 / 終わり = settle_turn (TurnStop・所要・
            handedTo をここが知る) / 受け = agent_loop が agentTyping(false) を出す手前で、まだ走っている印なら Failed で閉じる
-           (settle_turn の前の `?` で抜けたターンを「実行中」のまま残さない)。始まる前に畳んだ封筒 (turn_interrupt の
+           (settle_turn の前の `?` で抜けたターンを「実行中」のまま残さない)。**先に書いた終わり方が勝つ** — 受けは閉じた
+           ターンを書き換えず、イベントも出さない。settle_turn が知らせるのは記録を書いた後 (知らせを受けて開く図の材料が在る)。始まる前に畳んだ封筒 (turn_interrupt の
            出口 2b) はターンを持たないので載らない
         4. **上限は依頼 50 件。押し出すのは終わった依頼の古い方から。** 走っているターンを持つ依頼と、state = pending の波を
            持つ依頼は押し出さず、全部がそうなら上限を超えて持つ。波のリング (状態を問わず古い方から) とは規則が違う
@@ -936,9 +937,11 @@ enums:
            強め、色の意味を増やさない
        17. 確認待ちの操作 (plan_edit_window) と検証役 (Spec 53) の意味・バッジの数え方 (pendingWaveCount) は変えない
       型:
-        ActivityRequest { rootId, sessionId?, origin: user | schedule | external, label?, startedAtMs, turns: ActivityTurn[] }
+        ActivityRequest { rootId, sessionId?, origin?: user | schedule | external, label?, startedAtMs, turns: ActivityTurn[] }
         ActivityTurn    { turnId, parentId?, agentId, via: TurnVia, planWave?, startedAtMs, elapsedMs?, stop?: TurnStop, handedTo: AgentId[] }
-          # elapsedMs と stop は走っている間 null。turns は始まった順。sessionId は保存先の無い村で null
+          # 欄は省かず null で出す。elapsedMs と stop は走っている間 null。origin と label は根のターンを知らないとき null
+          # (押し出した依頼に続きが始まった / 根の発話の記録が無い)。label は本文の無い依頼 (添付だけ) でも null。
+          # stop は TurnStop のまま。settle_turn を通らずに抜けたターンの code は、その失敗の code (失敗でもなければ TURN_NOT_SETTLED)。turns は始まった順。sessionId は保存先の無い村で null
       IPC:
         list_activity() → ActivityRequest[]   # 古い順。走っている依頼も含む
       退けた形: 波の記録を依頼の記録で置き換える (届かなかったタスクはターンを持たず、読めなくなる) / agentTyping に根を足す
