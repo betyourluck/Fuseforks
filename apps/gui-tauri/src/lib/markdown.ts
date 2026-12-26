@@ -22,6 +22,7 @@ import type Token from "markdown-it/lib/token.mjs";
 
 import { isRenderableLink } from "./links";
 import { parsePathRef } from "./messagePath";
+import { markdownEmphasis } from "./markdownEmphasis";
 import { markdownMath } from "./markdownMath";
 
 const md = new MarkdownIt({
@@ -29,6 +30,9 @@ const md = new MarkdownIt({
   linkify: true,
   breaks: true,
 });
+
+// 日本語の中の太字（`持つ**「事業」**に`）を閉じる。
+md.use(markdownEmphasis);
 
 // 描くリンクは閉じた許容で決める（既定は除外リスト）。linkify が拾った素の URL も同じ門を通る。
 // 落ちたリンクは `[text](url)` の文字のまま出る（黙って消えない）。

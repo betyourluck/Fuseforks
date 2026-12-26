@@ -462,6 +462,8 @@ Models frequently return Markdown, and raw syntax makes text unreadable. User in
 
 **Math is rendered too** (2026-10-24). `$…$` and `$$…$$` (the same notation as GitHub; ```` ```math ````, `\(…\)` and `\[…\]` as well) are drawn with KaTeX, while a `$` in a price or inside code is left alone. The fonts are bundled, and a TeX syntax error shows the source text in the warning color. The same rendering applies to blackboard notes (`lib/markdownMath.ts`).
 
+**Bold closes inside Japanese, Chinese and Korean text too** (2026-12-26). Under the standard Markdown rules, bold that ends in punctuation and is followed by a letter, as in `持つ**「事業」**に分類`, shows the raw `**` and shifts the bold that comes after it. The markers now work when a neighbor is a Chinese, Japanese or Korean character or punctuation mark (`lib/markdownEmphasis.ts`; italics and strikethrough as well. `_` and English text keep the standard rules).
+
 **Long messages you sent are collapsed.** A sent message over 12 lines or 800 characters is
 clamped to 6 lines with a "Show all" button. The decision uses the text alone (no measuring of
 rendered height — the chat pane is where the display-scale `zoom` applies, and it keeps no
