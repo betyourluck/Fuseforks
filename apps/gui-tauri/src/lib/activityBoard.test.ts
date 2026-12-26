@@ -7,6 +7,7 @@ import {
   TASK_TONE,
   columnOf,
   columnsOf,
+  focusOf,
   mergeRequests,
   requestOf,
   rowsOf,
@@ -207,5 +208,50 @@ describe("行", () => {
       { id: "z", agent: { id: "z" } },
       { id: "gone", agent: null },
     ]);
+  });
+});
+
+describe("絆の地図で光らせるもの", () => {
+  // z が l に訊き、l がさらに g に訊いた。別に m へ撒いて、i には届かなかった。
+  const columns = columnsOf(
+    [
+      request("r", [
+        turn("r", "z", 1),
+        turn("c", "l", 2, { parentId: "r", via: "ask" }),
+        turn("d", "g", 3, { parentId: "c", via: "ask" }),
+        planned("p", "m", 11),
+        turn("u", "z", 20, { parentId: "r", via: "bundle" }),
+      ]),
+    ],
+    [wave({}, [["m", "answered"], ["i", "undeliverable"]])],
+  );
+  const lit = (touch: Parameters<typeof focusOf>[1]) => {
+    const focus = focusOf(columns, touch);
+    return focus && { agents: [...focus.agentIds].sort(), ties: focus.ties };
+  };
+
+  it("列は加わった全員と、頼んだ側 → 頼まれた側の組。同じ個体が受け直す束ねは組にしない", () => {
+    expect(lit({ rootId: "r" })).toEqual({
+      agents: ["g", "i", "l", "m", "z"],
+      ties: [["z", "l"], ["l", "g"], ["z", "m"]],
+    });
+  });
+
+  it("タイルはそのターンの親と子だけ", () => {
+    expect(lit({ rootId: "r", tile: { agentId: "l", turnId: "c" } })).toEqual({
+      agents: ["g", "l", "z"],
+      ties: [["z", "l"], ["l", "g"]],
+    });
+    expect(lit({ rootId: "r", tile: { agentId: "g", turnId: "d" } })).toEqual({ agents: ["g", "l"], ties: [["l", "g"]] });
+  });
+
+  it("届かなかった相手のタイルは、その個体だけ（使われていない絆は光らせない）", () => {
+    expect(lit({ rootId: "r", tile: { agentId: "i", turnId: null } })).toEqual({ agents: ["i"], ties: [] });
+  });
+
+  it("触れていない・盤から消えた列では何も光らせない", () => {
+    expect(lit(null)).toBeNull();
+    expect(lit({ rootId: "gone" })).toBeNull();
+    expect(lit({ rootId: "r", tile: { agentId: "l", turnId: "gone" } })).toBeNull();
   });
 });

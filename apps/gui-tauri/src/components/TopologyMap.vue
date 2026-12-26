@@ -46,6 +46,7 @@ import { compactNumber } from "../lib/format";
 import {
   JUDGE_MARKER_COLOR,
   drawDirection,
+  edgeIsLit,
   edgeIsLive,
   edgeKey,
 } from "../lib/kizunaEdges";
@@ -54,6 +55,7 @@ import { fitMargin } from "../lib/kizunaFit";
 import { visibleLayouts } from "../lib/kizunaSeed";
 import { hasOverlap, untangle } from "../lib/kizunaUntangle";
 import { visibleAgents, visibleEdges } from "../lib/agentGroups";
+import { useActivityFocus } from "../composables/useActivityFocus";
 import { useHiddenGroups } from "../composables/useHiddenGroups";
 import { useJudgeDialog } from "../composables/useJudgeDialog";
 import { judgeEdges, judgeStatusText, shownJudges } from "../lib/judges";
@@ -80,6 +82,11 @@ const { shiftHeld, selection: moveSelection, clear: clearMoveSelection } = useMo
 /** ドラッグ中に Shift を離しても、ドラッグが終わるまで選択を残す（途中で追従が外れないように）。 */
 const dragging = ref(false);
 const judgeDialog = useJudgeDialog();
+/**
+ * 作業状況の盤が触れている依頼（Spec 88 D7）。**光らせるだけ** — 読むのは輪のクラスと辺の太さの
+ * 2 箇所で、視点・選択・配置・見えている個体には使わない。
+ */
+const { focus: activityFocus } = useActivityFocus();
 
 const graph = ref<InstanceType<typeof VNetworkGraph> | null>(null);
 const canvas = ref<HTMLElement | null>(null);
@@ -341,7 +348,15 @@ const configs = defineConfigs({
     normal: {
       // 判断役 → サーヴァントは丸い点の列（下の dasharray / linecap と対）。点は線幅が直径に
       // なるので、細い 1.6 では見えない — 少しだけ太くする。
-      width: (edge) => (edge.bidirectional ? 3 : edge.judge ? 2.2 : 1.6),
+      // 盤が触れている依頼で使われた絆は太くする。**色は変えない**（色は辺の種類を既に意味する）。
+      width: (edge) =>
+        activityFocus.value && edgeIsLit(edge as never, activityFocus.value.ties)
+          ? 4.5
+          : edge.bidirectional
+            ? 3
+            : edge.judge
+              ? 2.2
+              : 1.6,
       // **稼働中の個体から出ている辺は動く破線**（旧実装の踏襲）。
       // `animate` だけでは足りない — 破線でない線を流しても見た目が変わらない
       // ので、`dasharray` と対で与える。実機で「動かない」と出たのがこれ。
@@ -375,7 +390,8 @@ const configs = defineConfigs({
 
 /** 移動のための選択は状態の色と重ねて付ける（拡大はしない — 半径は `selected` だけが変える）。 */
 function ringClass(id: AgentId): string {
-  const base = baseRingClass(id);
+  const status = baseRingClass(id);
+  const base = activityFocus.value?.agentIds.has(id) ? `${status} is-lit` : status;
   return moveSelection.value.includes(id) ? `${base} is-move-selected` : base;
 }
 
@@ -1175,6 +1191,14 @@ onBeforeUnmount(() => {
 }
 .kizuna :deep(.is-warn .kizuna-ring) {
   stroke: var(--color-warn);
+}
+/*
+ * 作業状況の盤が触れている依頼に加わった個体（Spec 88 D7）。**輪の色は状態のまま**太くして、地の文字色の
+ * 光を置く。選択（下の規則）はこれより後ろに書いてあり、太さも色もそのまま勝つ。
+ */
+.kizuna :deep(.is-lit .kizuna-ring) {
+  stroke-width: 7;
+  filter: drop-shadow(0 0 6px color-mix(in oklab, var(--color-ink) 75%, transparent));
 }
 /* 選択は**太さ + accent**。状態色が 4 種あるので、色だけで 5 つ目を足さない。 */
 .kizuna :deep(.is-selected .kizuna-ring) {

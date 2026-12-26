@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { drawDirection, edgeIsLive } from "./kizunaEdges";
+import { drawDirection, edgeIsLit, edgeIsLive } from "./kizunaEdges";
 
 /** 左ペインの並び。a が上、b が下。 */
 const order = (id: string) => ({ a: 0, b: 1, c: 2 })[id] ?? Number.MAX_SAFE_INTEGER;
@@ -54,5 +54,16 @@ describe("edgeIsLive", () => {
 
   it("両端とも停止なら生きない", () => {
     expect(edgeIsLive({ source: "a", target: "b" }, runningOnly([]))).toBe(false);
+  });
+});
+
+describe("edgeIsLit", () => {
+  it("一方向は向きが合うときだけ、双方向はどちらの向きでも", () => {
+    const one = { source: "a", target: "b" };
+    expect(edgeIsLit(one, [["a", "b"]])).toBe(true);
+    expect(edgeIsLit(one, [["b", "a"]])).toBe(false);
+    expect(edgeIsLit({ ...one, bidirectional: true }, [["b", "a"]])).toBe(true);
+    expect(edgeIsLit({ ...one, bidirectional: true }, [["b", "c"]])).toBe(false);
+    expect(edgeIsLit(one, [])).toBe(false);
   });
 });

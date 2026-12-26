@@ -58,6 +58,23 @@ export function edgeIsLive(
 }
 
 /**
+ * 作業状況の盤に触れている間、この辺を太くするか（Spec 88 D7）。
+ *
+ * **一方向の辺は向きが合うときだけ。** B → A しか引かれていない線を、A が B に頼んだ依頼で
+ * 光らせると、引かれていない絆が使われたように見える。双方向は 1 本で両方の向きを持つ。
+ */
+export function edgeIsLit(
+  edge: { source: string; target: string; bidirectional?: boolean },
+  ties: readonly (readonly [from: string, to: string])[],
+): boolean {
+  return ties.some(
+    ([from, to]) =>
+      (edge.source === from && edge.target === to) ||
+      (edge.bidirectional === true && edge.source === to && edge.target === from),
+  );
+}
+
+/**
  * 判断役に触れる辺の色分け（2026-11-08）。
  *
  * 起点は利用者 —「判断特化型モデルにつながるサーヴァントのノードとの辺の色を変える

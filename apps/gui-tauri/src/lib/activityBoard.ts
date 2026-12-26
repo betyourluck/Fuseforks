@@ -159,6 +159,8 @@ export interface Column {
   steps: Step[];
   /** 畳んだ古い手順の数。0 なら畳んでいない。 */
   folded: number;
+  /** この依頼のターンの全部（畳んだ手順の分も含む）。 */
+  turns: readonly ActivityTurn[];
   /** 動いた個体（畳んだ手順の分も含む）。 */
   agentIds: AgentId[];
   /** 全部の手順の数。 */
@@ -230,6 +232,7 @@ export function columnOf(request: ActivityRequest, waves: readonly PlanWaveRecor
     firstAgentId: request.turns[0].agentId,
     steps: ordered.slice(folded),
     folded,
+    turns: request.turns,
     agentIds: [...new Set(ordered.flatMap((step) => step.tiles.map((tile) => tile.agentId)))],
     stepCount: ordered.length,
     mark: pending ? "person" : waiting || isRunning(request) ? "running" : null,
@@ -244,6 +247,46 @@ export function columnsOf(
   waves: readonly PlanWaveRecord[],
 ): Column[] {
   return requests.filter((r) => r.turns.length > 0).map((r) => columnOf(r, waves));
+}
+
+// ---- 絆の地図との連動（凍結 16） -------------------------------------------
+
+/** 地図で光らせるもの。地図へ渡すのはこれだけ。 */
+export interface ActivityFocus {
+  agentIds: ReadonlySet<AgentId>;
+  /** 頼んだ側 → 頼まれた側。 */
+  ties: readonly (readonly [from: AgentId, to: AgentId])[];
+}
+
+/** 盤の触れている所。`tile` が無ければ列の全部。ターンの無いタイルは `turnId` が `null`。 */
+export interface Touch {
+  rootId: string;
+  tile?: { agentId: AgentId; turnId: string | null };
+}
+
+/**
+ * 触れている所から、光らせる個体と組を引く。列なら加わった全員と全部の組、タイルならそのターンの
+ * 親と子だけ。束ね・続行は同じ個体が受け直すだけなので組にならない。
+ *
+ * 盤から消えた列・ターンは `null`（部品の側は、触れた印を消し忘れても光りっぱなしにならない）。
+ */
+export function focusOf(columns: readonly Column[], touch: Touch | null): ActivityFocus | null {
+  const column = touch && columns.find((c) => c.rootId === touch.rootId);
+  if (!column) return null;
+  const { tile } = touch;
+  const byId = new Map(column.turns.map((turn) => [turn.turnId, turn]));
+  const agentIds = new Set<AgentId>(tile ? [tile.agentId] : column.agentIds);
+  if (tile?.turnId && !byId.has(tile.turnId)) return null;
+
+  const ties: [AgentId, AgentId][] = [];
+  for (const turn of column.turns) {
+    const parent = turn.parentId === null ? undefined : byId.get(turn.parentId);
+    if (!parent) continue;
+    if (tile && (!tile.turnId || (turn.turnId !== tile.turnId && parent.turnId !== tile.turnId))) continue;
+    agentIds.add(parent.agentId).add(turn.agentId);
+    if (parent.agentId !== turn.agentId) ties.push([parent.agentId, turn.agentId]);
+  }
+  return { agentIds, ties };
 }
 
 // ---- 行（凍結 11） --------------------------------------------------------

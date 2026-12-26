@@ -20,15 +20,25 @@
  * なる。1 列を 1 つの箱にすれば `:hover` と枠線 1 本で済み、触れるたびに盤の全部を描き直さない。
  * 行の高さは全部の箱で同じ（`ROW`）なので、名前の列と揃う。
  */
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
+import { useActivityFocus } from "../composables/useActivityFocus";
 import { useActivityView } from "../composables/useActivityView";
 import { useOrchestrator } from "../composables/useOrchestrator";
 import type { AgentId, BottomTab, PlanTaskInput, PlanTaskState } from "../types";
 import BottomPaneTabs from "./BottomPaneTabs.vue";
 import CausalTimelineDialog from "./CausalTimelineDialog.vue";
-import { columnsOf, rowsOf, type Column, type Step, type Tile, type TileTone } from "../lib/activityBoard";
+import {
+  columnsOf,
+  focusOf,
+  rowsOf,
+  type Column,
+  type Step,
+  type Tile,
+  type TileTone,
+  type Touch,
+} from "../lib/activityBoard";
 import { avatarHue, avatarInitial } from "../lib/avatar";
 import { VIA_LABEL_KEYS } from "../lib/causalTimeline";
 import { formatClock } from "../lib/clock";
@@ -76,6 +86,31 @@ const canClear = computed(() => columns.value.some((column) => column.mark === n
 
 /** 出す行と、畳んだ個体の数。 */
 const board = computed(() => rowsOf(agents.value, columns.value, view.rowsMode() === "all"));
+
+// ---- 絆の地図との連動（Spec 88 D7）---------------------------------------
+
+/** ポインタで触れている所と、キーボードで選んでいる見出し。両方あればポインタが勝つ。 */
+const pointed = ref<Touch | null>(null);
+const focused = ref<Touch | null>(null);
+
+/** 見出しに焦点が来た。**マウスで押したときの焦点は数えない** — 離れた後も光ったままになる。 */
+function onHeadFocus(event: FocusEvent, column: Column): void {
+  if ((event.target as HTMLElement).matches(":focus-visible")) focused.value = { rootId: column.rootId };
+}
+
+const { focus: mapFocus } = useActivityFocus();
+
+// 列から引き直すので、触れている間に手順が増えれば地図も増え、列が消えれば光も消える。
+watch(
+  () => focusOf(columns.value, pointed.value ?? focused.value),
+  (next) => {
+    mapFocus.value = next;
+  },
+);
+// タブを替えるとこの部品ごと外れる。離れた知らせは来ない。
+onBeforeUnmount(() => {
+  mapFocus.value = null;
+});
 
 /** 「この依頼の流れ」（Spec 80）を開いている列。 */
 const flowOpen = ref<{ sessionId: string; rootId: string } | null>(null);
@@ -576,6 +611,8 @@ watch(
           }"
           :data-mark="column.mark ?? 'none'"
           data-activity-column
+          @pointerenter="pointed = { rootId: column.rootId }"
+          @pointerleave="pointed = null"
         >
           <button
             type="button"
@@ -585,6 +622,8 @@ watch(
             :aria-label="columnTitle(column)"
             :title="columnTitle(column)"
             data-activity-head
+            @focus="onHeadFocus($event, column)"
+            @blur="focused = null"
             @click="openFlow(column)"
           >
             <span class="relative flex w-full items-center justify-center gap-1 px-1">
@@ -633,6 +672,13 @@ watch(
                   :aria-label="tileLabel(tile)"
                   :title="tileTitle(tile)"
                   :data-tone="tile.tone"
+                  @pointerenter="
+                    pointed = {
+                      rootId: column.rootId,
+                      tile: { agentId: tile.agentId, turnId: tile.turn?.turnId ?? null },
+                    }
+                  "
+                  @pointerleave="pointed = { rootId: column.rootId }"
                 />
                 <span v-else class="tile tile-none" />
               </template>

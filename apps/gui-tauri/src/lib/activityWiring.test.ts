@@ -17,6 +17,7 @@ const read = (rel: string): string => readFileSync(fileURLToPath(new URL(rel, im
 const core = read("../../../../crates/fuseforks-core/src/activity.rs");
 const orchestrator = read("../composables/useOrchestrator.ts");
 const pane = read("../components/PlanWavePane.vue");
+const map = read("../components/TopologyMap.vue");
 const style = pane.slice(pane.indexOf("<style"));
 
 describe("作業状況の盤の配線", () => {
@@ -55,6 +56,28 @@ describe("作業状況の盤の配線", () => {
     expect(pane).toContain(':aria-disabled="!column.openable"');
     expect(pane).toMatch(/activity-head sticky top-0/);
     expect(pane).toMatch(/sticky left-0 z-20/);
+  });
+
+  it("盤は触れている所を渡し、離れたときとタブを替えたときに消す", () => {
+    expect(pane).toMatch(/focusOf\(columns\.value, pointed\.value \?\? focused\.value\)/);
+    expect(pane).toContain('@pointerleave="pointed = null"');
+    expect(pane).toContain('@blur="focused = null"');
+    expect(pane).toMatch(/onBeforeUnmount\(\(\) => \{\s*mapFocus\.value = null;/);
+    // 盤は地図の作りを知らない。
+    expect(pane).not.toContain("data-kizuna");
+  });
+
+  it("地図は光らせるだけ — 輪のクラスと辺の太さの 2 箇所でしか読まない", () => {
+    const script = map.slice(0, map.indexOf("<template"));
+    const reads = script.split("\n").filter((line) => line.includes("activityFocus.value"));
+    expect(reads).toHaveLength(2);
+    expect(reads.join("\n")).toMatch(/edgeIsLit\(/);
+    expect(reads.join("\n")).toMatch(/is-lit/);
+    expect(map.slice(map.indexOf("<template"))).not.toContain("activityFocus");
+    // 地図は依頼を知らない。
+    expect(map).not.toMatch(/state\.activity|activityBoard/);
+    // 選択の太さと色が、光らせる規則に負けない（後ろに書いてあるほうが勝つ）。
+    expect(map.indexOf(".is-selected .kizuna-ring")).toBeGreaterThan(map.indexOf(".is-lit .kizuna-ring"));
   });
 
   it("辞書は 3 言語で同じ鍵を持ち、差し込みも揃う", () => {
