@@ -47,7 +47,7 @@ describe("osNoticeFor", () => {
       wave: 1,
       tasks: [],
       startedAtMs: 0,
-      sessionId: "s",
+      sessionId: "s", rootId: null, turnId: null,
     } as CoreEvent;
     expect(osNoticeFor(event)).toEqual({ kind: "planReview", agentId: "agent_8" });
   });

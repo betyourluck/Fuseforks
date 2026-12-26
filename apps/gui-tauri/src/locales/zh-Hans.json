@@ -622,7 +622,7 @@
     "blackboard": "黑板",
     "blackboardTitle": "村庄的黑板（共享工作笔记）。显示 work_dir 下的 blackboard/ 文件夹，无法在此写入",
     "waves": "工作状况",
-    "wavesTitle": "计划的执行轨迹。列 = 波次 / 行 = 仆从",
+    "wavesTitle": "每个请求的进展。一列 = 一个请求 / 行 = 参与的仆从",
     "switcher": "切换下方面板",
     "wavesPending": "有 {count} 个计划等待你确认。在你打开此标签页并选择“执行”或“丢弃”之前，村庄会一直等待"
   },
@@ -693,19 +693,10 @@
       "budget_exhausted": "预算耗尽",
       "approval_pending": "等待审批"
     },
-    "startedAt": "开始于 {time}",
-    "elapsedSlowest": "耗时 {duration}（以最慢的单个仆从计）",
-    "bundleChars": "汇总 {count} 字",
-    "cellState": "{id}（{name}）：{state}",
     "requestChars": "委托 {count} 字",
-    "elapsedQueued": "耗时 {duration}（含排队等待）",
-    "waveCount": "{count} 个波次（仅保留最近 50 个；重启后清除）",
-    "empty": "还没有计划的执行记录。",
     "servant": "仆从",
-    "waveN": "波次 {n}",
     "agentTitle": "{id}（{name}）",
     "pendingBadge": "待确认",
-    "discardedBadge": "已丢弃",
     "pendingTitle": "{name} 的计划正在等待你确认",
     "pendingMore": "另有 {count} 个",
     "addTask": "添加目标",
@@ -713,10 +704,7 @@
     "removeTask": "移除此任务",
     "dispatch": "执行",
     "discard": "丢弃",
-    "clearView": "从视图中隐藏已结束的波次（记录会保留；待确认和运行中的波次不受影响）",
-    "clearedNote": "已隐藏 {count} 个波次",
     "clearedRestore": "显示全部",
-    "clearedAll": "已结束的波次已全部隐藏。",
     "verifierLabel": "验证者：",
     "verifierNone": "无",
     "verifierTitle": "汇总的默认验证者。计划汇总答案后，会请此仆从检查 4 个要点，并把结论附在汇总末尾。在计划确认中批准时，可以按波次重新选择。",
@@ -724,6 +712,25 @@
     "otherSession": "另一个对话",
     "otherSessionTitle": "另一个对话：{title}",
     "pendingOtherSession": "此计划是在另一个对话（{title}）中提出的。批准后会在该对话中分发并汇总。"
+  },
+  "activity": {
+    "count": "{count} 个请求",
+    "empty": "还没有请求。向仆从提出请求后，每个请求会在这里显示为一列。",
+    "clearView": "从视图中隐藏已结束的请求（记录会保留；运行中的请求和待确认的计划不受影响）",
+    "clearedNote": "已隐藏 {count} 个",
+    "clearedAll": "已结束的请求已全部隐藏。",
+    "tile": "{name}：{state}",
+    "waiting": "已投递（尚未开始）",
+    "handedTo": "已转交给 {names}",
+    "startedAt": "开始于 {time}",
+    "elapsed": "耗时 {duration}",
+    "askerGaveUp": "委托方已停止等待",
+    "noLabel": "（无请求文本）",
+    "columnCount": "{agents} 个仆从 · {steps} 步",
+    "openFlow": "点击打开“此请求的流程”",
+    "openFlowLater": "第一个回合结束后可打开“此请求的流程”",
+    "idle": "另有 {count} 个仆从未参与这些请求",
+    "hideIdle": "隐藏未参与的仆从"
   },
   "map": {
     "heading": "仆从羁绊",
@@ -1890,7 +1897,7 @@
       },
       "board": {
         "title": "黑板与工作状况",
-        "body": "下方面板有两个标签页。黑板存放仆从写下的共享便签，每个任务一张，分为“进行中 / 暂停 / 完成”三列。工作状况显示分发给多个仆从的请求（计划）的进展。两者都是只读的——由仆从来写。"
+        "body": "下方面板有两个标签页。黑板存放仆从写下的共享便签，每个任务一张，分为“进行中 / 暂停 / 完成”三列。工作状况显示请求的进展：每个请求一列，参与的仆从以方块排列。两者都是只读的——由仆从来写。"
       },
       "stats": {
         "title": "Token 与费用",

@@ -1,50 +1,48 @@
 <script setup lang="ts">
 /**
- * 中央ペイン下段: 作業状況タブ（Spec 08 の波ペイン — plan 実行の可視化、
- * Airflow Grid 相当。GUI 表示名は 2026-08-02 から「作業状況」で、黒板と
- * タブ切り替え。台帳・テスト内の「波ペイン」はこの部品を指す）。
+ * 中央ペイン下段: 作業状況タブ（Spec 88 — 依頼の盤。Spec 08 の波ペインを継いだ部品で、
+ * 台帳・テスト内の「波ペイン」もここを指す）。黒板とタブで切り替える。
  *
- * 列 = 波（古い→新しいを左→右）、行 = エージェント、セル = タスクの解決状態。
- * 描くのは**モデルが作った計画の実行痕**。**例外は確認待ちの波（Spec 43）** —
- * `planReview` の個体の提案はここに編集パネルとして現れ、人が本文を直し・
- * 消し・足してから「実行」する（実行痕の側は今までどおり読み取り専用）。
- * ノードと辺の図は上段の TopologyMap の役割 — ここは「誰に・いつ・どうなったか」の
- * 時系列だけを持つ。
+ * **1 列 = 1 つの依頼**。中のタイルは、動いたターンを始まった順に左から並べたもの（計画で一斉に
+ * 撒いた相手だけは縦に揃う）。`plan` の波に加えて、委譲・転送・判断役・検証役・束ね・承認の続行も
+ * 同じ列に載る。列・行・タイルの規則は `lib/activityBoard.ts` の純関数が持ち、ここは描くだけ。
  *
- * # 行を全登録エージェントに固定する理由
+ * **目立つのは「今」だけ**（凍結 14）。終わった列は静かな色で、走っている列と人の手番の列だけに
+ * 縦線と地の色が付く。時間の長さとトークンは描かない — 見出しを押すと開く「この依頼の流れ」
+ * （Spec 80）の役目。
  *
- * 行集合を波の内容から導出すると、波が流れるたびに行が増減して目が追えない。
- * 左ペインと同じ order 順で全員を並べ、波に登場しない行のセルは空白にする。
+ * **確認待ちの計画（Spec 43）** はここに編集パネルとして現れ、人が本文を直し・消し・足してから
+ * 「実行」する。操作できるのはそこだけで、盤の側は読み取り専用。
  *
- * # セルに所要バーを描かない理由
+ * # 列を縦の塊にする理由
  *
- * 波内の並列タスクの壁時計は「キュー待ちを含む最遅 1 体分」（Spec 04 Notes 8）で、
- * バーの長さ比較は「実行が並列」という誤読を誘う。所要は数字（ツールチップ）で出す。
+ * 行ごとに並べると、列に触れたときの地の色と、走っている列の縦線を、行の数だけのセルへ配ることに
+ * なる。1 列を 1 つの箱にすれば `:hover` と枠線 1 本で済み、触れるたびに盤の全部を描き直さない。
+ * 行の高さは全部の箱で同じ（`ROW`）なので、名前の列と揃う。
  */
 import { computed, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 
+import { useActivityView } from "../composables/useActivityView";
 import { useOrchestrator } from "../composables/useOrchestrator";
-import { isSettled, useWaveClear } from "../composables/useWaveClear";
-import type {
-  AgentId,
-  BottomTab,
-  PlanTaskInput,
-  PlanTaskRecord,
-  PlanTaskState,
-  PlanWaveRecord,
-} from "../types";
+import type { AgentId, BottomTab, PlanTaskInput, PlanTaskState } from "../types";
 import BottomPaneTabs from "./BottomPaneTabs.vue";
+import CausalTimelineDialog from "./CausalTimelineDialog.vue";
+import { columnsOf, rowsOf, type Column, type Step, type Tile, type TileTone } from "../lib/activityBoard";
+import { avatarHue, avatarInitial } from "../lib/avatar";
+import { VIA_LABEL_KEYS } from "../lib/causalTimeline";
+import { formatClock } from "../lib/clock";
 import { pendingWaveCount } from "../lib/wavesBadge";
 import { isOpenSession } from "../lib/sessionScope";
+import { STOP_LABEL_KEYS, formatDuration } from "../lib/statsView";
 
 /**
- * 開いている会話以外で撒いた・提示した波か（Spec 75 凍結 6）。作業状況タブは村の作業の一覧なので
- * **全部の波を出し**、こうした波に「別の会話」と書く。確認待ちのバッジも全部を数える
- * （人の手番であることは会話を問わない）。承認すると、配る先は計画を提示した会話。
+ * 開いている会話以外の依頼・計画か（Spec 75 凍結 6）。盤は村の作業の一覧なので**全部の依頼を出し**、
+ * こうした列に「別の会話」の印を付ける。確認待ちのバッジも全部を数える（人の手番であることは
+ * 会話を問わない）。承認すると、配る先は計画を提示した会話。
  */
-function isElsewhere(wave: PlanWaveRecord): boolean {
-  return !isOpenSession(wave.sessionId, state.currentSessionId);
+function isElsewhere(source: { sessionId?: string | null }): boolean {
+  return !isOpenSession(source.sessionId, state.currentSessionId);
 }
 
 defineProps<{ activeTab: BottomTab }>();
@@ -56,26 +54,35 @@ const { t } = useI18n();
 const orchestrator = useOrchestrator();
 const { state } = orchestrator;
 
-/** 行 = 全登録エージェント。左ペイン・一覧と同じ order 順。 */
-const rows = computed(() => [...state.agents].sort((a, b) => a.order - b.order));
+const view = useActivityView();
 
-const waveClear = useWaveClear();
+/** 左ペイン・一覧と同じ order 順。 */
+const agents = computed(() => [...state.agents].sort((a, b) => a.order - b.order));
+
+/** 盤の全部の列。表示クリアで隠したものも含む。 */
+const allColumns = computed(() => columnsOf(state.activity, state.planWaves));
 
 /**
- * 表示する波。表示クリア（useWaveClear）で隠した波だけを除く。**記録そのものは
- * `state.planWaves` に残り**、確認待ちの編集パネルもそちらを読む（確認待ちは
- * そもそも隠れない）。
+ * 出す列。隠すのは表示クリアで選んだ終わった列だけで、**写しは `state.activity` に残り**、
+ * 確認待ちのパネルは波の記録のほうを読む（確認待ちの列はそもそも隠れない）。
  */
-const waves = computed(() => state.planWaves.filter((w) => !waveClear.isHidden(w)));
+const columns = computed(() => allColumns.value.filter((column) => !view.isHidden(column)));
 
-/** 隠している波の数。0 なら案内ごと出さない。 */
-const hiddenCount = computed(() => state.planWaves.length - waves.value.length);
+/** 隠している列の数。0 なら案内ごと出さない。 */
+const hiddenCount = computed(() => allColumns.value.length - columns.value.length);
 
-/** 隠せる波（表示中で終わっている波）が 1 つでもあるか。 */
-const canClear = computed(() => waves.value.some(isSettled));
+/** 隠せる列（出ていて終わっている列）が 1 つでもあるか。 */
+const canClear = computed(() => columns.value.some((column) => column.mark === null));
 
-function clearView(): void {
-  waveClear.clear(state.planWaves);
+/** 出す行と、畳んだ個体の数。 */
+const board = computed(() => rowsOf(agents.value, columns.value, view.rowsMode() === "all"));
+
+/** 「この依頼の流れ」（Spec 80）を開いている列。 */
+const flowOpen = ref<{ sessionId: string; rootId: string } | null>(null);
+
+function openFlow(column: Column): void {
+  if (!column.openable || !column.sessionId) return;
+  flowOpen.value = { sessionId: column.sessionId, rootId: column.rootId };
 }
 
 // ---- 検証役（Spec 53）。既定は見出し、波ごとの選択は確認待ちパネル。 ----------
@@ -99,7 +106,7 @@ async function onDefaultVerifier(value: string): Promise<void> {
  */
 const panelVerifier = ref<AgentId | "">("");
 
-/** 分類の表示語彙（辞書キー）。色の対応は data_contract.yaml の PlanTaskState が正。 */
+/** 計画のタスクの語彙（辞書キー）。ターンの無いタイルで使う。 */
 const STATE_LABEL_KEYS: Record<PlanTaskState, string> = {
   running: "waves.state.running",
   answered: "waves.state.answered",
@@ -112,68 +119,77 @@ const STATE_LABEL_KEYS: Record<PlanTaskState, string> = {
   approval_pending: "waves.state.approval_pending",
 };
 
-function taskFor(wave: PlanWaveRecord, agentId: AgentId): PlanTaskRecord | undefined {
-  return wave.tasks.find((t) => t.to === agentId);
-}
+/** タイルの見た目 → クラス（色は下の `<style>` がトークンから組む）。 */
+const TONE_CLASS: Record<TileTone, string> = {
+  running: "tile-running",
+  answered: "tile-done",
+  handed: "tile-done tile-handed",
+  cut: "tile-done tile-cut",
+  person: "tile-person",
+  failed: "tile-failed",
+  undelivered: "tile-undelivered",
+  waiting: "tile-waiting",
+  pending: "tile-pending",
+};
 
 function displayName(agentId: AgentId): string {
   return state.agents.find((a) => a.id === agentId)?.name ?? agentId;
 }
 
-/** セル色。running だけがアニメーションを持つ（動いているのはそこだけ）。 */
-function cellClass(taskState: PlanTaskState): string {
-  switch (taskState) {
-    case "running":
-      return "animate-pulse bg-accent/70";
-    case "answered":
-      return "bg-run";
-    case "handed_off":
-    case "interrupted":
-    case "approval_pending":
-      // 注意色。打ち切りは人が止めさせた結果で、失敗ではない
-      // （data_contract の turn_interrupt 不変条件 4 と同じ判断）。
-      // 承認待ち（Spec 72）も次の手が人なので同じ腕 — `default` は失敗色なので明示する。
-      return "bg-warn";
-    default:
-      // undeliverable / no_answer / timed_out / budget_exhausted。
-      // 予算切れは資源の事実なので失敗系（人の打ち切りの注意色と混ぜない —
-      // data_contract の token_budget.exhaustion）。内訳はツールチップで読む。
-      return "bg-fail";
+/** タイルの状態の名前。色だけに頼らない（`aria-label` とホバーに出す）。 */
+function stateText(tile: Tile): string {
+  if (tile.turn) {
+    if (tile.tone === "running") return t("waves.state.running");
+    if (tile.tone === "handed") {
+      return t("activity.handedTo", { names: tile.turn.handedTo.map(displayName).join(" / ") });
+    }
+    return tile.turn.stop ? t(STOP_LABEL_KEYS[tile.turn.stop.kind]) : "";
   }
+  if (tile.tone === "pending") return t("waves.pendingBadge");
+  if (tile.tone === "waiting") return t("activity.waiting");
+  return tile.task ? t(STATE_LABEL_KEYS[tile.task.state]) : "";
 }
 
-function formatMs(ms: number): string {
-  return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`;
+function tileLabel(tile: Tile): string {
+  return t("activity.tile", { name: displayName(tile.agentId), state: stateText(tile) });
 }
 
-/** 列見出しのツールチップ。同定は planId が持つ（表示名は一意でない）。 */
-function waveTitle(wave: PlanWaveRecord): string {
-  const lines = [
-    `planId ${wave.planId}`,
-    t("waves.startedAt", { time: new Date(wave.startedAtMs).toLocaleTimeString() }),
-  ];
-  if (wave.state === "pending") lines.push(t("waves.pendingBadge"));
-  if (wave.state === "discarded") lines.push(t("waves.discardedBadge"));
-  if (wave.sessionId && isElsewhere(wave))
-    lines.push(t("waves.otherSessionTitle", { title: orchestrator.sessionTitle(wave.sessionId) }));
-  if (wave.elapsedMs !== null)
-    lines.push(t("waves.elapsedSlowest", { duration: formatMs(wave.elapsedMs) }));
-  if (wave.bundleChars !== null)
-    lines.push(t("waves.bundleChars", { count: wave.bundleChars }));
+function tileTitle(tile: Tile): string {
+  const lines = [tileLabel(tile)];
+  const { turn, task } = tile;
+  if (turn) {
+    lines.push(t(VIA_LABEL_KEYS[turn.via], { wave: turn.planWave ?? 1 }));
+    lines.push(t("activity.startedAt", { time: formatClock(new Date(turn.startedAtMs)) }));
+    if (turn.elapsedMs !== null) {
+      lines.push(t("activity.elapsed", { duration: formatDuration(turn.elapsedMs) }));
+    }
+  }
+  if (task) lines.push(t("waves.requestChars", { count: task.msgChars }));
+  if (turn && task?.state === "timed_out") lines.push(t("activity.askerGaveUp"));
   return lines.join("\n");
 }
 
-function cellTitle(task: PlanTaskRecord): string {
+function tileFor(step: Step, agentId: AgentId): Tile | undefined {
+  return step.tiles.find((tile) => tile.agentId === agentId);
+}
+
+/** 見出しの時刻（`HH:MM`）。日付まではホバーで読む。 */
+function clockOf(ms: number): string {
+  return formatClock(new Date(ms)).slice(11, 16);
+}
+
+function columnTitle(column: Column): string {
   const lines = [
-    t("waves.cellState", {
-      id: task.to,
-      name: displayName(task.to),
-      state: t(STATE_LABEL_KEYS[task.state]),
-    }),
-    t("waves.requestChars", { count: task.msgChars }),
+    column.label ?? t("activity.noLabel"),
+    t("activity.startedAt", { time: formatClock(new Date(column.startedAtMs)) }),
+    t("activity.columnCount", { agents: column.agentIds.length, steps: column.stepCount }),
   ];
-  if (task.elapsedMs !== null)
-    lines.push(t("waves.elapsedQueued", { duration: formatMs(task.elapsedMs) }));
+  if (column.mark === "person") lines.push(t("waves.pendingBadge"));
+  if (column.mark === "running") lines.push(t("waves.state.running"));
+  if (column.sessionId && isElsewhere(column)) {
+    lines.push(t("waves.otherSessionTitle", { title: orchestrator.sessionTitle(column.sessionId) }));
+  }
+  lines.push(t(column.openable ? "activity.openFlow" : "activity.openFlowLater"));
   return lines.join("\n");
 }
 
@@ -256,12 +272,17 @@ async function discardPending(): Promise<void> {
 /** 横スクロールの入れ物。右端追従の判定に使う。 */
 const scroller = ref<HTMLElement | null>(null);
 
+// 盤が現れたら最新の側から見せる（古い順に並ぶので、放っておくと左端 = 最も古い列になる）。
+watch(scroller, (el) => {
+  if (el) el.scrollLeft = el.scrollWidth;
+});
+
 /**
- * 新しい波が届いたら右端へ追従する — ただし**既に右端に居るときだけ**。
- * 過去の波へ遡って読んでいる最中に視点を奪わない（Airflow も追従しない）。
+ * 盤が横に伸びたら右端へ追従する — ただし**既に右端に居るときだけ**。遡って読んでいる最中に
+ * 視点を奪わない。見ているのは手順の数 — 列が増えなくても、委譲で列が太くなる。
  */
 watch(
-  () => state.planWaves.length,
+  () => columns.value.reduce((sum, column) => sum + column.steps.length + 1, 0),
   async () => {
     const el = scroller.value;
     if (!el) return;
@@ -293,10 +314,10 @@ watch(
         検証役の選択欄が潰れる（英語の 400px で選択欄が 10px になった）。
       -->
       <span
-        v-if="waves.length"
+        v-if="columns.length"
         class="pane-head-wide min-w-0 shrink-[100] truncate"
-        :title="$t('waves.waveCount', { count: waves.length })"
-      >{{ $t("waves.waveCount", { count: waves.length }) }}</span>
+        :title="$t('activity.count', { count: columns.length })"
+      >{{ $t("activity.count", { count: columns.length }) }}</span>
       <!--
         表示クリアの案内。**消していないことを画面で言い、そこから戻せる**
         （会話ペインの表示クリアと同じ規律）。狭いときは文を畳み、戻すボタンは目のアイコンに
@@ -308,14 +329,14 @@ watch(
       -->
       <template v-if="hiddenCount">
         <span class="pane-head-wide min-w-0 shrink-[100] truncate text-[10px]">{{
-          $t("waves.clearedNote", { count: hiddenCount })
+          $t("activity.clearedNote", { count: hiddenCount })
         }}</span>
         <button
           type="button"
           class="flex shrink-0 items-center rounded border border-line px-1.5 py-0.5 text-[10px] hover:border-accent hover:text-accent"
-          :title="$t('waves.clearedNote', { count: hiddenCount })"
+          :title="$t('activity.clearedNote', { count: hiddenCount })"
           :aria-label="$t('waves.clearedRestore')"
-          @click="waveClear.restore()"
+          @click="view.restore()"
         >
           <svg
             class="pane-head-narrow size-3.5"
@@ -365,7 +386,7 @@ watch(
           @change="onDefaultVerifier(($event.target as HTMLSelectElement).value)"
         >
           <option value="">{{ $t("waves.verifierNone") }}</option>
-          <option v-for="agent in rows" :key="agent.id" :value="agent.id">
+          <option v-for="agent in agents" :key="agent.id" :value="agent.id">
             {{ agent.name }}
           </option>
         </select>
@@ -379,9 +400,9 @@ watch(
         type="button"
         class="grid size-6 shrink-0 place-items-center rounded text-ink-dim transition-colors hover:text-accent focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent disabled:opacity-40 disabled:hover:text-ink-dim"
         :disabled="!canClear"
-        :title="$t('waves.clearView')"
-        :aria-label="$t('waves.clearView')"
-        @click="clearView"
+        :title="$t('activity.clearView')"
+        :aria-label="$t('activity.clearView')"
+        @click="view.clear(columns)"
       >
         <svg
           class="size-4"
@@ -402,7 +423,7 @@ watch(
     <!-- 確認待ちの編集パネル（Spec 43）。最古の 1 件を扱い、残りは件数だけ。 -->
     <div
       v-if="pendingWave"
-      class="shrink-0 border-b border-line bg-surface-1 px-3 py-2"
+      class="shrink-0 border-b border-l-2 border-line border-l-warn bg-surface-1 px-3 py-1.5"
       data-plan-pending-editor
     >
       <div class="mb-1.5 flex items-center gap-2 text-[11px]">
@@ -478,7 +499,7 @@ watch(
               class="rounded border border-line bg-surface-0 px-1.5 py-0.5 text-[11px] text-ink"
             >
               <option value="">{{ $t("waves.verifierNone") }}</option>
-              <option v-for="agent in rows" :key="agent.id" :value="agent.id">
+              <option v-for="agent in agents" :key="agent.id" :value="agent.id">
                 {{ agent.name }}
               </option>
             </select>
@@ -504,71 +525,232 @@ watch(
     </div>
 
     <div
-      v-if="waves.length === 0"
-      class="flex flex-1 items-center justify-center text-xs text-ink-dim"
+      v-if="columns.length === 0"
+      class="flex flex-1 items-center justify-center px-4 text-center text-xs text-ink-dim"
     >
-      {{ hiddenCount ? $t("waves.clearedAll") : $t("waves.empty") }}
+      {{ hiddenCount ? $t("activity.clearedAll") : $t("activity.empty") }}
     </div>
 
-    <div v-else ref="scroller" class="min-h-0 flex-1 overflow-auto">
-      <div
-        class="grid w-max min-w-full"
-        :style="{ gridTemplateColumns: `150px repeat(${waves.length}, 104px)` }"
-      >
-        <!-- 見出し行: 進行役 + ターン内の波番号。同定は planId（ツールチップ）。 -->
-        <div
-          class="sticky left-0 z-10 border-b border-line bg-surface-0 px-3 py-1.5 text-[11px] text-ink-dim"
-        >
-          {{ $t("waves.servant") }}
-        </div>
-        <div
-          v-for="wave in waves"
-          :key="`head-${wave.planId}`"
-          class="border-b border-line px-2 py-1 text-center text-[11px] text-ink-dim"
-          :title="waveTitle(wave)"
-        >
-          <span class="block truncate text-ink">{{ displayName(wave.agentId) }}</span>
-          <span class="block text-[10px]">
-            {{ $t("waves.waveN", { n: wave.wave })
-            }}<template v-if="wave.state === 'pending'"> · {{ $t("waves.pendingBadge") }}</template
-            ><template v-else-if="wave.state === 'discarded'"> · {{ $t("waves.discardedBadge") }}</template
-            ><template v-else-if="wave.elapsedMs !== null"> · {{ formatMs(wave.elapsedMs) }}</template>
-          </span>
-          <!-- 別の会話の波（Spec 75 凍結 6）。表題はツールチップ（列の幅が 104px で入らない）。 -->
-          <span v-if="isElsewhere(wave)" class="block truncate text-[10px] text-warn" data-wave-other-session>
-            {{ $t("waves.otherSession") }}
-          </span>
-        </div>
-
-        <!-- 本体: エージェント行 × 波列。 -->
-        <template v-for="agent in rows" :key="agent.id">
+    <!-- 盤。縦の塊（名前の列 + 依頼の列）を横に並べる。行の高さは全部の塊で同じ 24px、見出しは 40px。 -->
+    <div v-else ref="scroller" class="min-h-0 flex-1 overflow-auto" data-activity-board>
+      <div class="flex w-max min-w-full">
+        <!-- 名前の列。横のスクロールでも残り、左上の角だけは縦にも残る。 -->
+        <div class="sticky left-0 z-20 w-[150px] shrink-0 bg-surface-0">
           <div
-            class="sticky left-0 z-10 truncate border-b border-line/50 bg-surface-0 px-3 py-1.5 text-[11px] text-ink"
-            :title="$t('waves.agentTitle', { id: agent.id, name: agent.name })"
+            class="sticky top-0 z-10 flex h-10 items-center border-b border-line bg-surface-0 px-3 text-[11px] text-ink-dim"
           >
-            {{ agent.name }}
+            {{ $t("waves.servant") }}
           </div>
           <div
-            v-for="wave in waves"
-            :key="`${wave.planId}:${agent.id}`"
-            class="flex items-center justify-center border-b border-line/50 px-2 py-1.5"
+            v-for="row in board.rows"
+            :key="row.id"
+            class="flex h-6 items-center gap-1.5 border-b border-line/50 px-2.5 text-[11px]"
+            :class="row.agent ? 'text-ink' : 'text-ink-dim'"
+            :title="$t('waves.agentTitle', { id: row.id, name: displayName(row.id) })"
+            data-activity-row
           >
-            <!-- 確認待ちは破線（動いていない）、破棄は薄く。実行痕だけが色を持つ。 -->
-            <div
-              v-if="taskFor(wave, agent.id)"
-              class="h-3.5 w-full rounded-sm"
-              :class="
-                wave.state === 'pending'
-                  ? 'border border-dashed border-warn/60'
-                  : wave.state === 'discarded'
-                    ? 'bg-line/40'
-                    : cellClass(taskFor(wave, agent.id)!.state)
-              "
-              :title="cellTitle(taskFor(wave, agent.id)!)"
+            <img
+              v-if="state.icons[row.id]"
+              :src="state.icons[row.id] ?? undefined"
+              alt=""
+              class="size-4 shrink-0 rounded-full object-cover"
             />
+            <span
+              v-else
+              class="grid size-4 shrink-0 place-items-center rounded-full text-[9px] font-semibold text-surface-0"
+              :style="{ backgroundColor: avatarHue(displayName(row.id)) }"
+              aria-hidden="true"
+            >{{ avatarInitial(displayName(row.id)) }}</span>
+            <span class="truncate">{{ displayName(row.id) }}</span>
           </div>
-        </template>
+        </div>
+
+        <!-- 依頼の列。縦線は走っている列と人の手番の列だけ（終わった列は透明のまま幅を揃える）。 -->
+        <div
+          v-for="column in columns"
+          :key="column.rootId"
+          class="activity-column shrink-0 border-l-2"
+          :class="{
+            'is-running': column.mark === 'running',
+            'is-person': column.mark === 'person',
+          }"
+          :data-mark="column.mark ?? 'none'"
+          data-activity-column
+        >
+          <button
+            type="button"
+            class="activity-head sticky top-0 z-10 flex h-10 w-full flex-col items-center justify-center gap-0.5 border-b border-line text-[9px] text-ink-dim focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+            :class="column.openable ? 'cursor-pointer hover:text-accent' : 'cursor-default'"
+            :aria-disabled="!column.openable"
+            :aria-label="columnTitle(column)"
+            :title="columnTitle(column)"
+            data-activity-head
+            @click="openFlow(column)"
+          >
+            <span class="relative flex w-full items-center justify-center gap-1 px-1">
+              <img
+                v-if="state.icons[column.firstAgentId]"
+                :src="state.icons[column.firstAgentId] ?? undefined"
+                alt=""
+                class="size-4 shrink-0 rounded-full object-cover"
+              />
+              <span
+                v-else
+                class="grid size-4 shrink-0 place-items-center rounded-full text-[9px] font-semibold text-surface-0"
+                :style="{ backgroundColor: avatarHue(displayName(column.firstAgentId)) }"
+              >{{ avatarInitial(displayName(column.firstAgentId)) }}</span>
+              <!-- 依頼文は太い列だけ。細い列に入れると数文字で切れて読めない（ホバーで読む）。 -->
+              <span
+                v-if="column.steps.length >= 5 && column.label"
+                class="w-0 flex-1 truncate text-left text-[10px] text-ink"
+              >{{ column.label }}</span>
+              <!-- 別の会話の依頼（Spec 75 凍結 6）。表題はホバーで読む。 -->
+              <span
+                v-if="isElsewhere(column)"
+                class="absolute -top-0.5 right-0 size-1.5 rounded-full bg-warn"
+                data-wave-other-session
+              />
+            </span>
+            <span class="flex gap-1 tabular-nums">
+              <span v-if="column.folded" class="text-ink">+{{ column.folded }}</span>
+              {{ clockOf(column.startedAtMs) }}
+            </span>
+          </button>
+          <div
+            v-for="row in board.rows"
+            :key="row.id"
+            class="flex h-6 items-center gap-[3px] border-b border-line/50 px-[5px]"
+          >
+            <!-- 畳んだ古い手順の場所。 -->
+            <span v-if="column.folded" class="tile tile-none" />
+            <template v-for="step in column.steps" :key="step.key">
+              <template v-for="tile in [tileFor(step, row.id)]" :key="row.id">
+                <span
+                  v-if="tile"
+                  class="tile"
+                  :class="TONE_CLASS[tile.tone]"
+                  role="img"
+                  :aria-label="tileLabel(tile)"
+                  :title="tileTitle(tile)"
+                  :data-tone="tile.tone"
+                />
+                <span v-else class="tile tile-none" />
+              </template>
+            </template>
+          </div>
+        </div>
+
+        <!-- 右の余白。行の下線を端まで引く。 -->
+        <div class="min-w-3 flex-1" aria-hidden="true">
+          <div class="sticky top-0 h-10 border-b border-line bg-surface-0" />
+          <div v-for="row in board.rows" :key="row.id" class="h-6 border-b border-line/50" />
+        </div>
       </div>
+      <!-- 動いていない個体は 1 行に畳む（凍結 11）。横にスクロールしても左に残す。 -->
+      <button
+        v-if="board.idle"
+        type="button"
+        class="sticky left-0 px-3 py-1.5 text-[11px] text-ink-dim hover:text-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+        :aria-expanded="view.rowsMode() === 'all'"
+        data-activity-idle
+        @click="view.toggleRows()"
+      >
+        {{
+          view.rowsMode() === "all"
+            ? `▾ ${$t("activity.hideIdle")}`
+            : `▸ ${$t("activity.idle", { count: board.idle })}`
+        }}
+      </button>
     </div>
+
+    <CausalTimelineDialog
+      v-if="flowOpen"
+      :session-id="flowOpen.sessionId"
+      :root-id="flowOpen.rootId"
+      @close="flowOpen = null"
+    />
   </div>
 </template>
+
+<style scoped>
+/*
+ * 盤の色はトークンからだけ組む。弱めた色は `oklab` で混ぜる — `oklch` で地の色と混ぜると色相まで
+ * 動いて緑が青緑になり、走っている accent と紛れる（`activity_contract` 凍結 13）。
+ */
+.activity-column {
+  --column-ground: var(--color-surface-0);
+  border-left-color: transparent;
+  background: var(--column-ground);
+}
+.activity-column.is-running {
+  --column-ground: color-mix(in oklab, var(--color-accent) 8%, var(--color-surface-0));
+  border-left-color: var(--color-accent);
+}
+.activity-column.is-person {
+  --column-ground: color-mix(in oklab, var(--color-warn) 8%, var(--color-surface-0));
+  border-left-color: var(--color-warn);
+}
+.activity-column:hover,
+.activity-column:focus-within {
+  --column-ground: color-mix(in oklab, var(--color-ink) 9%, var(--color-surface-0));
+}
+/* 見出しは縦のスクロールで行の上に重なるので、透けない地の色を持つ。 */
+.activity-head {
+  background: var(--column-ground);
+}
+
+.tile {
+  position: relative;
+  flex: none;
+  width: 18px;
+  height: 16px;
+  border-radius: 3px;
+}
+.tile-none::after {
+  content: "";
+  position: absolute;
+  inset: 7px 8px;
+  border-radius: 9999px;
+  background: var(--color-line);
+}
+.tile-done {
+  background: color-mix(in oklab, var(--color-run) 45%, var(--color-surface-0));
+}
+/* 転送 = 右向きの切り欠き。 */
+.tile-handed {
+  clip-path: polygon(0 0, 68% 0, 100% 50%, 68% 100%, 0 100%);
+}
+.tile-cut {
+  border-bottom: 3px solid var(--color-warn);
+}
+.tile-person {
+  background: var(--color-warn);
+}
+.tile-failed {
+  background: var(--color-fail);
+}
+.tile-undelivered {
+  border: 1px solid var(--color-fail);
+}
+.tile-waiting {
+  border: 1px solid var(--color-accent);
+}
+.tile-pending {
+  border: 1px dashed var(--color-warn);
+}
+.tile-running {
+  background: var(--color-accent);
+  box-shadow: 0 0 7px color-mix(in oklab, var(--color-accent) 70%, transparent);
+  animation: tile-breathe 1.6s ease-in-out infinite;
+}
+@keyframes tile-breathe {
+  50% {
+    opacity: 0.5;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tile-running {
+    animation: none;
+  }
+}
+</style>

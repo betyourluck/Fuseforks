@@ -115,11 +115,11 @@ describe("会話の単位で絞る配線（Spec 75 P2）", () => {
   });
 
   it("作業状況タブは全部の波を出し、別の会話の波に印を付ける", () => {
-    expect(waves).toContain("isOpenSession(wave.sessionId, state.currentSessionId)");
+    expect(waves).toContain("isOpenSession(source.sessionId, state.currentSessionId)");
     expect(waves).toContain("data-wave-other-session");
     expect(waves).toContain("data-plan-other-session");
     // 波そのものを会話で絞らない（村の作業の一覧。確認待ちのバッジも全部を数える）。
-    expect(waves).not.toMatch(/planWaves\.filter\([^)]*sessionId/);
+    expect(waves).not.toMatch(/(planWaves|activity)\.filter\([^)]*sessionId/);
   });
 
   it("辞書: 知らせの鍵は実行時に組むので 3 言語に在ることをここで見る。旧い拒否の鍵は消えた", () => {

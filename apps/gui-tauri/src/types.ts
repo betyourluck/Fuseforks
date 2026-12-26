@@ -1442,6 +1442,10 @@ export interface PlanWaveRecord {
    * 「別の会話」と出す。保存先の無い村と、欄の無い旧い記録では `null` / 欠落。
    */
   sessionId?: string | null;
+  /** 撒いた・提示したターンの図の根（Spec 88 凍結 6）。盤がこれで依頼の列に重ねる。 */
+  rootId?: string | null;
+  /** 撒いた・提示したターンの id（同上）。 */
+  turnId?: string | null;
 }
 
 /** 保存された会話 1 本の表題と系譜（Spec 12）。 */
@@ -1572,6 +1576,40 @@ export interface TurnRecord {
   tools: ToolSpan[];
   toolsDropped: number;
 }
+
+// ---- 作業状況の盤（Spec 88）— activity_contract のミラー ----------------------------------
+
+/** 依頼の出どころ。 */
+export type ActivityOrigin = "user" | "schedule" | "external";
+
+/** 依頼の中のターン 1 本。**走っている間は `stop` と `elapsedMs` が `null`**。 */
+export interface ActivityTurn {
+  turnId: string;
+  /** 生んだターン。根では `null`。 */
+  parentId: string | null;
+  agentId: AgentId;
+  via: TurnVia;
+  planWave: number | null;
+  startedAtMs: number;
+  elapsedMs: number | null;
+  stop: TurnStop | null;
+  handedTo: AgentId[];
+}
+
+/** 1 つの依頼（IPC `list_activity`。古い順・走っている依頼も含む）。 */
+export interface ActivityRequest {
+  rootId: string;
+  sessionId: string | null;
+  /** 根のターンを知らないとき（押し出した依頼に続きが始まった）は `null`。`label` も同じ。 */
+  origin: ActivityOrigin | null;
+  /** 依頼文の 1 行目の先頭 40 字。 */
+  label: string | null;
+  startedAtMs: number;
+  turns: ActivityTurn[];
+}
+
+/** `activityChanged` の中身。依頼の欄と、変わったターン 1 本。 */
+export type ActivityChange = Omit<ActivityRequest, "turns"> & { turn: ActivityTurn };
 
 /** 図の 1 行（IPC `causal_timeline`）。表示名と金額は今の村と単価表から添えたもの。 */
 export interface TimelineRowView {
@@ -1924,6 +1962,9 @@ export type CoreEvent =
       startedAtMs: number;
       /** 波の会話（Spec 75 凍結 6。保存先の無い村では `"-"`）。 */
       sessionId: string;
+      /** 撒いたターン（Spec 88 凍結 6）。 */
+      rootId: string | null;
+      turnId: string | null;
     }
   | {
       type: "planTaskResolved";
@@ -1949,8 +1990,13 @@ export type CoreEvent =
       startedAtMs: number;
       /** 計画を提示した会話（Spec 75 凍結 6。保存先の無い村では `"-"`）。承認すると、配る先はこの会話。 */
       sessionId: string;
+      /** 提示したターン（Spec 88 凍結 6）。 */
+      rootId: string | null;
+      turnId: string | null;
     }
   | { type: "planWaveDiscarded"; planId: number }
+  /** 依頼の中のターンが始まった・終わった（Spec 88 — 作業状況の盤）。`(rootId, turnId)` で上書きする。 */
+  | ({ type: "activityChanged" } & ActivityChange)
   /** 計画の確認を飛ばすスイッチが切り替わった（Spec 53 — ステータスバー）。 */
   | { type: "planReviewBypassChanged"; on: boolean }
   /** コマンドの承認モードが切り替わった（Spec 61 — ステータスバー）。 */

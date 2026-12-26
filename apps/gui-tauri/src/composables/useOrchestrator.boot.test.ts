@@ -20,6 +20,7 @@ const h = vi.hoisted(() => ({
   listSkills: vi.fn(async () => []),
   listRagSources: vi.fn(async () => []),
   listMessages: vi.fn(async () => []),
+  listActivity: vi.fn(async () => []),
   listPlanWaves: vi.fn(async () => []),
   workspacePath: vi.fn(async () => "C:\\workspace"),
   currentSession: vi.fn(async () => "session_1"),

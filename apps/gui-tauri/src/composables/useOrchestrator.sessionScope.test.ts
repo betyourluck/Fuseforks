@@ -32,6 +32,7 @@ const h = vi.hoisted(() => ({
   listSkills: vi.fn(async () => []),
   listRagSources: vi.fn(async () => []),
   listMessages: vi.fn(async () => [] as AgentMessage[]),
+  listActivity: vi.fn(async () => []),
   listPlanWaves: vi.fn(async () => []),
   workspacePath: vi.fn(async () => "C:\\workspace"),
   currentSession: vi.fn(async () => "session_1"),
@@ -183,11 +184,11 @@ describe("会話の単位で絞る投影（Spec 75 P2）", () => {
 
     fire({
       type: "planWaveProposed", planId: 900, agentId: "agent_luna", wave: 1,
-      tasks: [{ to: "agent_zari", message: "調べて" }], startedAtMs: 1, sessionId: "session_9",
+      tasks: [{ to: "agent_zari", message: "調べて" }], startedAtMs: 1, sessionId: "session_9", rootId: null, turnId: null,
     });
     fire({
       type: "planWaveStarted", planId: 901, agentId: "agent_luna", wave: 1,
-      tasks: [{ to: "agent_zari", msgChars: 3 }], startedAtMs: 2, sessionId: "-",
+      tasks: [{ to: "agent_zari", msgChars: 3 }], startedAtMs: 2, sessionId: "-", rootId: null, turnId: null,
     });
     const proposed = orchestrator.state.planWaves.find((w) => w.planId === 900);
     const started = orchestrator.state.planWaves.find((w) => w.planId === 901);
@@ -197,7 +198,7 @@ describe("会話の単位で絞る投影（Spec 75 P2）", () => {
     // 承認（planWaveStarted）で会話が消えない。
     fire({
       type: "planWaveStarted", planId: 900, agentId: "agent_luna", wave: 1,
-      tasks: [{ to: "agent_zari", msgChars: 3 }], startedAtMs: 3, sessionId: "session_9",
+      tasks: [{ to: "agent_zari", msgChars: 3 }], startedAtMs: 3, sessionId: "session_9", rootId: null, turnId: null,
     });
     expect(orchestrator.state.planWaves.find((w) => w.planId === 900)?.sessionId).toBe("session_9");
   });

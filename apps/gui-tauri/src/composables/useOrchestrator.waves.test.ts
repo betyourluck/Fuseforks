@@ -24,6 +24,7 @@ const h = vi.hoisted(() => ({
   listSkills: vi.fn(async () => []),
   listRagSources: vi.fn(async () => []),
   listMessages: vi.fn(async () => []),
+  listActivity: vi.fn(async () => []),
   listPlanWaves: vi.fn(async (): Promise<PlanWaveRecord[]> => [
     {
       planId: 1,
@@ -84,7 +85,7 @@ describe("波ペインの投影規律", () => {
       wave: 1,
       tasks: [{ to: "agent_w1", msgChars: 10 }],
       startedAtMs: 1000,
-      sessionId: "s1",
+      sessionId: "s1", rootId: null, turnId: null,
     });
     expect(orchestrator.state.planWaves).toHaveLength(1);
     expect(
@@ -104,7 +105,7 @@ describe("波ペインの投影規律", () => {
         { to: "agent_w2", msgChars: 6 },
       ],
       startedAtMs: 2000,
-      sessionId: "s1",
+      sessionId: "s1", rootId: null, turnId: null,
     });
     expect(orchestrator.state.planWaves).toHaveLength(2);
     const second = orchestrator.state.planWaves[1];
@@ -134,7 +135,7 @@ describe("波ペインの投影規律", () => {
         wave: i,
         tasks: [{ to: "agent_w1", msgChars: 1 }],
         startedAtMs: i * 1000,
-        sessionId: "s1",
+        sessionId: "s1", rootId: null, turnId: null,
       });
     }
     expect(orchestrator.state.planWaves).toHaveLength(50);
@@ -159,7 +160,7 @@ describe("波ペインの投影規律", () => {
         { to: "agent_w2", message: "Bを調べて" },
       ],
       startedAtMs: 5000,
-      sessionId: "s1",
+      sessionId: "s1", rootId: null, turnId: null,
     });
     const pending = orchestrator.state.planWaves.find((w) => w.planId === 100)!;
     expect(pending.state).toBe("pending");
@@ -174,7 +175,7 @@ describe("波ペインの投影規律", () => {
       wave: 1,
       tasks: [{ to: "agent_w2", msgChars: 7 }],
       startedAtMs: 6000,
-      sessionId: "s1",
+      sessionId: "s1", rootId: null, turnId: null,
     });
     // upsert は要素を新しいオブジェクトで差し替えるので、取り直して読む
     // （古い参照 `pending` は更新されない — reactive でも要素差し替えは別物）。
@@ -192,7 +193,7 @@ describe("波ペインの投影規律", () => {
       wave: 1,
       tasks: [{ to: "agent_w1", message: "古い提案" }],
       startedAtMs: 5000,
-      sessionId: "s1",
+      sessionId: "s1", rootId: null, turnId: null,
     });
     expect(
       orchestrator.state.planWaves.find((w) => w.planId === 100)!.state,
@@ -207,11 +208,44 @@ describe("波ペインの投影規律", () => {
       wave: 2,
       tasks: [{ to: "agent_w1", message: "破棄される" }],
       startedAtMs: 7000,
-      sessionId: "s1",
+      sessionId: "s1", rootId: null, turnId: null,
     });
     fire({ type: "planWaveDiscarded", planId: 101 });
     const discarded = orchestrator.state.planWaves.find((w) => w.planId === 101)!;
     expect(discarded.state).toBe("discarded");
     expect(discarded.tasks[0].message).toBeUndefined();
+  });
+});
+
+describe("作業状況の盤の写し（Spec 88）", () => {
+  it("一覧とイベントが合流し、終わったターンは遅れて届いた古い知らせで走っている状態へ戻らない", async () => {
+    const orchestrator = useOrchestrator();
+    await orchestrator.init();
+    const turn = {
+      turnId: "r",
+      parentId: null,
+      agentId: "agent_lead",
+      via: "root" as const,
+      planWave: null,
+      startedAtMs: 1,
+      elapsedMs: null,
+      stop: null,
+      handedTo: [],
+    };
+    const base = {
+      type: "activityChanged" as const,
+      rootId: "r",
+      sessionId: "session_1",
+      origin: "user" as const,
+      label: "頼み",
+      startedAtMs: 1,
+    };
+    fire({ ...base, turn });
+    fire({ ...base, turn: { ...turn, stop: { kind: "completed" }, elapsedMs: 9 } });
+    fire({ ...base, turn });
+    const [request] = orchestrator.state.activity.filter((r) => r.rootId === "r");
+    expect(request.label).toBe("頼み");
+    expect(request.turns).toHaveLength(1);
+    expect(request.turns[0].stop).toEqual({ kind: "completed" });
   });
 });

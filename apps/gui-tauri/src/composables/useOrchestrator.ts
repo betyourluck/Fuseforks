@@ -10,6 +10,7 @@
 import { reactive, readonly } from "vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
+import { mergeRequests, requestOf } from "../lib/activityBoard";
 import { snapshotToSpec } from "../lib/agentSpec";
 import { reorderGroupIds } from "../lib/agentGroups";
 import * as ipc from "../lib/ipc";
@@ -25,6 +26,7 @@ import { useUiSettings } from "./useUiSettings";
 import { i18n, setLocale } from "../i18n";
 import type { ToolRun } from "../lib/chatRows";
 import type {
+  ActivityRequest,
   CausalRoot,
   TimelineView,
   AgentGroup,
@@ -244,6 +246,8 @@ interface OrchestratorState {
    * 波の記録は統計と同じ「起きた事実の観測」の側（コアも消していない）。
    */
   planWaves: PlanWaveRecord[];
+  /** 作業状況の盤の写し（Spec 88）。古い順。所有者はコアで、ここは投影。 */
+  activity: ActivityRequest[];
   /**
    * 保存されている会話の一覧（Spec 12。`updatedAt` の新しい順）。
    *
@@ -297,6 +301,7 @@ const state = reactive<OrchestratorState>({
   steerMarks: {},
   dismissedErrors: [],
   planWaves: [],
+  activity: [],
   sessions: [],
   currentSessionId: "",
   turnRecordedTick: 0,
@@ -637,6 +642,8 @@ function upsertPlanWave(incoming: PlanWaveRecord): void {
     elapsedMs: incoming.elapsedMs ?? existing.elapsedMs,
     // 波の会話は撒いた・提示した時に決まって動かない（Spec 75 凍結 6）。片方にしか無ければそれを採る。
     sessionId: incoming.sessionId ?? existing.sessionId ?? null,
+    rootId: incoming.rootId ?? existing.rootId ?? null,
+    turnId: incoming.turnId ?? existing.turnId ?? null,
   };
 }
 
@@ -893,6 +900,10 @@ function applyEvent(event: CoreEvent): void {
       break;
     }
 
+    case "activityChanged":
+      state.activity = mergeRequests(state.activity, [requestOf(event)], state.planWaves);
+      break;
+
     case "planWaveStarted":
       upsertPlanWave({
         planId: event.planId,
@@ -909,6 +920,8 @@ function applyEvent(event: CoreEvent): void {
         bundleChars: null,
         elapsedMs: null,
         sessionId: sessionOfLabel(event.sessionId),
+        rootId: event.rootId,
+        turnId: event.turnId,
       });
       break;
 
@@ -931,6 +944,8 @@ function applyEvent(event: CoreEvent): void {
         bundleChars: null,
         elapsedMs: null,
         sessionId: sessionOfLabel(event.sessionId),
+        rootId: event.rootId,
+        turnId: event.turnId,
       });
       break;
 
@@ -1041,6 +1056,9 @@ async function initialize(): Promise<void> {
     for (const wave of await ipc.listPlanWaves()) {
       upsertPlanWave(wave);
     }
+    // 盤の写しも同じ順（購読 → 一覧 → 合流）。取得中に終わったターンを走っている状態へ戻さない
+    // のは合流の側（Spec 88 凍結 5）。
+    state.activity = mergeRequests(state.activity, await ipc.listActivity(), state.planWaves);
     state.workspace = await ipc.workspacePath();
     // 開いている会話（Spec 12）。一覧はダイアログを開くまで引かない。
     state.currentSessionId = await ipc.currentSession();
@@ -1895,6 +1913,8 @@ export function useOrchestrator() {
         // 消した会話を指す知らせを閉じる — 残すと「開く」が無い会話を開きに行く。
         // 承認待ちの印はコアが削除と同時に外し、`approvalStopped` で承認画面が取り直す。
         dismissSessionNotice(sessionId);
+        // 消した会話の依頼文を作業状況の盤に残さない（Spec 88 凍結 8。コアの写しも同時に外れる）。
+        state.activity = state.activity.filter((request) => request.sessionId !== sessionId);
         const listed = await guard("orchestrator.op.listSessions", () =>
           ipc.listSessions(),
         );

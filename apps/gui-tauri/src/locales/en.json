@@ -622,7 +622,7 @@
     "blackboard": "Blackboard",
     "blackboardTitle": "The village blackboard (shared working notes). Shows the blackboard/ folder under work_dir; nothing can be written from here",
     "waves": "Work status",
-    "wavesTitle": "Execution traces of plan. Columns = waves / rows = servants",
+    "wavesTitle": "What each request set in motion. One column = one request / rows = servants that worked on it",
     "switcher": "Switch bottom pane",
     "wavesPending": "{count} plan(s) awaiting your review. The village waits until you open this tab and choose Dispatch or Discard"
   },
@@ -693,19 +693,10 @@
       "budget_exhausted": "Budget exhausted",
       "approval_pending": "Awaiting approval"
     },
-    "startedAt": "Started {time}",
-    "elapsedSlowest": "Took {duration} (slowest single servant)",
-    "bundleChars": "Bundle {count} chars",
-    "cellState": "{id} ({name}): {state}",
     "requestChars": "Request {count} chars",
-    "elapsedQueued": "Took {duration} (including queue wait)",
-    "waveCount": "{count} waves (latest 50 only; cleared on restart)",
-    "empty": "No plan runs yet.",
     "servant": "Servant",
-    "waveN": "Wave {n}",
     "agentTitle": "{id} ({name})",
     "pendingBadge": "awaiting review",
-    "discardedBadge": "discarded",
     "pendingTitle": "A plan from {name} awaits your review",
     "pendingMore": "+{count} more",
     "addTask": "Add target",
@@ -713,10 +704,7 @@
     "removeTask": "Remove this task",
     "dispatch": "Dispatch",
     "discard": "Discard",
-    "clearView": "Hide finished waves from view (records are kept; waves awaiting review or still running stay)",
-    "clearedNote": "{count} waves hidden",
     "clearedRestore": "Show all",
-    "clearedAll": "All finished waves are hidden.",
     "verifierLabel": "Verifier:",
     "verifierNone": "None",
     "verifierTitle": "Default verifier for bundles. After plan bundles the answers, this servant is asked to check 4 points and its conclusion is appended to the bundle. When approving a plan review you can choose again per wave.",
@@ -724,6 +712,25 @@
     "otherSession": "other chat",
     "otherSessionTitle": "Another conversation: {title}",
     "pendingOtherSession": "This plan was proposed in another conversation ({title}). Dispatching sends and bundles it there."
+  },
+  "activity": {
+    "count": "{count} request(s)",
+    "empty": "No requests yet. Ask a servant something and each request appears here as a column.",
+    "clearView": "Hide finished requests from view (records are kept; running requests and plans awaiting review stay)",
+    "clearedNote": "{count} hidden",
+    "clearedAll": "All finished requests are hidden.",
+    "tile": "{name}: {state}",
+    "waiting": "Delivered (not started yet)",
+    "handedTo": "Handed off to {names}",
+    "startedAt": "Started {time}",
+    "elapsed": "Took {duration}",
+    "askerGaveUp": "The asker stopped waiting",
+    "noLabel": "(no text)",
+    "columnCount": "{agents} servant(s) · {steps} step(s)",
+    "openFlow": "Click to open “How this request flowed”",
+    "openFlowLater": "“How this request flowed” opens once the first turn ends",
+    "idle": "{count} more servant(s) have not worked on these requests",
+    "hideIdle": "Hide servants with no work here"
   },
   "map": {
     "heading": "Kizuna",
@@ -1890,7 +1897,7 @@
       },
       "board": {
         "title": "Blackboard and work status",
-        "body": "The bottom pane has two tabs. The blackboard holds the shared notes that servants write, one per task, in In progress / On hold / Done columns. Work status shows how a request scattered to several servants (plan) is going. Both are read-only — the servants do the writing."
+        "body": "The bottom pane has two tabs. The blackboard holds the shared notes that servants write, one per task, in In progress / On hold / Done columns. Work status shows how your requests are going: one column per request, with a tile for each servant that worked on it. Both are read-only — the servants do the writing."
       },
       "stats": {
         "title": "Tokens and cost",

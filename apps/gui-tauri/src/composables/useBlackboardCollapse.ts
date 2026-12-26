@@ -8,7 +8,7 @@
  *
  * 黒板タブは `App.vue` で `v-if` により切り替わるので、タブを離れた瞬間に部品ごと
  * 捨てられる。畳んだ状態を `BlackboardPane` の `ref` に置くと**作業状況タブを見て戻る
- * たびに全部開く**。作業状況の表示クリア（`useWaveClear`）と同じくモジュール単位の
+ * たびに全部開く**。作業状況の表示クリア（`useActivityView`）と同じくモジュール単位の
  * 状態にし、保存先も同じ棚（`localStorage`）。**端末の見え方**であって村の内容物では
  * ないので `world.json` には混ぜない。
  *
@@ -42,7 +42,7 @@ function load(): string[] {
     if (!Array.isArray(parsed)) return [];
     return parsed.filter((key): key is string => typeof key === "string");
   } catch {
-    // 壊れた保存値でタブが開けなくなるほうが害が大きい（useWaveClear と同じ判断）。
+    // 壊れた保存値でタブが開けなくなるほうが害が大きい（useActivityView と同じ判断）。
     return [];
   }
 }

@@ -13,6 +13,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 import { i18n } from "../i18n";
 import type {
+  ActivityRequest,
   AgentId,
   SkillEntry,
   SkillFileContent,
@@ -177,6 +178,9 @@ export const listMessages = (limit?: number) =>
 
 /** plan 波の記録を取得する（Spec 08 — 波ペイン。古い順・実行中の波も含む）。 */
 export const listPlanWaves = () => call<PlanWaveRecord[]>("list_plan_waves");
+
+/** 作業状況の盤の写し（Spec 88。古い順・走っている依頼も含む）。 */
+export const listActivity = () => call<ActivityRequest[]>("list_activity");
 
 /**
  * ツール呼び出し 1 件の中身を引く（Spec 57 — 会話ペインの行を開いたとき）。

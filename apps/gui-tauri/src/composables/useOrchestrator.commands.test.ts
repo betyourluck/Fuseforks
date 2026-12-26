@@ -39,6 +39,7 @@ const h = vi.hoisted(() => ({
   listRagSources: vi.fn(async () => []),
   getAgentIcon: vi.fn(async () => null),
   listMessages: vi.fn(async () => []),
+  listActivity: vi.fn(async () => []),
   listPlanWaves: vi.fn(async () => []),
   tokenUsage: vi.fn(async () => ({})),
   workspacePath: vi.fn(async () => "C:\workspace"),

@@ -5,13 +5,14 @@ import { describe, expect, it } from "vitest";
 import en from "../locales/en.json";
 import ja from "../locales/ja.json";
 
+import { TASK_TONE, turnTone } from "./activityBoard";
 /**
  * 承認待ちの印（Spec 72 D5）の受け口と、`approval_pending` の表示の配線。
  *
  * - `useOrchestrator` の `switch` は `default` も網羅検査も無いので、`approvalStopped` の
  *   `case` を忘れても黙る（印は `run.json` に無く、`toolInvoked` の経路では動かない）
- * - `PlanWavePane` のセル色は `default` が失敗色なので、腕を書き忘れると承認待ちが失敗色で出る
- *   （型は `STATE_LABEL_KEYS` の網羅しか要求しない）
+ * - 作業状況の盤のタイルは分類（`activityBoard.ts`）と色（`PlanWavePane` の style）が別のファイルに
+ *   あるので、片方だけ変えると承認待ちが別の色で出る
  */
 const orchestrator = readFileSync(
   new URL("../composables/useOrchestrator.ts", import.meta.url),
@@ -33,13 +34,13 @@ describe("承認待ちの印の配線", () => {
     expect(body).toContain("refreshCommandRequests()");
   });
 
-  it("作業状況のセルは approval_pending を注意色の腕に明示する（default は失敗色）", () => {
+  it("作業状況の盤は承認待ちを人の手番の色で出す（失敗色にしない）", () => {
     expect(waves).toContain('approval_pending: "waves.state.approval_pending"');
-    const cell = waves.slice(waves.indexOf("function cellClass("), waves.indexOf("function formatMs("));
-    const arm = cell.indexOf('case "approval_pending":');
-    expect(arm).toBeGreaterThan(-1);
-    const next = cell.indexOf("return", arm);
-    expect(cell.slice(next, next + 40)).toContain("bg-warn");
+    // 分類は純関数（Spec 88）。計画のタスクでも、ターンの終わり方でも同じ見た目になる。
+    expect(TASK_TONE.approval_pending).toBe("person");
+    expect(turnTone({ stop: { kind: "approval_pending" }, handedTo: [] })).toBe("person");
+    expect(waves).toContain('person: "tile-person"');
+    expect(waves).toMatch(/\.tile-person \{\s*background: var\(--color-warn\);/);
   });
 
   it("実行時に組む鍵は ja / en の両方にある", () => {

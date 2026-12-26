@@ -149,7 +149,7 @@ describe("bottomPaneHeader: 作業状況の見出し（PlanWavePane）", () => {
   });
 
   it("「すべて表示」は縮まず、縮む包みに入れない（包むとはみ出して検証役の欄に重なる）", () => {
-    const at = head.indexOf("waveClear.restore()");
+    const at = head.indexOf("view.restore()");
     expect(at).toBeGreaterThan(-1);
     const button = openTag(head, head.lastIndexOf("<button", at));
     expect(button).toContain("shrink-0");

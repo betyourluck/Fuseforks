@@ -622,7 +622,7 @@
     "blackboard": "黒板",
     "blackboardTitle": "村の黒板（共有作業メモ）。work_dir の blackboard/ を表示するだけで、ここからは書けない",
     "waves": "作業状況",
-    "wavesTitle": "plan の実行痕。列 = 波 / 行 = サーヴァント",
+    "wavesTitle": "依頼ごとの動き。1 列 = 1 つの依頼 / 行 = 動いたサーヴァント",
     "switcher": "下段ペインの切り替え",
     "wavesPending": "計画の確認待ちが {count} 件。開いて「実行」か「破棄」を選ぶまで村は待っています"
   },
@@ -693,19 +693,10 @@
       "budget_exhausted": "予算切れ",
       "approval_pending": "承認待ち"
     },
-    "startedAt": "開始 {time}",
-    "elapsedSlowest": "所要 {duration}（最遅 1 体分）",
-    "bundleChars": "束ね {count} 字",
-    "cellState": "{id}（{name}）: {state}",
     "requestChars": "依頼 {count} 字",
-    "elapsedQueued": "所要 {duration}（キュー待ち込み）",
-    "waveCount": "{count} 波（直近 50 波まで・再起動で消える）",
-    "empty": "plan の実行はまだありません。",
     "servant": "サーヴァント",
-    "waveN": "波{n}",
     "agentTitle": "{id}（{name}）",
     "pendingBadge": "確認待ち",
-    "discardedBadge": "破棄",
     "pendingTitle": "{name} の計画が承認を待っています",
     "pendingMore": "ほか {count} 件",
     "addTask": "宛先を追加",
@@ -713,10 +704,7 @@
     "removeTask": "このタスクを外す",
     "dispatch": "実行",
     "discard": "破棄",
-    "clearView": "終わった波を表示から隠す（記録は消えません。確認待ちと実行中は残ります）",
-    "clearedNote": "{count} 波を隠しています",
     "clearedRestore": "すべて表示",
-    "clearedAll": "終わった波はすべて隠しています。",
     "verifierLabel": "検証役:",
     "verifierNone": "なし",
     "verifierTitle": "束ねの既定の検証役。plan の答えを束ねた後に、この個体へ 4 点の検証を頼み、結論を束ねの末尾に付けます。計画の確認で承認するときは波ごとに選び直せます。",
@@ -724,6 +712,25 @@
     "otherSession": "別の会話",
     "otherSessionTitle": "別の会話: {title}",
     "pendingOtherSession": "別の会話（{title}）で提示された計画です。承認すると、その会話で配って束ねます。"
+  },
+  "activity": {
+    "count": "{count} 件の依頼",
+    "empty": "依頼はまだありません。サーヴァントに頼むと、ここに 1 列ずつ並びます。",
+    "clearView": "終わった依頼を表示から隠す（記録は消えません。走っている依頼と確認待ちは残ります）",
+    "clearedNote": "{count} 件を隠しています",
+    "clearedAll": "終わった依頼はすべて隠しています。",
+    "tile": "{name}: {state}",
+    "waiting": "配送済み（まだ始めていない）",
+    "handedTo": "{names} へ転送",
+    "startedAt": "開始 {time}",
+    "elapsed": "所要 {duration}",
+    "askerGaveUp": "依頼主は待つのをやめました",
+    "noLabel": "（依頼文なし）",
+    "columnCount": "{agents} 体 · {steps} 手順",
+    "openFlow": "押すと「この依頼の流れ」を開きます",
+    "openFlowLater": "最初のターンが終わると「この依頼の流れ」を開けます",
+    "idle": "ほか {count} 体は、ここでは動いていません",
+    "hideIdle": "動いていないサーヴァントを隠す"
   },
   "map": {
     "heading": "サーヴァントの絆",
@@ -1890,7 +1897,7 @@
       },
       "board": {
         "title": "黒板と作業状況",
-        "body": "下段は 2 つのタブです。黒板はサーヴァントが書く共有の付箋で、仕事ごとに 1 枚、進行中・保留・完了の列に並びます。作業状況は複数のサーヴァントへ撒いた依頼（plan）の進み具合です。どちらも読むだけで、書くのはサーヴァントです。"
+        "body": "下段は 2 つのタブです。黒板はサーヴァントが書く共有の付箋で、仕事ごとに 1 枚、進行中・保留・完了の列に並びます。作業状況は依頼の進み具合で、1 つの依頼が 1 列になり、動いたサーヴァントがタイルで並びます。どちらも読むだけで、書くのはサーヴァントです。"
       },
       "stats": {
         "title": "トークンと費用",
