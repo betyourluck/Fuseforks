@@ -763,7 +763,7 @@ enums:
            取ってから印を確かめ直し、外れていれば開いている会話へ届ける (印を読んだ後・参照を取る前に消された場合)
         6. **計画の波は提示した会話を持つ。** 承認待ちの波に提示したターンの SessionRef を持たせる。
            承認で配る波・束ねの配送・配送できなかった束ねの破棄の System 行・計画の破棄の System 行は
-           その会話へ書く。作業状況タブはすべての波を出し、波に会話 ID を持たせて開いていない会話の波に
+           その会話へ書く。作業状況タブはすべての依頼を出し (Spec 88)、依頼と波に会話 ID を持たせて開いていない会話の依頼に
            「別の会話」と出す。確認待ちのバッジは全部を数える。**P1 の形**: 控えは Shared.plan_sessions
            (plan_id → SessionRef。PlanWaveStore は純粋な記録なので参照を持たせない) / PlanWaveRecord.sessionId
            (Option) / planWaveStarted と planWaveProposed に sessionId
@@ -5505,7 +5505,7 @@ conversation_termination:
         2. **提案は永続化しない** (session_store の「復元しないもの」に
            提案 pending も含む。再起動で消えたら頼み直し — 作業の寿命)。
            **Spec 75 (2026-11-12)**: 提案は提示したターンの会話 (SessionRef) を持ち、承認で配る波・束ね・
-           破棄の System 行はその会話へ書く。作業状況タブは全部の波を出し、開いていない会話の波に
+           破棄の System 行はその会話へ書く。作業状況タブは全部の依頼を出し (Spec 88)、開いていない会話の依頼に
            「別の会話」と出す (session_binding_contract 凍結 6)
         3. **dispatch の検証は run_plan と 1 実装** (空 / 宛先がその進行役の
            接続先 / 宛先重複。検証は dispatch 時点の接続で掛かる —

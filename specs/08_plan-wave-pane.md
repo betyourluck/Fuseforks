@@ -4,6 +4,10 @@
 **Date**: 2026-07-30
 **Status**: **Done**（2026-08-04 実機確認まで完了）。rev2 査読承認 → Phase 0〜4 完了（2026-07-30）
 
+**続報（2026-12-26・[Spec 88](88_activity-board.md)）**: 画面は 1 列 = 波 から **1 列 = 依頼 1 件**の盤へ替わった。覆したのは
+「列 = 波。描くのは計画の実行痕だけ」と「行は全サーヴァントに固定」の 2 つで、「Graph を採らない」「壁時計の長さを描かない」は
+引き継いでいる。波の記録（`PlanWaveRecord`・`PlanTaskState`・直近 50 件）とイベントは残り、`rootId` / `turnId` が加算された。
+
 **改訂の続報**: [Spec 43](43_plan-edit-window.md) で波レベル状態
 `pending / dispatched / discarded` が加わる（加算的変更。serde default =
 dispatched なので既存の意味は不変。2026-08-24 rev2 承認）。

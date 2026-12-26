@@ -69,6 +69,7 @@ Fuseforks/
 │       │   ├── tool.rs              ★ AgentTool / ToolRegistry (MCP reception point)
 │       │   ├── tool_calls.rs        Ring of tool-call arguments and output (memory only; never in the log or the saved conversation. [Spec 57](specs/57_tool-call-detail.md))
 │       │   ├── causal.rs            One request's causal timeline (links and tool segments on turn records, building the tree, stopping at cycles; pure. [Spec 80](specs/80_causal-timeline.md))
+│       │   ├── activity.rs           The copy behind the Work status board (progress per request, running turns included; memory only, 50 requests; pure data. [Spec 88](specs/88_activity-board.md))
 │       │   ├── tool_image.rs        Images in MCP tool results (format check, JPEG re-encoding, 20 per request, the sentences the core adds; pure mechanics. [Spec 70](specs/70_mcp-image-results.md))
 │       │   ├── tool_trace.rs        The section recording the previous turn (tools called with counts, and who the conversation was transferred to; put into the next turn's context; pure. [Spec 82](specs/82_tool-use-trace.md))
 │       │   ├── tools/memory.rs      Built-in tool: remember (appends to Memory.md)
@@ -173,6 +174,7 @@ Fuseforks/
             ├── lib/steerMark.ts     Rules for the "Added mid-task" mark (taken-in message id → round; pure functions. Spec 84)
             ├── lib/sessionList.ts   Ordering of the conversation list — lineages, date headings, indentation, filtering (pure; Spec 79)
             ├── lib/causalTimeline.ts Layout of one request's flow chart — wall-clock positions, segment tones, what to highlight (pure; Spec 80)
+            ├── lib/activityBoard.ts Building the Work status board — columns, steps, tile looks, rows, what lights up on the map (pure; Spec 88)
             ├── lib/sessionBusy.ts   Refreshing the "Busy" marks in the conversation list (every 2 seconds, only while the list is open; Spec 79)
             ├── lib/messageMerge.ts  Merges a re-read of the conversation with messages that arrived during the read (pure; Spec 77)
             ├── workers/imageConvert.ts   Image → WebP conversion WebWorker (keeps the main thread free)
@@ -182,12 +184,13 @@ Fuseforks/
             ├── composables/useUiSettings.ts     This-screen settings (stored on the device)
             ├── composables/useLocalModels.ts    Installed local models and download progress (continues after the dialog closes; Spec 86)
             ├── composables/useChatClear.ts      Clearing the chat view (display only, per conversation)
-            ├── composables/useWaveClear.ts      Clearing the Work Status view (display only, finished waves only)
+            ├── composables/useActivityView.ts      How the Work status board looks (clearing finished requests, which rows to show; stored on the device)
             ├── composables/useNow.ts      The single clock that moves relative timestamps forward (every 30 s, only while a component reads it)
             ├── composables/useHiddenGroups.ts   The set of hidden groups (stored on the device, [Spec 51](specs/51_agent-groups.md))
             ├── composables/useKizunaDrop.ts     the shared part of dropping a servant onto Kizuna to draw a tie (used by list cards and rail icons)
             ├── composables/useBatchRun.ts       the targets and role the batch start / stop button reads (used by the list header and the rail)
             ├── composables/useMoveSelection.ts  The map's selection for moving and whether Shift is held (shared by the map and the left pane; not saved)
+            ├── composables/useActivityFocus.ts  Hands what the board is pointing at to the Kizuna map (not saved; Spec 88)
             ├── composables/useAgentSearch.ts    The list filter's query (not saved; the list and Alt+↑↓ read the same query)
             ├── composables/useJudgeDialog.ts    Whether the judge editor is open (two entry points: the list and the map; Spec 62)
             ├── composables/useToolCallDetails.ts Contents of tool rows opened in the chat pane (open state and fetch state; not stored)
@@ -197,7 +200,7 @@ Fuseforks/
                 ├── AgentRail.vue                      the rail shown when the left pane is collapsed (icons of running servants only; clicking one selects it)
                 ├── TopologyMap.vue                    Center-top: Kizuna (the servant ties)
                 ├── TieCutVisual.vue                   Avatars and direction glyphs in the dialog for cutting a bidirectional tie
-                ├── PlanWavePane.vue                   Center-bottom: Work Status tab (plan execution trace)
+                ├── PlanWavePane.vue                   Center-bottom: Work Status tab (the request board)
                 ├── BlackboardPane.vue / BottomPaneTabs.vue   Center-bottom: Blackboard tab (shared working notes)
                 ├── ChatPanel.vue / ChatInput.vue      Right: conversation (speech bubbles)
                 ├── RelativeTime.vue                   Relative timestamp (date and time on hover)
@@ -276,7 +279,7 @@ The bridge is established via `compute::spawn_rayon` using a `oneshot` channel, 
 |---|---|---|
 | Left | Agent list (status, uptime, tokens, startup). Uptime and tokens cover the current run and go back to 0 when the servant is stopped (totals are in Stats). The header is the **create** side (model registration, add); the **footer is the operate-on-many side** (change work folders together). In a village with groups the list is **sectioned under headings**, each carrying an eye (show/hide), a pencil (rename / delete), ▶/■, and a batch-start switch, and a dashed area at the bottom of the list adds a group ([Spec 51](specs/51_agent-groups.md); dragging a card into another section changes its group). Below the servants, **"Judges"** ([Spec 62](specs/62_judge-agents.md): the judges, whether each is active, and why not if it isn't. Each row has an **on/off switch** (saved in `world.json`; turning a judge off keeps its file and ties) and an **edit pencil**. Judges have no start/stop) | Always visible (**collapsible with the arrow at the left end of its header**; see below) |
 | Upper Center | Kizuna | Always visible (**the arrow at the left end of the Kizuna header collapses it together with the lower half**; see below) |
-| Lower Center | Tabs: **Blackboard** (shared working notes) / **Work Status** (execution traces of `plan`, [Spec 08](specs/08_plan-wave-pane.md)) | Always visible (collapsible down to 80px via splitter) |
+| Lower Center | Tabs: **Blackboard** (shared working notes) / **Work Status** (the request board: one column per request, [Spec 88](specs/88_activity-board.md)) | Always visible (collapsible down to 80px via splitter) |
 | Right | Chat (speech bubble format). **When the pane is very wide, the bubbles and the input box stay within 60rem and the sides become margins** (2026-12-07; raising the chat zoom widens this in proportion, so the characters per line stay the same; the scrollbar stays at the pane's edge). Below the input box, a button to **clear the view** (**display only — the conversation stays**) and, to its left, a **context-usage ring** ([Spec 49](specs/49_context-usage-ring.md)): the selected servant's **last single LLM call** input ÷ the template's **context length**. Amber from 75%, red from 90%. **It does not move during a turn; it follows within a second after the turn settles.** The denominator is filled by the model template's "Fetch" button together with the rates ([Spec 50](specs/50_context-length-fetch.md); models absent from the table keep the hand-typed value), so a number above 100% still means the template's context length is smaller than the model's real window. After a restart it stays hidden until the first turn | Always visible |
 | Bottom | Status bar (**MCP server listening state**, **the switch that skips plan reviews** ([Spec 53](specs/53_unattended-plan-and-verifier.md); glows and reads "No review" while on), **the command approval mode** ([Spec 61](specs/61_run-approval-mode.md): the label reads "Command: approval" → "Command: auto-approve" → "Command: auto-allow", and each click moves to the next; glows when not the default. The plan switch reads "Plan: review / Plan: no review"; stats is the icon plus "Stats"). **Both switches are remembered on this device and the next launch starts the same way**, date and time, version) | Always visible (a 26px strip) |
 | Modal | Agent settings + configuration file editing (via the settings button on agent cards) | **Opened occasionally** |
@@ -974,11 +977,25 @@ Turn on "Review before dispatching (plan review)" in a servant's settings (**off
 - **A village whose ordinance describes its own bundle verification ends up verifying twice** (the coordinator asks yet another servant). Once a verifier is set, remove that ordinance section or change it to "leave it to the mechanism when a verifier is set"
 - Deleting the verifier makes it read as "None" (the setting is not cleaned up; the selection on screen also returns to "None")
 
-#### Wave Pane — Execution Traces of `plan` ([Spec 08](specs/08_plan-wave-pane.md))
+#### Work Status Tab — the Request Board ([Spec 88](specs/88_activity-board.md))
 
-The lower section of the central pane depicts the execution of `plan`. Columns = waves, rows = agents, cells = task resolution states (running / reply / transfer / undeliverable / no response / timed out), equivalent to Airflow's Grid. It is **Airflow "style" rather than Airflow** — the preceding stance that humans do not write DAGs remains unchanged, and what is drawn is the **execution trace** of the plan created by the model, not a place to edit (the only exception is a **wave awaiting review** from Plan Review above — it appears as a dashed column, editable before it becomes a trace). Classification is carried by types rather than word parsing (the core carves it out with `Reply.kind`). Records are process-lifetime in-memory rings (the latest 50 waves), and identification uses `plan_id` (hidden from the model — the bundling phrasing has not changed by a single character). The stderr observation lines `plan wave:` / `plan bundle:` remain as they are. If the ring overflows and pushes out a **wave that is waiting for review**, it is handled like a discard: the conversation that proposed it gets "The plan (wave N) was discarded because the plan-wave record reached its limit of 50." (Spec 77). **The tab shows every wave, whatever conversation is open** (it is the village's list of work, and the review badge counts them all); a wave fanned out or proposed outside the open conversation is marked "other chat" in its header, with the title in the tooltip ([Spec 75](specs/75_session-bound-roots.md)).
+The lower section of the central pane (the Work Status tab) shows **one column per request**. Each message you send, each schedule that fires and each request through the MCP door becomes a column, and the turns that request set in motion are lined up **as tiles from the left in the order they started**. Not only `plan` waves but `ask` delegations, handoffs, a judge's routing, the verifier, bundles, resumes after approval and acceptance re-requests go into the same column (until 2026-12-26 a column was a `plan` wave — [Spec 08](specs/08_plan-wave-pane.md)).
 
-The eraser at the right end of the header **hides finished waves from view** (2026-09-15). As with clearing the chat view, **only the display changes** and the core's records are untouched (while waves are hidden, the header shows the count and "Show all"). Only waves that had already finished when you pressed it are hidden: **waves awaiting review or still running stay**, and a wave that finishes later does not disappear on its own. Hidden waves are remembered by the pair of `planId` and start time, so a new wave is not hidden when a restart renumbers `planId`.
+- **One step = one turn.** Only servants reached by the same `plan` wave share a step and line up vertically. A column with more than 12 steps folds the older ones into "+N"
+- **Only "now" stands out.** A column with a running turn gets a blue line, a column with a plan awaiting review gets a yellow one, and only running tiles pulse (stopped by the OS "reduce motion" setting). Finished columns are a quiet green
+- **Tile colors** — completed = muted green / handed off = notched to the right / cut off by a repeat or the tool limit = green with a yellow underline / your turn, and interrupted = yellow / failed or out of budget = red / fanned out but undelivered or unanswered = red outline only / fanned out but not started = blue outline only / plan awaiting review = dashed yellow. Hover to read the state in words. A turn that finished its job by handing off is not colored as a failure
+- **Rows are only the servants that worked on these requests**, in the left pane's order. The rest are folded into a last line, "N more servant(s) have not worked on these requests"; click it to show everyone (the choice is stored on this device). Tiles of a deleted servant stay in a last row under its id
+- **The header** shows the avatar of the servant that first received the request and the time (hover for the date and the request text; wide columns of 5 or more steps also show the start of the text). **Click it to open "How this request flowed"** (Spec 80); this is unavailable until at least one turn has ended. The header row and the name column stay in place while scrolling either way
+- **Pointing at the board lights up the Kizuna map above it.** A column lights the rings of everyone who took part and the ties that were used; a tile lights only who asked and who was asked in that turn. **The map is only lit, never moved** — the viewpoint, selection, layout and chat recipient stay as they are, and servants in hidden groups are not brought out. A one-way tie thickens only when the request went in its direction. Judges have no turns, so they do not light up
+- **Neither duration nor tokens are drawn.** "How this request flowed" is where you read those
+
+**The board is read-only**: there is no interrupt or retry on it, and the stance above that humans do not write DAGs is unchanged. The only controls are the Plan Review edit panel and the verifier selection. A discarded plan does not appear (nothing was delivered; the discard is recorded in the conversation).
+
+**Records live in memory only, up to 50 requests.** Requests that are running or have a plan awaiting review are never pushed out. On startup the latest 20 are rebuilt from the turn records of the opened conversation in `sessions.redb`. **Two things to know** — rebuilt columns do not show the "undelivered" outline (how a plan's tasks ended is not saved) / deleting a conversation removes its requests from the board as well.
+
+Plan wave records (the latest 50 waves, identified by `plan_id`, hidden from the model) are still kept separately, and the board overlays them on the request's column. The stderr observation lines `plan wave:` / `plan bundle:` remain as they are. If the wave records overflow and push out a **wave that is waiting for review**, it is handled like a discard: the conversation that proposed it gets "The plan (wave N) was discarded because the plan-wave record reached its limit of 50." (Spec 77). **The tab shows every request, whatever conversation is open** (it is the village's list of work, and the review badge counts them all); a request from another conversation has a yellow dot in its header, with the conversation title in the tooltip ([Spec 75](specs/75_session-bound-roots.md)).
+
+The eraser at the right end of the header **hides finished requests from view**. As with clearing the chat view, **only the display changes** and the core's records are untouched (while requests are hidden, the header shows the count and "Show all"). **Running requests and plans awaiting review stay**, and a request that finishes later does not disappear on its own. When a hidden request continues (a resume after approval, an acceptance re-request), it comes back.
 
 Agent-initiated broadcasts (where a single body passes the same content to multiple recipients) continue to work. Each such message includes a list of all destinations, and the recipient's prompt contains a note stating, "Everyone has already received this." Without this, each agent decides that "only I have heard this" and conscientiously transfers to connection partners, causing echoes (failures.md #20).
 
@@ -1036,7 +1053,7 @@ do = "return"
   would open the same hole as the general-purpose interpreter `run` refused)
 - **Three outcomes** — with one `to`, the request is handed over as-is and the answer comes back
   to the caller / with two or more, it fans out and the **bundled answers** come back (not a `plan`
-  wave, so nothing appears in the Work status tab) / with `do = "return"`, nothing is delivered and
+  wave, so neither plan review nor the verifier applies; on the Work status board the turns appear in that request's column) / with `do = "return"`, nothing is delivered and
   only the judgement comes back. **Every outcome returns to the caller**, so the delegation-cycle
   rejection, hops, the budget and interrupts all apply unchanged
 - **The sender stays the caller.** A one-line judgement is appended to the delivered text (e.g.
@@ -1339,6 +1356,9 @@ stored** (opening a tool row still shows them from memory only). A turn keeps at
 that spawned children. Display names and rates come from the current village, so a deleted servant shows as its id and a
 model without rates shows no cost.
 
+**Clicking a column header on the Work status board** ([Spec 88](specs/88_activity-board.md)) **opens the same chart.** The board answers "who is working now"; this chart
+answers "where the time and tokens went", so the board draws neither.
+
 **Not shown**: requests from before this version (their records carry no links, so there is no icon) and turns still
 running (the record is written when the turn ends; an open chart adds it then).
 
@@ -1480,8 +1500,8 @@ strip counts **only servants that stopped in the open conversation** — Spec 75
   Other tools called in the same round still finish, and allowed commands run.
   The stopped servant leaves one line in the conversation ("stopped here: N command(s)
   await approval"), and its requester (the delegating servant or the wave) is told it
-  stopped awaiting approval. The work-status cell reads "Awaiting approval" (the caution
-  color) and the stats show the ending "Stopped for approval".
+  stopped awaiting approval. The work-status tile takes the caution color (your
+  turn) and the stats show the ending "Stopped for approval".
   - Before this, the servant kept going after the refusal. With three requests waiting
     you pressed "Approve and resume" three times, **and the same servant ran the same
     request three times in parallel and returned three answers** (the
