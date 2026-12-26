@@ -875,6 +875,76 @@ enums:
         続きの経路を新しい根にして continues で繋ぐ (図の根と予算の根を分ければ要らない) / 時刻の包含で区間と子を結ぶ
         (同じ相手への 2 回の ask・1 区間から N 子・受信箱の待ちで一意に決まらない) / ログに id の先頭 8 字 (衝突しうる)
 
+    activity_contract: |
+      作業状況タブ = 依頼の盤 (Spec 88。2026-12-26 P0 で凍結。**実装は P1〜P3 で着地するまで無い** — それまでの画面は
+      entities の PlanWaveRecord が正)。1 列 = 1 つの依頼 (causal_timeline_contract の図の根)。plan の波だけでなく、
+      委譲・転送・判断役・検証役・束ね・承認の続行・検収の再依頼で動いたターンが同じ列に載る。
+      不変条件:
+        1. **持つのはコアのメモリの写し ActivityStore だけ。** sessions.redb にも fuseforks.log にも新しく書くものは無い。
+           プロンプト・モデルへ渡るもの・ネットワークの外へ出るものも変わらない。トークンと金額は持たない
+           (1 件の内訳は causal_timeline が持つ。同じ数字の置き場を 2 つ作らない)
+        2. **依頼の鍵は Cause.root、ターンの鍵はそのターンを始めた受信の AgentMessage.id。** 新しい採番は作らない
+        3. **書く点は 3 つだけ**: 始まり = agent_loop が agentTyping(true) を出す所 / 終わり = settle_turn (TurnStop・所要・
+           handedTo をここが知る) / 受け = agent_loop が agentTyping(false) を出す手前で、まだ走っている印なら Failed で閉じる
+           (settle_turn の前の `?` で抜けたターンを「実行中」のまま残さない)。始まる前に畳んだ封筒 (turn_interrupt の
+           出口 2b) はターンを持たないので載らない
+        4. **上限は依頼 50 件。押し出すのは終わった依頼の古い方から。** 走っているターンを持つ依頼と、state = pending の波を
+           持つ依頼は押し出さず、全部がそうなら上限を超えて持つ。波のリング (状態を問わず古い方から) とは規則が違う
+        5. 更新は activityChanged (ターンが始まったとき・終わったときに 1 通ずつ)、再投影は list_activity。受け手は
+           (rootId, turnId) で上書きし、同じ内容が 2 回届いても同じ結果になる。順は「購読 → list_activity → 上書き」
+           (PlanWaveRecord.projection_rule と同じ規律)。**終わったターンを走っている状態へ戻さない** — list の応答より先に
+           終わりのイベントが届いたとき、古い写しで上書きしない
+        6. **波の記録は廃止しない。** 確認待ちのパネル・検証役・PlanTaskState は PlanWaveRecord のまま。PlanWaveRecord と
+           planWaveStarted / planWaveProposed に rootId と turnId (撒いた・提示したターン) を加算し、**画面が rootId で列に重ねる**
+        7. **label は依頼文の 1 行目の先頭 40 字 (文字数)。メモリだけ。** 予定の発火はコアが前に付けた 1 行を飛ばして
+           利用者が書いた本文から取る。ログには出さない。画面の写真には写る (会話一覧の表題と同じ)
+        8. **会話を消したら、その会話の依頼を盤からも消す。** delete_session の成功と同じ所で外す — 消した会話の依頼文が
+           画面に残らない。走っている依頼と確認待ちの計画を持つ会話は、元から SESSION_BUSY で消せない。画面は削除が
+           通ったら list_activity を引き直す
+        9. **起動時に、開いた会話の Record::Turn から新しい順に 20 件の依頼を埋める。** rootId の無い旧い記録は埋めない。
+           埋めるのは起動の 1 回だけで、会話を開き直しても足さない (盤は村の作業の一覧で、会話で絞らない)。波のタスクは
+           保存していないので、埋めた列には「届かなかった」のタイルが無い
+       10. **1 列の中は手順で割る。ターン 1 本 = 手順 1 つ。ただし同じ波の相手 (parentId と planWave が同じ via = plan) は
+           1 手順に縦に並べる。** ターンがまだ無い波 (確認待ち・全員届かなかった) も 1 手順を持ち、時刻は波の startedAtMs。
+           順は最初に始まった時刻、同じ時刻は届いた順。**時間の長さは描かない** (長さを読むのは causal_timeline)。
+           12 手順を超えたら古い手順を「+N」の 1 枚に畳む
+       11. **行は盤に載っている依頼で動いた個体だけ** (ターンの主・波の宛先 = 確認待ちと届かなかった相手を含む)。並びは
+           左ペインの order。数えるのは盤が持つ全部の依頼で、横スクロールの位置では変わらない。1 件終わっても行は減らず、
+           減るのは表示クリア・押し出し・会話の削除のときだけ。稼働中かどうかでは決めない。残りは最後の 1 行に件数で畳み、
+           押すと全員を出す。村から消えた個体のターンは、行を最後に足して id で出す (タイルを黙って落とさない)。
+           判断役は個体ではないので行を持たず、相手のタイルのホバーに渡り方として出す
+       12. タイルの状態 (画面の 1 実装。TurnStop の全部の値に腕を書き、default を作らない):
+             stop なし                              → 走っている   accent・明滅
+             Completed (handedTo 空)                → 答えた       run の 45%
+             Completed (handedTo あり)              → 転送した     run の 45% + 右向きの切り欠き
+             Repeat / ToolLimit                     → 切り上げた   run の 45% + warn の下線
+             Interrupted / ApprovalPending          → 人の側       warn
+             Failed / BudgetExhausted / ReserveShort → 失敗        fail
+             ターンが無い波のタスク                 → PlanTaskState。undeliverable / no_answer / timed_out は fail の枠、
+                                                      interrupted は warn、running (相手がまだ始めていない) は accent の枠
+             波が pending                           → warn の破線の枠
+           **ターンがあればターンの状態が勝つ。** timed_out のタスクに走っているターンがあれば「走っている」で、ホバーに
+           「依頼主は待つのをやめました」を足す。色だけに頼らず、状態の名前を aria-label とホバーに出す。
+           PlanTaskState の色の表 (entities) は波のセルの意味として残り、転送を注意色にするのはそちらだけ
+       13. 弱めた run は color-mix(in oklab, …) で作る。oklch で地の色と混ぜると色相が動いて青緑になり、accent と紛れる
+       14. **目立つのは「今」だけ。** 縦線を引くのは、走っているターンを持つ列 (accent) と確認待ちの波を持つ列 (warn)。
+           両方なら warn (人の手番が先)。明滅するのは走っているタイルだけで、prefers-reduced-motion では止める
+       15. 列の見出しを押すと causal_timeline をその根で開く。**終わったターンが 1 本も無い依頼と、保存先の無い村では
+           押せない** (図は記録から組む)。盤からの打ち切り・やり直しは作らない
+       16. **絆の地図との連動は光らせるだけ。** 渡すのは個体の集合と親 → 子の組だけで、地図は依頼を知らない。視点・選択・配置・
+           宛先・グループの表示を変えない。隠したグループの個体は出さず、絆の無い組は個体だけを光らせる。辺は太さで
+           強め、色の意味を増やさない
+       17. 確認待ちの操作 (plan_edit_window) と検証役 (Spec 53) の意味・バッジの数え方 (pendingWaveCount) は変えない
+      型:
+        ActivityRequest { rootId, sessionId?, origin: user | schedule | external, label?, startedAtMs, turns: ActivityTurn[] }
+        ActivityTurn    { turnId, parentId?, agentId, via: TurnVia, planWave?, startedAtMs, elapsedMs?, stop?: TurnStop, handedTo: AgentId[] }
+          # elapsedMs と stop は走っている間 null。turns は始まった順。sessionId は保存先の無い村で null
+      IPC:
+        list_activity() → ActivityRequest[]   # 古い順。走っている依頼も含む
+      退けた形: 波の記録を依頼の記録で置き換える (届かなかったタスクはターンを持たず、読めなくなる) / agentTyping に根を足す
+        (終わり方を持たないので、画面が失敗と完走を区別できない) / 受信箱で待っている依頼を載せる (始まっていない。範囲外) /
+        行を全サーヴァントに固定する (Spec 08。数十体の村で動いた行が画面の外へ散らばる)
+
     path_completion_contract: |
       入力欄の `@` パス補完 (Spec 24)。**候補を出すだけの機構**で、
       新しい境界も新しいツールも作らない。
@@ -1485,7 +1555,13 @@ enums:
           ゆえに**押した時点で終わっていた波 (確認待ちでなく、実行中のタスクが無い) だけ**を
           鍵で覚える。確認待ち (Spec 43) と実行中は押しても隠れない。
           クリアは集合を置き換えるので、リングから押し出された波の鍵はそこで落ちる。
-          隠している間は件数と「すべて表示」を見出しに出す (会話ペインと同じ規律)
+          隠している間は件数と「すべて表示」を見出しに出す (会話ペインと同じ規律)。
+          **→ Spec 88 P2 で "fuseforks.activityCleared.v1" へ替わる** (P0 凍結・2026-12-26)。鍵は
+          "rootId:最後のターンの id" の配列。隠れるのは押した時点で終わっていた依頼だけ (走っているターン・
+          確認待ちの波・実行中のタスクが 1 つも無い)。**隠した依頼に続きのターンが始まると鍵が合わなくなり、また出る**。
+          旧い鍵は読まない (波の番号の鍵で依頼と対応しない)
+        - **端末に保存 → localStorage "fuseforks.activityRows.v1"** (Spec 88 P0 凍結・P2 で着地)。盤の行の出し方
+          "used" (動いた個体だけ。既定) | "all" (全員)。集合に無い値は既定へ落とす
         - **端末に保存 → localStorage "fuseforks.blackboardCollapsed.v1"**
           (2026-09-16 追加)。黒板タブで本文を畳んだ付箋の鍵 "dir:name" の配列。
           **畳むのは表示だけ** (見出し行は残り、付箋の中身にも並びにも触らない)。
@@ -4224,6 +4300,8 @@ entities:
   # Spec 08 の契約。**2026-07-30 に Phase 0 で凍結** (rev2 査読承認)。
   # 波ペイン (plan 実行の可視化、Airflow Grid 相当)。実装は Phase 1〜3 で着地。
   # GUI 表示名は 2026-08-02 から「作業状況」(黒板とタブ切り替え。契約は不変)。
+  # **Spec 88 (P0 凍結・2026-12-26) で画面は 1 列 = 依頼 1 件の盤になる** (activity_contract)。
+  # 波の記録と PlanTaskState は残り、盤の列に rootId で重ねる。
   # 描画は読み取り専用 — ここから plan を操作する経路は作らない。
   PlanTaskState:
     values: [running, answered, handed_off, undeliverable, no_answer, timed_out, interrupted, budget_exhausted, approval_pending]
@@ -4283,6 +4361,8 @@ entities:
         elapsedMs: u64 | null    # 配送→そのタスクの解決。相手のキュー待ちを含む
         msgChars: u32
         message: String?         # **pending の間だけ埋まる** (編集 UI が読む提案の真実 — Spec 43 P1 で実装が数えて足した欄。dispatch / discard で落とす — 配送後の本文は束ねとワーカーの履歴に住み、二重に持つとリングの概算が嘘になる。skip_serializing_if で無い時は欄ごと出ない)
+      rootId: String | null      # この波を撒いた・提示したターンの図の根 (Spec 88 P1 で加算。activity_contract 凍結 6)
+      turnId: String | null      # そのターンの id (同上)。盤が列と手順に重ねる鍵
       bundleChars: u64 | null    # 波の完了時に埋まる
       elapsedMs: u64 | null      # 波全体 = キュー待ち込みの最遅 1 体分
     invariants: |
@@ -4717,6 +4797,10 @@ entities:
     planWaveStarted: { planId, agentId, wave, tasks, startedAtMs, sessionId }   # tasks = [{to, msgChars}]
     planTaskResolved: { planId, to, state, elapsedMs }
     planWaveFinished: { planId, bundleChars, elapsedMs }
+    # Spec 88 (P0 凍結・2026-12-26。加算・P1 で着地)。ターンが始まったときと終わったときに 1 通ずつ。turn は ActivityTurn。
+    # 依頼の欄 (origin / label / startedAtMs) を毎回運ぶのは、受け手が最初の 1 通を取りこぼしても列を作れるように。
+    # 同じ Spec で planWaveStarted と planWaveProposed に rootId / turnId を加算する (activity_contract 凍結 5・6)
+    activityChanged: { rootId, sessionId, origin, label, startedAtMs, turn }
     # Spec 10 (割り込み停止)。**飛行中のターンが中断されたときだけ**出す —
     # 未着手封筒の畳み (turn_interrupt の出口 2b) では出さない (ターンは
     # 中断されていない。始まらなかっただけ。出すと「1 中断 = 1 イベント」の
