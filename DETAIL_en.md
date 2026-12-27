@@ -45,6 +45,7 @@ Fuseforks/
 │       │   │   ├── reply_text.rs    Result text the requester reads (ask / plan / judge results and replies; in the village language)
 │       │   │   ├── judging.rs       Judges (offering and relaying judge_*, "Try", the list; Spec 62)
 │       │   │   ├── assist.rs        AI drafting (calling the drafter, the judge check loop, recording; Spec 63)
+│       │   │   ├── assist_files.rs  the loop that drafts a skill as several files (gathers existing files, up to 20 calls, cancel; Spec 89)
 │       │   │   ├── template_probe.rs Model template connection test (one round trip, verdict, one log line; Spec 68)
 │       │   │   └── context.rs       Context that goes into the prompt (public square log, presence)
 │       │   ├── compute.rs           ★ CPU-bound processing and Tokio↔Rayon bridging
@@ -62,6 +63,7 @@ Fuseforks/
 │       │   ├── skill_files.rs       Files inside a skill folder (path rules, the two ways of resolving for reading and editing, list / read / write / create / rename / trash; tests in skill_files_test.rs; [Spec 85](specs/85_skill-file-editing.md))
 │       │   ├── judge.rs             Judges, pure mechanism (judge.toml checks, condition grammar, rule evaluation, the active predicate; [Spec 62](specs/62_judge-agents.md))
 │       │   ├── assist.rs            AI drafting, pure mechanism (guides, the two-section context, submit_draft, classification, history checks; [Spec 63](specs/63_ai-draft-assist.md))
+│       │   ├── assist_files.rs      multi-file drafting, pure mechanism (write_file / finish_draft, accepting a file, checking the set; [Spec 89](specs/89_skill-multi-file-draft.md))
 │       │   ├── template_probe.rs    Connection test, pure mechanism (fixed prompt, verdict, the 10 failure categories, the log line; [Spec 68](specs/68_template-connection-test.md))
 │       │   ├── attachment.rs        Attachments: validation, storage, GC (pure mechanics; kind decided by magic bytes)
 │       │   ├── secret.rs            Secret storage (OS credential store / in-memory for tests)

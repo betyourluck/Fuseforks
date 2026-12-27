@@ -85,6 +85,8 @@ impl LlmBackend for Script {
 
     async fn chat(&self, req: ChatRequest) -> Result<ChatResponse, LlmError> {
         self.requests.lock().unwrap().push(req);
+        // 本物の呼び出しと同じく、ここで他のタスク（中止の合図など）へ譲る。
+        tokio::task::yield_now().await;
         self.replies.lock().unwrap().pop_front().unwrap_or_else(|| Err(LlmError::EmptyResponse))
     }
 }
@@ -180,4 +182,18 @@ pub async fn village_in(
         .await
         .unwrap();
     Village { _dir: dir, orchestrator, requests, templates }
+}
+
+/// 道具の呼び出しを並べた応答（Spec 89）。`calls` は (id, 道具, 引数)。
+pub fn calls(text: Option<&str>, calls: Vec<(&str, &str, serde_json::Value)>) -> Result<ChatResponse, LlmError> {
+    let calls = calls
+        .into_iter()
+        .map(|(id, name, args)| ToolCall {
+            id: id.into(),
+            name: name.into(),
+            args,
+            extra: Some(serde_json::json!({ "signature": format!("sig-{id}") })),
+        })
+        .collect();
+    Ok(response(text, calls))
 }

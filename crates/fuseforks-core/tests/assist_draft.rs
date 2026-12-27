@@ -23,12 +23,15 @@ fn request(kind: AssistKind, id: &str, history: Vec<ChatMessage>, input: Option<
         input: input.map(str::to_owned),
         force_draft: false,
         current: String::new(),
+        files: None,
     }
 }
 
 fn appended(reply: &AssistReply) -> Vec<ChatMessage> {
     match reply {
-        AssistReply::Question { appended, .. } | AssistReply::Draft { appended, .. } => appended.clone(),
+        AssistReply::Question { appended, .. }
+        | AssistReply::Draft { appended, .. }
+        | AssistReply::SkillDraft { appended, .. } => appended.clone(),
     }
 }
 

@@ -44,6 +44,7 @@ Fuseforks/
 │       │   │   ├── reply_text.rs    委托方读到的结果文本（ask / plan / 判断者的结果与回复正文。用村庄的语言书写）
 │       │   │   ├── judging.rs       判断者（judge_* 的提示与转交、“试用”、列表。[Spec 62](specs/62_judge-agents.md)）
 │       │   │   ├── assist.rs        AI 起草辅助（调用起草模型・判断者的检查循环・记录。[Spec 63](specs/63_ai-draft-assist.md)）
+│       │   │   ├── assist_files.rs  以多个文件起草技能的循环（收集现有文件・最多 20 次・中止。[Spec 89](specs/89_skill-multi-file-draft.md)）
 │       │   │   ├── template_probe.rs 模型模板的连接测试（只往返一次・判定・一行日志。[Spec 68](specs/68_template-connection-test.md)）
 │       │   │   └── context.rs       加载进 Prompt 的上下文（广场日志·进出室）
 │       │   ├── compute.rs           ★ CPU 密集型处理与 Tokio↔Rayon 的桥梁

@@ -6,14 +6,16 @@
 //! **書き込みの経路は 1 本も増えない**（凍結 1）— 下書きは返すだけで、保存は既存の
 //! `write_config` / `save_judge_file` を人が押す。
 
+use std::sync::Arc;
+
 use crate::assist::{
     AssistContext, AssistKind, AssistOutcome, AssistReply, AssistRequest, AssistValidation,
-    Classified, MAX_JUDGE_ATTEMPTS, SUBMIT_DRAFT, check_history, classify, compose_system,
+    Classified, MAX_JUDGE_ATTEMPTS, SUBMIT_DRAFT, check_history_for, classify, compose_system,
     current_block, draft_rejected, draft_shown, extra_call_ignored, force_supported,
     force_utterance, submit_draft_spec,
 };
 use crate::error::{CoreError, CoreResult};
-use crate::llm::{ChatMessage, ChatRequest, LlmError, ToolCall, ToolChoice, Usage};
+use crate::llm::{ChatMessage, ChatRequest, LlmBackend, LlmError, ToolCall, ToolChoice, Usage};
 use crate::model::ModelTemplate;
 use crate::note;
 use crate::session_store::{AssistRecord, Record as SessionRecord};
@@ -24,19 +26,36 @@ use super::judging::check_judge_text;
 use super::turn::is_bundled_tool_presented;
 
 /// 1 回の呼び出しの記録に要る値（`assist:` 行と `Record::Assist` を同じ値から書く）。
-struct CallNote<'a> {
-    kind: AssistKind,
-    template: &'a ModelTemplate,
-    attempt: u32,
-    forced: &'static str,
-    outcome: AssistOutcome,
-    usage: Option<Usage>,
-    current_chars: usize,
-    draft_chars: usize,
-    started_ms: u64,
+pub(super) struct CallNote<'a> {
+    pub(super) kind: AssistKind,
+    pub(super) template: &'a ModelTemplate,
+    pub(super) attempt: u32,
+    pub(super) forced: &'static str,
+    pub(super) outcome: AssistOutcome,
+    pub(super) usage: Option<Usage>,
+    pub(super) current_chars: usize,
+    pub(super) draft_chars: usize,
+    /// この呼び出しで受け取ったファイルの数。`None` は `submit_draft` の経路（行に欄を出さない）。
+    pub(super) files: Option<usize>,
+    pub(super) started_ms: u64,
     /// 下書き補助を始めた時点で開いていた会話（Spec 75 凍結 2）。使用量の記録はここへ —
     /// 呼び出しの間に会話を切り替えても、始めた会話に残る。
-    session: &'a super::SessionRef,
+    pub(super) session: &'a super::SessionRef,
+}
+
+/// 送る前の検査を通った要求の材料（[`Orchestrator::prepare_assist`]）。
+pub(super) struct Prepared {
+    pub(super) language: Language,
+    /// 使用量を書く会話（Spec 75 凍結 2）。
+    pub(super) session: super::SessionRef,
+    pub(super) utterance: String,
+    /// 固有スキルを外した複製。
+    pub(super) template: ModelTemplate,
+    pub(super) backend: Arc<dyn LlmBackend>,
+    /// 名指しの強制を送るか。
+    pub(super) force: bool,
+    /// ログの `forced=`。
+    pub(super) forced: &'static str,
 }
 
 /// 輪の途中で持つ、直前の不正な下書き（失敗・空のときに返す）。
@@ -58,46 +77,13 @@ impl Orchestrator {
     /// - [`CoreError::ModelTemplateNotFound`] / [`CoreError::AgentNotFound`]
     /// - [`CoreError::Llm`]: 呼び出しが失敗し、それまでに下書きが 1 つも無い
     pub async fn assist_draft(&self, req: AssistRequest) -> CoreResult<AssistReply> {
-        let language = self.language().await;
-        // 使用量を書く会話（Spec 75 凍結 2）。始めた時点で開いている会話を最後まで持つ。
-        let session = self.shared.open_ref();
+        // 複数ファイルのスキル（Spec 89）は道具も輪も別。`files` が無い要求は今までどおり。
+        if req.files.is_some() {
+            return self.assist_skill_files(req).await;
+        }
+        let Prepared { language, session, utterance, template, backend, force, forced } =
+            self.prepare_assist(&req, &[SUBMIT_DRAFT], force_utterance).await?;
         let kind = req.target.kind;
-
-        // 1. 送る前に拒否するもの（凍結 4 — 形だけを検査する）。
-        check_history(&req.history).map_err(|reason| CoreError::InvalidAssistRequest { reason })?;
-        let input = req.input.as_deref().map(str::trim).filter(|s| !s.is_empty());
-        let utterance = match (input, req.force_draft) {
-            (Some(text), true) => format!("{text}\n\n{}", force_utterance(language)),
-            (None, true) => force_utterance(language).to_owned(),
-            (Some(text), false) => text.to_owned(),
-            (None, false) => {
-                return Err(CoreError::InvalidAssistRequest { reason: "発話が空です".to_owned() });
-            }
-        };
-
-        // 2. 生成役（凍結 3）。**固有スキルを外した複製はキャッシュへ入れない** —
-        //    id が同じなので、入れると村の個体がスキル無しのバックエンドを掴む。
-        let template = {
-            let world = self.shared.world.read().await;
-            world.template(&req.template_id)?.clone()
-        };
-        if !template.use_tools {
-            return Err(CoreError::InvalidAssistRequest {
-                reason: format!("テンプレート `{}` はツールを使わない設定なので、下書きを受け取れません", template.name),
-            });
-        }
-        let template = template.without_provider_skills();
-        let resolution = self.shared.factory.create(&template)?;
-        if let Some(reason) = resolution.degraded_reason {
-            return Err(CoreError::InvalidAssistRequest { reason });
-        }
-        let backend = resolution.backend;
-        let force = req.force_draft && force_supported(template.effective_provider());
-        let forced = match (req.force_draft, force) {
-            (false, _) => "no",
-            (true, true) => "yes",
-            (true, false) => "fallback",
-        };
 
         // 3. 文脈（凍結 8）とメッセージ。安定部だけを `cacheable_prefix_len` に載せる。
         let context = self.assist_context(&req.target, language).await?;
@@ -141,6 +127,7 @@ impl Orchestrator {
                 usage: None,
                 current_chars,
                 draft_chars: 0,
+                files: None,
                 started_ms,
                 session: &session,
             };
@@ -232,9 +219,58 @@ impl Orchestrator {
         unreachable!("the attempt loop always returns")
     }
 
+    /// 送る前の検査と生成役の組み立て（単独の下書きと複数ファイルで同じ）。
+    pub(super) async fn prepare_assist(
+        &self,
+        req: &AssistRequest,
+        tools: &[&str],
+        force_text: fn(Language) -> &'static str,
+    ) -> CoreResult<Prepared> {
+        let language = self.language().await;
+        // 使用量を書く会話（Spec 75 凍結 2）。始めた時点で開いている会話を最後まで持つ。
+        let session = self.shared.open_ref();
+
+        // 1. 送る前に拒否するもの（凍結 4 — 形だけを検査する）。
+        check_history_for(&req.history, tools).map_err(|reason| CoreError::InvalidAssistRequest { reason })?;
+        let input = req.input.as_deref().map(str::trim).filter(|s| !s.is_empty());
+        let utterance = match (input, req.force_draft) {
+            (Some(text), true) => format!("{text}\n\n{}", force_text(language)),
+            (None, true) => force_text(language).to_owned(),
+            (Some(text), false) => text.to_owned(),
+            (None, false) => {
+                return Err(CoreError::InvalidAssistRequest { reason: "発話が空です".to_owned() });
+            }
+        };
+
+        // 2. 生成役（凍結 3）。**固有スキルを外した複製はキャッシュへ入れない** —
+        //    id が同じなので、入れると村の個体がスキル無しのバックエンドを掴む。
+        let template = {
+            let world = self.shared.world.read().await;
+            world.template(&req.template_id)?.clone()
+        };
+        if !template.use_tools {
+            return Err(CoreError::InvalidAssistRequest {
+                reason: format!("テンプレート `{}` はツールを使わない設定なので、下書きを受け取れません", template.name),
+            });
+        }
+        let template = template.without_provider_skills();
+        let resolution = self.shared.factory.create(&template)?;
+        if let Some(reason) = resolution.degraded_reason {
+            return Err(CoreError::InvalidAssistRequest { reason });
+        }
+        let backend = resolution.backend;
+        let force = req.force_draft && force_supported(template.effective_provider());
+        let forced = match (req.force_draft, force) {
+            (false, _) => "no",
+            (true, true) => "yes",
+            (true, false) => "fallback",
+        };
+        Ok(Prepared { language, session, utterance, template, backend, force, forced })
+    }
+
     /// 生成役に渡す「村の事実」を集める（凍結 8）。**渡さないもの（Memory / 条例 /
     /// 会話ログ）は読みもしない。**
-    async fn assist_context(
+    pub(super) async fn assist_context(
         &self,
         target: &crate::assist::AssistTarget,
         language: Language,
@@ -334,7 +370,7 @@ impl Orchestrator {
     }
 
     /// `assist:` 行と `Record::Assist` を**同じ値から**書く（凍結 10・11）。本文は出さない。
-    fn note_assist(&self, note: &CallNote<'_>) {
+    pub(super) fn note_assist(&self, note: &CallNote<'_>) {
         let (prompt, cached, total, reasoning) = note.usage.map_or_else(
             || ("-".to_owned(), "-".to_owned(), "-".to_owned(), "-".to_owned()),
             |u| {
@@ -348,7 +384,7 @@ impl Orchestrator {
         );
         note!(
             "assist: kind={} model={} attempt={} forced={} outcome={} prompt={prompt} cached={cached} \
-             total={total} reasoning={reasoning} current_chars={} draft_chars={}",
+             total={total} reasoning={reasoning} current_chars={} draft_chars={}{}",
             note.kind.label(),
             note.template.model,
             note.attempt,
@@ -356,6 +392,7 @@ impl Orchestrator {
             note.outcome.label(),
             note.current_chars,
             note.draft_chars,
+            note.files.map_or_else(String::new, |n| format!(" files={n}")),
         );
         // 使用量が分からない失敗（HTTP の失敗など）は数字を捏造しない — 行だけ。
         let Some(usage) = note.usage else {

@@ -45,6 +45,7 @@ Fuseforks/
 │       │   │   ├── reply_text.rs    依頼主が読む結果の文（ask / plan / 判断役の結果と返信の本文。村の言語で書く）
 │       │   │   ├── judging.rs       判断役（judge_* の提示と中継・「試す」・一覧。Spec 62）
 │       │   │   ├── assist.rs        AI 下書き補助（生成役の呼び出し・判断役の検証の輪・記録。Spec 63）
+│       │   │   ├── assist_files.rs  スキルを複数ファイルで下書きする輪（既存ファイルを集める・最大 20 回・中止。Spec 89）
 │       │   │   ├── template_probe.rs モデルテンプレートの接続テスト（1 往復だけ呼ぶ・判定・ログの 1 行。Spec 68）
 │       │   │   └── context.rs       プロンプトに載る文脈（広場ログ・入退室）
 │       │   ├── compute.rs           ★ CPU バウンド処理と Tokio↔Rayon の橋渡し
@@ -62,6 +63,7 @@ Fuseforks/
 │       │   ├── skill_files.rs       スキルのフォルダの中のファイル（パスの規則・読みと編集の 2 つの解決・一覧 / 読む / 書く / 作る / 改名 / ごみ箱。テストは skill_files_test.rs。[Spec 85](specs/85_skill-file-editing.md)）
 │       │   ├── judge.rs             判断役の純機構（judge.toml の検査・条件式・規則の評価・有効の述語。[Spec 62](specs/62_judge-agents.md)）
 │       │   ├── assist.rs            AI 下書き補助の純機構（指針・文脈の 2 区画・submit_draft・振り分け・履歴の検査。[Spec 63](specs/63_ai-draft-assist.md)）
+│       │   ├── assist_files.rs      複数ファイルの下書きの純機構（write_file / finish_draft・受け取りの判定・集合の検査。[Spec 89](specs/89_skill-multi-file-draft.md)）
 │       │   ├── template_probe.rs    接続テストの純機構（定型文・判定・失敗の 10 分類・ログの 1 行。[Spec 68](specs/68_template-connection-test.md)）
 │       │   ├── attachment.rs        添付の検証・置き場・GC（純機構。種別は magic で判定）
 │       │   ├── secret.rs            秘密の保管（OS 資格情報ストア / テスト用の in-memory）

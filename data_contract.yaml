@@ -3376,7 +3376,11 @@ entities:
       中身を解釈せず逐語で保持し、次の呼び出しの history の末尾へ足して送り返す。
     fields:
       appended: ChatMessage[]       # 今回の利用者の発話 + コアが作ったメッセージ (不透明。ToolCall.extra を含む)
-      type: question | draft
+      type: question | draft | skillDraft
+                                    # skillDraft (Spec 89) = { appended, text, files: DraftFile[], notes, end: checked | rounds | cancelled | failed,
+                                    #   problems: String[], warnings: DraftWarning[], error: ErrorPayload | null }。checked 以外は検査していない
+                                    # DraftFile = { path, content, base: String | null }。base は見せた中身の指紋 (新規は null)
+                                    # DraftWarning = { kind: tooLong, path, chars } | { kind: unreferenced, path }
       text: String | null           # question では質問の本文 (必須)。draft では生成役が添えた本文
       content: String               # draft のみ。下書き
       notes: String | null          # draft のみ。submit_draft の notes (仮定・未確認点)
@@ -4841,6 +4845,7 @@ entities:
     # (steering_contract 凍結 4・10)。messageIds は取り込んだ発話の id (届いた順)、round は取り込んだ周 (1 始まり)。
     # 受け手は会話ペインの印 (メモリだけ)。発話そのものは届いた時点の messageSent が運んでいる
     messageSteered: { agentId, sessionId, messageIds, round }
+    assistProgress: { skill, round, path: String | null }   # Spec 89。呼び出しを始めるとき (path なし) と 1 ファイル受け取ったとき
   observability_rule: |
     ツール実行は会話ログに現れない (結果はプロンプトの中で消える)。
     toolInvoked を出すのは、黙って副作用だけ起きる状態を作らないため。
@@ -7822,7 +7827,8 @@ conversation_termination:
     使用量を対象の個体の累計へ積む / 固有スキルを付けたまま呼ぶ
 
 
-    Spec 89 改訂 (2026-12-27 P0 凍結。**着地は P1〜P3。それまで実装は上の 1〜12 のまま**):
+    Spec 89 改訂 (2026-12-27 P0 凍結・同日 P1 でコアに着地。**AssistRequest.files がある要求だけこの節に従い、無い要求は 1〜12 のまま** —
+    画面 (P2) が切り替わったら旧い経路を外す):
       S89-1. **スキルだけ、道具を write_file { path, content } と finish_draft { notes? } の 2 本にする** (5 を覆す)。
          引数は平らな文字列だけで配列を使わない。soul と judge は submit_draft のまま、要求も 1 バイトも変えない。
          削除・改名の道具は持たない
@@ -7833,13 +7839,13 @@ conversation_termination:
          3 を超えても受け取る (P0: 告げないと 1 応答 14,559 トークンに達した)
       S89-4. 検査: SKILL.md が skills::parse を通る / パスが split_relative + check_new_name を通り大小だけ違う兄弟が無い /
          SKILL.md が指す references/ assets/ scripts/ のファイルが集合かディスクにある / 1 ファイル 2 MiB・12 ファイル・
-         合計 200,000 字まで。落ちたら理由を返して直させる (finish_draft は最大 3 回)。12,000 字を超えるファイルと、
+         合計 200,000 字まで。SKILL.md を書き直していなければ、始める前からあった問題は数えない。落ちたら理由を返して直させる (finish_draft は最大 3 回)。12,000 字を超えるファイルと、
          どこからも指されない付属ファイルは警告だけ
       S89-5. **本文を見せていない既存のファイルへの write_file は断る。** 見せるのは文字のファイルを合計 40,000 字まで
          (SKILL.md → パスの順)。SKILL.md は画面の current を使う。入り切らないものはパスと大きさだけ
       S89-6. 集合は画面が持って毎回送り返し (状態を持たない凍結 4 は不変)、コアは毎回検査し直す
       S89-7. **保存は人が選んだファイルだけを、既存の write_skill_file で書く** (1 の「流し込むだけ」をスキルについて覆す。
-         新しい書き込み経路は作らない)。expected は会話を始めたときの指紋 (新規は absent)。付属 → SKILL.md の順
+         新しい書き込み経路は作らない)。expected はその下書きを書いたときに見せた中身の指紋 = DraftFile.base (新規は absent)。付属 → SKILL.md の順
       S89-8. 1 回の依頼で LLM を呼ぶのは最大 20 回。中止は周の境目で効く。上限・中止・出力の上限・失敗のどれでも、
          受け取ったファイルを未検査の印つきで返す
       S89-9. forceDraft は最初の 1 回だけ Specific("write_file")。強制できないワイヤは 6 のまま

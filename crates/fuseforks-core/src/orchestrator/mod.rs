@@ -61,6 +61,7 @@ mod judging;
 
 // AI による下書き補助（Spec 63）。
 mod assist;
+mod assist_files;
 // モデルテンプレートの接続テスト（Spec 68）。
 mod template_probe;
 pub use judging::JudgeTrial;
@@ -529,6 +530,8 @@ struct Shared {
     /// **コアは HTTP を知らない**（[`crate::prune`] も同じ）。ここが trait なのは、
     /// 結合テストが偽の採点器で圧縮の経路を丸ごと試せるようにするため。
     paragraph_scorer: tokio::sync::RwLock<Option<Arc<dyn crate::prune::ParagraphScorer>>>,
+    /// 走っている複数ファイルの下書き（Spec 89。鍵 = スキルの名前）。中止の合図はここから届く。
+    assist_cancels: std::sync::Mutex<HashMap<String, tokio_util::sync::CancellationToken>>,
     /// 判断モデル（Spec 62 D11）。**`None` のとき判断役は全部無効**（ツールが生えない）。
     /// GUI 層が Spec 59 と同じ鍵から組んで差し込む。
     judge: tokio::sync::RwLock<Option<Arc<dyn crate::judge::Judge>>>,

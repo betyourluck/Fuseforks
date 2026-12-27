@@ -61,6 +61,7 @@
 //! ```
 
 pub mod assist;
+pub mod assist_files;
 pub mod attachment;
 pub mod blackboard;
 pub mod budget;

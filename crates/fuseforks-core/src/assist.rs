@@ -88,6 +88,11 @@ pub struct AssistRequest {
     /// 編集中の本文（未保存の変更を含む）。**フロントから受け取る唯一の本文**（D7）。
     #[serde(default)]
     pub current: String,
+    /// 複数ファイルの下書き（Spec 89）。**`Some` ならスキルを `write_file` / `finish_draft` で作る**
+    /// 経路へ入り、`None` なら `submit_draft` 1 本のまま。中身はこれまでに受け取った集合で、
+    /// 画面が持って毎回送り返す（コアは毎回検査し直す）。
+    #[serde(default)]
+    pub files: Option<Vec<crate::assist_files::DraftFile>>,
 }
 
 /// 判断役の下書きの検査結果（D4 / D8）。**判別共用体 1 つ** — `valid` と理由を別々の欄に
@@ -146,6 +151,26 @@ pub enum AssistReply {
         validation: Option<AssistValidation>,
         /// 検証の輪の回数（Soul は 1）。
         attempts: u32,
+    },
+    /// 生成役がスキルのファイルを書いた（Spec 89）。
+    #[serde(rename_all = "camelCase")]
+    SkillDraft {
+        /// 同上。
+        appended: Vec<ChatMessage>,
+        /// 生成役が添えた本文。
+        text: Option<String>,
+        /// 集合の全体（前から持っていた分を含む）。次の要求の `files` にそのまま入れる。
+        files: Vec<crate::assist_files::DraftFile>,
+        /// `finish_draft` の `notes`（仮定・未確認点）。
+        notes: Option<String>,
+        /// どう終わったか。`checked` 以外は**検査していない**。
+        end: crate::assist_files::DraftEnd,
+        /// 検査に落ちたまま返すときの理由（村の言語）。通った・検査していないなら空。
+        problems: Vec<String>,
+        /// 保存を止めない注意。検査していないなら空。
+        warnings: Vec<crate::assist_files::DraftWarning>,
+        /// `end` が `failed` のときの失敗。
+        error: Option<crate::error::ErrorPayload>,
     },
 }
 
@@ -289,6 +314,14 @@ pub fn force_supported(provider: Provider) -> bool {
 /// # Errors
 /// 崩れている場所と理由（画面に出す文ではなく、`CoreError` の理由）。
 pub fn check_history(history: &[ChatMessage]) -> Result<(), String> {
+    check_history_for(history, &[SUBMIT_DRAFT])
+}
+
+/// [`check_history`] の、提示した道具を渡す形（Spec 89 — スキルの複数ファイルは道具が 2 本）。
+///
+/// # Errors
+/// 同上。
+pub fn check_history_for(history: &[ChatMessage], tools: &[&str]) -> Result<(), String> {
     let mut pending: Vec<String> = Vec::new();
     for (i, message) in history.iter().enumerate() {
         if !message.attachments.is_empty() {
@@ -312,7 +345,7 @@ pub fn check_history(history: &[ChatMessage]) -> Result<(), String> {
                     return Err(format!("history[{i}]: assistant がツール結果の欄を持っています"));
                 }
                 for call in &message.tool_calls {
-                    if call.name != SUBMIT_DRAFT {
+                    if !tools.contains(&call.name.as_str()) {
                         return Err(format!("history[{i}]: 提示していないツール `{}` の呼び出しです", call.name));
                     }
                     pending.push(call.id.clone());
@@ -420,6 +453,12 @@ pub fn compose_system(kind: AssistKind, language: Language, context: &AssistCont
     out
 }
 
+/// スキルを複数ファイルで作るときの安定部（Spec 89 D5）。単独の `SKILL.md` の指針と本文を共有する。
+#[must_use]
+pub fn compose_skill_files_system(language: Language, context: &AssistContext) -> String {
+    [files_common_guide(language).to_owned(), skill_files_guide(language), facts(language, context)].join("\n\n")
+}
+
 /// 「利用者が書いたもの」の区画の見出し付きブロック（D7）。**空なら `None`**（区画ごと出さない）。
 ///
 /// 安定部の後ろ（別の system メッセージ）に置く。編集中の本文は呼び出しの間で
@@ -479,6 +518,102 @@ by interviewing them. The user reads your draft before saving it. You never save
     }
 }
 
+/// スキルの指針のうち、単独の `SKILL.md` と複数ファイルで同じ部分。
+const SKILL_GUIDE_JA: &str = "\
+スキルは、サーヴァントが**必要な場面でだけ**読む手順書です。プロンプトに常に入るのは前付けの `name` と `description` の 1 行だけで、\
+本文はサーヴァントが skill ツールで読んだときに初めて渡ります。**保存の検査はアプリが行います。** 落ちた下書きは理由つきで返るので、直して出し直してください。
+
+## ファイルの形
+- 先頭に `---` で囲んだ前付け（YAML）、その後ろに Markdown の本文。
+- `name`: 下の「スキルの名前」と**同じ文字列**（1〜64 字・小文字の英字と数字とハイフン）。
+- `description`: **何をするスキルか、いつ使うか**を書く（1〜1024 字）。サーヴァントはこの 1 行だけを見て使うかを決めるので、\
+使う場面が分かる語（対象・きっかけ）を入れてください。
+- 任意: `disable-model-invocation: true` — 副作用のある手順（投稿・送信・削除など）で、利用者が `/名前` で呼んだときだけ使わせたいとき。
+- 本文は 500 行未満。手順は番号つきで、判断の分かれ目と終わったときに何を返すかを書いてください。
+- 本文の `$ARGUMENTS` は、利用者が `/名前 引数` で呼んだときの引数に置き換わります。
+
+## この村で効かないもの
+- `` !`command` `` は実行されません（文字のまま渡ります）。コマンドが要る手順は、サーヴァントが run ツールで実行するように書いてください（許可は利用者が決めます）。
+- `allowed-tools` / `context` / `agent` は読みません。書かないでください。
+";
+const SKILL_GUIDE_EN: &str = "\
+A skill is a procedure servants read **only when the situation calls for it**. Only one line — the frontmatter `name` and `description` — is always in the prompt; \
+the body reaches a servant only when it reads it with the skill tool. **The app checks the file before saving.** A draft that fails comes back with the reason; fix it and submit again.
+
+## File shape
+- Frontmatter (YAML) enclosed in `---` at the top, then a Markdown body.
+- `name`: **the same string** as \"the skill name\" below (1-64 characters of lowercase letters, digits and hyphens).
+- `description`: **what the skill does and when to use it** (1-1024 characters). Servants decide whether to use it from this line alone, \
+so include words that identify the situation (the subject, the trigger).
+- Optional: `disable-model-invocation: true` — for procedures with side effects (posting, sending, deleting) that should run only when the user calls `/name`.
+- Keep the body under 500 lines. Number the steps, and state the decision points and what to return when done.
+- `$ARGUMENTS` in the body is replaced with the arguments when the user calls `/name arguments`.
+
+## What does not work in this village
+- `` !`command` `` is not executed (it is passed as text). If a step needs a command, write it so the servant runs it with the run tool (the user decides what is allowed).
+- `allowed-tools` / `context` / `agent` are not read. Do not write them.
+";
+
+fn files_common_guide(language: Language) -> &'static str {
+    match language {
+        Language::Ja => "\
+# あなたの役目
+あなたは Fuseforks（複数の AI サーヴァントが協働するデスクトップアプリ）のスキルを、\
+利用者とのヒアリングで作る補助役です。書いたファイルは利用者が読んでから保存します。あなたが保存することはありません。
+
+# 進め方
+- 最初の発話から分かることは訊かないでください。訊くときは 1 回に 3 つまでにしてください。
+- 足りたと判断したら、まず作るファイルの一覧（パスと役目を 1 行ずつ）を本文で見せ、利用者の返事を待ってください。
+- 返事が来たら、ツール write_file で 1 ファイルずつ全文を書き、全部書き終えたら finish_draft を呼んでください。**ファイルの中身は必ず write_file で出し、本文には書かないでください。**
+- 1 回の応答で書くのは 3 ファイルまでにしてください（途中で切れるのを防ぐため）。残りは次の応答で続けてください。
+- 仮定したこと・利用者に確かめたいことは finish_draft の notes に書いてください（ファイルには入れない）。
+- 「スキルに今あるファイル」がある場合は、書き直しではなく改稿として扱い、残すべき部分は残してください。
+- 直しを頼まれたら、変わるファイルだけを write_file で全文書き直し、finish_draft を呼んでください。変わらないファイルは書かないでください。直しでは一覧の確認は要りません。
+- ファイルの削除と改名はできません。要らなくなったファイルがあれば notes に書いてください。
+- 本文は日本語で書いてください。ただし利用者が会話の中で別の言語を指定したら、それに従ってください。",
+        Language::En => "\
+# Your role
+You help the user build a skill for Fuseforks (a desktop app where several AI servants work together) \
+by interviewing them. The user reads your files before saving them. You never save anything yourself.
+
+# How to proceed
+- Do not ask about things the first message already tells you. Ask at most 3 questions at a time.
+- Once you have enough, first show the list of files you will write (one line each: path and purpose) in your message, and wait for the user's reply.
+- After the reply, write each file in full with the write_file tool, and call finish_draft once everything is written. **Always deliver file contents through write_file, never in your message text.**
+- Write at most 3 files per response (so that it is not cut off). Continue with the rest in the next response.
+- Put assumptions and points to confirm in the notes of finish_draft (not in any file).
+- If there are \"Files the skill has now\", treat the task as a revision, not a rewrite, and keep what should stay.
+- When asked for changes, rewrite only the files that change, in full, with write_file, then call finish_draft. Do not write files that stay the same. You do not need to confirm the list for a revision.
+- You cannot delete or rename files. If a file is no longer needed, say so in the notes.
+- Write in English, unless the user asks for another language in the conversation.",
+    }
+}
+
+/// スキルのフォルダの指針。村の事情（書けない場所・読める長さ）は、2026-12-27 に利用者のスキル 2 つを
+/// 手で直したときのつまずきから来ている（Spec 89「現況」）。
+fn skill_files_guide(language: Language) -> String {
+    match language {
+        Language::Ja => ["# 作るもの: スキルのフォルダ（SKILL.md と付属のファイル — Agent Skills の形）\n", SKILL_GUIDE_JA, "\
+\n## 付属のファイル
+- `references/` = 必要なときに読む資料、`assets/` = ひな形、`scripts/` = 実行するもの。SKILL.md には手順と、いつどれを読むかを書いてください。小さなスキルなら SKILL.md だけで構いません。
+- SKILL.md から指すファイルは、必ず一緒に書いてください。
+- **サーヴァントはスキルのフォルダへ書けません**（skill ツールは読むだけ・file ツールは作業フォルダの中だけ）。書き換え続ける記録は作業フォルダに置き、\
+スキルには見本だけを `-sample` か `-template` の付いた名前で入れてください。
+- 作業フォルダは複数のサーヴァントが共有します。記録の置き場所は「自分のフォルダ」で書き、フォルダ名は表示名と違うことがあると添えてください。
+- サーヴァントが一度に読めるのは 1 ファイルの先頭 12,000 字までです。file の append はファイルの末尾にだけ足せます。途中へ足すのは sd です。
+- `scripts/` は置いただけでは動きません。run で実行するには利用者の許可が要ります。使う言語を利用者に確かめてください。"].concat(),
+        Language::En => ["# What to write: a skill folder (SKILL.md and its bundled files — the Agent Skills format)\n", SKILL_GUIDE_EN, "\
+\n## Bundled files
+- `references/` = material to read when needed, `assets/` = templates, `scripts/` = things to run. SKILL.md holds the procedure and says when to read which file. A small skill can be SKILL.md alone.
+- Always write every file that SKILL.md refers to.
+- **Servants cannot write into the skill folder** (the skill tool only reads; the file tool works only inside the working folder). Keep records that keep changing in the working folder, \
+and put only a sample in the skill, with `-sample` or `-template` in its name.
+- The working folder is shared by several servants. Describe where records go as \"your own folder\", and add that the folder name may differ from the display name.
+- A servant can read only the first 12,000 characters of a file at a time. The append of the file tool adds only at the end of a file; use sd to insert in the middle.
+- `scripts/` do nothing by just being there. Running them with run needs the user's permission. Ask the user which language to use."].concat(),
+    }
+}
+
 fn kind_guide(kind: AssistKind, language: Language) -> String {
     match (kind, language) {
         (AssistKind::Soul, Language::Ja) => "\
@@ -497,42 +632,18 @@ fn kind_guide(kind: AssistKind, language: Language) -> String {
 - **Name only the tools you were given, and never assume tools the servant does not have.** When only an MCP server name is given (not connected), describe what the server is for instead of guessing function names.
 - Do not write long procedures used only in particular situations (those belong in a skill).
 - The whole file goes into the system prompt on every turn, so keep it short. Do not write frontmatter.".to_owned(),
-        (AssistKind::Skill, Language::Ja) => "\
-# 作るもの: SKILL.md（村で共有するスキル — Agent Skills の形）
-スキルは、サーヴァントが**必要な場面でだけ**読む手順書です。プロンプトに常に入るのは前付けの `name` と `description` の 1 行だけで、\
-本文はサーヴァントが skill ツールで読んだときに初めて渡ります。**保存の検査はアプリが行います。** 落ちた下書きは理由つきで返るので、直して出し直してください。
-
-## ファイルの形
-- 先頭に `---` で囲んだ前付け（YAML）、その後ろに Markdown の本文。
-- `name`: 下の「スキルの名前」と**同じ文字列**（1〜64 字・小文字の英字と数字とハイフン）。
-- `description`: **何をするスキルか、いつ使うか**を書く（1〜1024 字）。サーヴァントはこの 1 行だけを見て使うかを決めるので、\
-使う場面が分かる語（対象・きっかけ）を入れてください。
-- 任意: `disable-model-invocation: true` — 副作用のある手順（投稿・送信・削除など）で、利用者が `/名前` で呼んだときだけ使わせたいとき。
-- 本文は 500 行未満。手順は番号つきで、判断の分かれ目と終わったときに何を返すかを書いてください。
-- 本文の `$ARGUMENTS` は、利用者が `/名前 引数` で呼んだときの引数に置き換わります。
-
-## この村で効かないもの
-- `` !`command` `` は実行されません（文字のまま渡ります）。コマンドが要る手順は、サーヴァントが run ツールで実行するように書いてください（許可は利用者が決めます）。
-- `allowed-tools` / `context` / `agent` は読みません。書かないでください。
-- 付属のファイル（scripts/ など）は、このダイアログでは作れません。本文から参照するなら、利用者が置くファイルとして notes に書いてください。".to_owned(),
-        (AssistKind::Skill, Language::En) => "\
-# What to write: SKILL.md (a skill shared by the village — the Agent Skills format)
-A skill is a procedure servants read **only when the situation calls for it**. Only one line — the frontmatter `name` and `description` — is always in the prompt; \
-the body reaches a servant only when it reads it with the skill tool. **The app checks the file before saving.** A draft that fails comes back with the reason; fix it and submit again.
-
-## File shape
-- Frontmatter (YAML) enclosed in `---` at the top, then a Markdown body.
-- `name`: **the same string** as \"the skill name\" below (1-64 characters of lowercase letters, digits and hyphens).
-- `description`: **what the skill does and when to use it** (1-1024 characters). Servants decide whether to use it from this line alone, \
-so include words that identify the situation (the subject, the trigger).
-- Optional: `disable-model-invocation: true` — for procedures with side effects (posting, sending, deleting) that should run only when the user calls `/name`.
-- Keep the body under 500 lines. Number the steps, and state the decision points and what to return when done.
-- `$ARGUMENTS` in the body is replaced with the arguments when the user calls `/name arguments`.
-
-## What does not work in this village
-- `` !`command` `` is not executed (it is passed as text). If a step needs a command, write it so the servant runs it with the run tool (the user decides what is allowed).
-- `allowed-tools` / `context` / `agent` are not read. Do not write them.
-- Bundled files (scripts/ and so on) cannot be created here. If the body refers to one, list it in the notes as a file the user must add.".to_owned(),
+        (AssistKind::Skill, Language::Ja) => [
+            "# 作るもの: SKILL.md（村で共有するスキル — Agent Skills の形）\n",
+            SKILL_GUIDE_JA,
+            "- 付属のファイル（scripts/ など）は、このダイアログでは作れません。本文から参照するなら、利用者が置くファイルとして notes に書いてください。",
+        ]
+        .concat(),
+        (AssistKind::Skill, Language::En) => [
+            "# What to write: SKILL.md (a skill shared by the village — the Agent Skills format)\n",
+            SKILL_GUIDE_EN,
+            "- Bundled files (scripts/ and so on) cannot be created here. If the body refers to one, list it in the notes as a file the user must add.",
+        ]
+        .concat(),
         (AssistKind::Judge, language) => judge_guide(language),
     }
 }
