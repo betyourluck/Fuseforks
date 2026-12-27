@@ -36,6 +36,17 @@ describe("日本語・中国語の中の強調", () => {
     expect(strong("前**「（**甲**）")).toEqual(["甲"]);
   });
 
+  it("記号に挟まれた `**` も、句読点の前では太字を始めない", () => {
+    expect(strong("FCF**-5億（予想）**、純利益**-151億**でした")).toEqual(["-151億"]);
+  });
+
+  it("半角の記号で始まる語も太字にできる", () => {
+    expect(strong("この**.env**を編集")).toEqual([".env"]);
+    expect(strong("CSSの**!important**を使う")).toEqual(["!important"]);
+    expect(strong("擬似クラス**:root**に書く")).toEqual([":root"]);
+    expect(strong("Rustの**?演算子**を使う")).toEqual(["?演算子"]);
+  });
+
   it("斜体・取り消し線・入れ子にも効き、平文にも記号が残らない", () => {
     expect(renderMarkdown("これは*「斜体」*です")).toContain("<em>「斜体」</em>");
     expect(renderMarkdown("これは~~「旧版」~~です")).toContain("<s>「旧版」</s>");

@@ -7,8 +7,9 @@
  *
  * 規則は 1 つ: **両隣が空白でなく、どちらかが CJK の文字か記号なら、開きにも閉じにもなれる。**
  * どちらになるかは対応する相手の有無で決まる（markdown-it の `balance_pairs`）。
- * ただし、直後が閉じる側の記号（`億**、`）や直前が開く側の記号（`（**甲`）なら標準のまま（向きがもう
- * 決まっている。両方にすると、手前の `**` が開けなかったときに次の `**` と組になり、違う所が太字になる）。
+ * ただし、直後が閉じる側の記号（`億**、`）なら閉じるだけ、直前が開く側の記号（`（**甲`）なら開くだけ
+ * （両方にすると、手前の `**` が開けなかったときに次の `**` と組になり、違う所が太字になる。標準に任せても、
+ * `）**、` のように記号に挟まれた `**` は両方になる）。
  * 空白の隣・CJK を含まない文・`_`（`snake_case` を壊さない）は標準の規則のまま。
  */
 import type MarkdownIt from "markdown-it";
@@ -16,8 +17,9 @@ import type MarkdownIt from "markdown-it";
 /** CJK の文字（`ー` `「` `。` など複数の文字体系で共有するものを含む）と、全角の記号・英数字。 */
 const CJK = /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\p{scx=Hangul}\p{scx=Bopomofo}\u3000-\u303f\uff00-\uffef]/u;
 
-/** この字の前の `**` は閉じるだけ・この字の後の `**` は開くだけ。 */
-const CLOSING = /[、。，．！？：；）］｝」』】〉》〕”’,.!?:;)\]}]/;
+/** この字の前の `**` は閉じるだけ。半角の `.` `!` `?` `:` は語の先頭にも来る（`.env` `:root`）ので入れない。 */
+const CLOSING = /[、。，．！？：；）］｝」』】〉》〕”’,;)\]}]/;
+/** この字の後の `**` は開くだけ。 */
 const OPENING = /[（［｛「『【〈《〔“‘([{]/;
 
 export function markdownEmphasis(md: MarkdownIt): void {
@@ -36,8 +38,9 @@ export function markdownEmphasis(md: MarkdownIt): void {
       const next = String.fromCodePoint(this.src.codePointAt(end) ?? 0x20);
       if (isWhiteSpace(last.charCodeAt(0)) || isWhiteSpace(next.charCodeAt(0))) return scanned;
       if (!CJK.test(last) && !CJK.test(next)) return scanned;
-      if (CLOSING.test(next) || OPENING.test(last)) return scanned;
-      return { ...scanned, can_open: true, can_close: true };
+      const closes = CLOSING.test(next);
+      const opens = OPENING.test(last);
+      return { ...scanned, can_open: opens || !closes, can_close: closes || !opens };
     }
   };
 }
