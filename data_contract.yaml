@@ -7747,7 +7747,7 @@ conversation_termination:
 
     不変条件:
       1. **書き込みの経路を増やさない。** 下書きは編集中の本文へ流し込むだけで、保存は既存の
-         保存ボタン / Ctrl+S (writeConfig / saveJudgeFile) が人の操作で行う。自動保存は無い
+         保存ボタン / Ctrl+S (writeConfig / saveJudgeFile) が人の操作で行う。自動保存は無い (**スキルだけは S89-7** — 選んだものをパネルが保存する)
       2. **入口は 3 箇所だけ** — MarkdownEditor の SKILL / Construct タブ (editable のとき) と
          JudgeDialog。Memory / mcp.json / run.json / 条例 / 役職の Construct には無い。
          **村の会話 (サーヴァントへの依頼) から作らせない** — 書き込み先が file の囲いの外で、
@@ -7763,7 +7763,7 @@ conversation_termination:
          履歴の**形だけ**を検査する (役割 / 最後が user / ツール結果が直前の呼び出しと対) — 崩れて
          いれば送らずに拒否。P0 実測: 7 ワイヤすべてで JSON 往復後の ChatMessage は元と == で、
          2 周目も submit_draft で下書きを縮めた
-      5. **質問と下書きは型で分ける。** 提示するツールは submit_draft { content, notes? } の 1 本。
+      5. **質問と下書きは型で分ける。** 提示するツールは submit_draft { content, notes? } の 1 本 (スキルは S89-1)。
          呼び出しがあれば下書き / 無く本文があれば質問 / 両方なら下書き / どちらも無ければ empty。
          本文の目印で分けない (Spec 08 の凍結と同じ理由)。下書きの呼び出しには**コアがツール結果を
          必ず対で付ける** (村の言語の定型文。検査に落ちたら理由)

@@ -162,6 +162,7 @@ Fuseforks/
             ├── lib/judges.ts        judge ids (derived across both lists), status text, the map's dashed lines, following a group's visibility (pure; Spec 62)
             ├── lib/imageGenSettings.ts the image-generation settings page's rules (building the saved config, unsaved edits, the connection-check gate; pure; Spec 76)
             ├── lib/assist.ts        AI drafting: picking the template, the before-apply difference (pure; Spec 63)
+            ├── lib/skillDraft.ts    Skill drafts: line diff, selection, save order, undo, progress (pure functions; Spec 89)
             ├── lib/templateDraft.ts Whether a model template draft differs from the saved one (pure; the connection test's gate)
             ├── lib/templateProbe.ts Connection test button gate, result tone and dictionary keys (pure; Spec 68)
             ├── lib/localModels.ts   Local models: recommended list, values of the created template, failure dictionary keys (pure; Spec 86)
@@ -224,7 +225,8 @@ Fuseforks/
                 ├── SoulMigrationCard.vue              The Soul.md migration notice in the servant settings (shown only while the old Construct.md / SKILL.md remain)
                 ├── GroupDialog.vue                    Modal: create / rename / delete groups ([Spec 51](specs/51_agent-groups.md))
                 ├── JudgeList.vue / JudgeDialog.vue    Left: the Judges list / Modal: editing judge.toml and "Try" (Spec 62)
-                ├── AssistPanel.vue                    Modal: drafting with AI (from the Soul.md / skill / judge.toml editors; Spec 63, 83)
+                ├── AssistPanel.vue                    Modal: drafting with AI (from the Soul.md / judge.toml editors; Spec 63, 83)
+                ├── SkillAssistPanel.vue               Modal: drafting a skill with AI (diffs of several files, save the chosen ones, stop; Spec 89)
                 ├── McpSecretsButton.vue / McpSecretsDialog.vue   Modal: MCP secret values (from the shared MCP dialog and a servant's mcp.json tab)
                 ├── McpOAuthControls.vue      OAuth in an MCP status row (Authorize / Cancel / Revoke authorization)
                 ├── CommandApprovalDialog.vue          Modal: command approval (waiting `pending` requests)
@@ -287,7 +289,7 @@ The bridge is established via `compute::spawn_rayon` using a `oneshot` channel, 
 | Modal | Agent settings + configuration file editing (via the settings button on agent cards) | **Opened occasionally** |
 | Modal | Model template management (from the agent list header) | Opened occasionally |
 | Modal | Judge editor and "Try" (from the pencil on a row under "Judges" on the left, or a diamond node in Kizuna; [Spec 62](specs/62_judge-agents.md)) | Opened occasionally |
-| Modal | Drafting with AI (from "Draft with AI" on the Soul.md tab of the servant settings, in the skill dialog and in the judge editor; [Spec 63](specs/63_ai-draft-assist.md)). **It does not save** — save an applied draft with the save button of the screen you came from | Opened occasionally |
+| Modal | Drafting with AI (from "Draft with AI" on the Soul.md tab of the servant settings, in the skill dialog and in the judge editor; [Spec 63](specs/63_ai-draft-assist.md)). For Soul.md and judges **it does not save** — save an applied draft with the save button of the screen you came from. For a skill you review the diffs and save the files you choose here ([Spec 89](specs/89_skill-multi-file-draft.md)) | Opened occasionally |
 | Modal | Role list, add, edit, and delete (from "Roles" in the title bar, [Spec 14](specs/14_role-label.md)) | Opened occasionally |
 | Modal | Skill list, create, import, edit the files inside, and delete (from "Skills" in the title bar, [Spec 83](specs/83_soul-and-skills.md), [Spec 85](specs/85_skill-file-editing.md)) | Opened occasionally |
 | Modal | Command approval (from "Commands" in the title bar, [Spec 20](specs/20_command-approval.md)) | Opened occasionally |
@@ -1090,21 +1092,21 @@ positions** (older versions drop unknown IDs from connections and positions). Th
 
 ### Drafting with AI ([Spec 63](specs/63_ai-draft-assist.md))
 
-**Write one line about what you want**, and an AI asks questions and drafts a servant's Soul.md, a skill's
-SKILL.md or a judge's `judge.toml`. The entry is "Draft with AI" on the Soul.md tab of the servant settings,
+**Write one line about what you want**, and an AI asks questions and drafts a servant's Soul.md, a skill
+(SKILL.md and its bundled files) or a judge's `judge.toml`. The entry is "Draft with AI" on the Soul.md tab of the servant settings,
 in the skill dialog and in the judge editor (before Spec 83 the targets were a servant's SKILL.md / Construct.md).
 
-**The draft only goes into the text you are editing; nothing is saved.** Save it with the save button of
+**A Soul.md or judge draft only goes into the text you are editing; nothing is saved** (skills are covered below). Save it with the save button of
 the screen you came from (no new write path). Before applying you see the character counts and how many
 lines are added and removed; after applying, "Undo apply" reverts once.
 
 - **Pick the model in the panel** (the last choice is remembered on this machine). Templates that don't
-  use tools can't be picked — the draft comes back as a tool call (`submit_draft`). **The template's
+  use tools can't be picked — the draft comes back as a tool call (`submit_draft`; for skills, `write_file` and `finish_draft`). **The template's
   provider skills such as search are turned off** (leaving them on pays for search definitions and the
   pro mode that are never used)
 - **The drafter has no personality and no conversation history.** It gets a writing guide per kind and
   facts the app collected — for Soul.md: the target's name, its tools (MCP tool names when connected,
-  server names otherwise) and its connections; for a skill: the skill's name, the built-in tool names, and
+  server names otherwise) and its connections; for a skill: the skill's name and current files, the built-in tool names, and
   the names and descriptions of the village's other skills (so they don't overlap); for a judge: the ids,
   display names and roles of the servants it can route to. **Memory, the ordinance and the conversation
   log are not sent**
@@ -1112,9 +1114,9 @@ lines are added and removed; after applying, "Undo apply" reverts once.
   rather than a role label. **A skill is written in the Agent Skills form** (frontmatter `name` and a
   `description` of what it does and when to use it, then the body), without syntax this village ignores
   (`` !`command` ``, `allowed-tools` and so on)
-- **Skill and judge drafts go through the same check as saving.** If it fails, the reason goes back and the
+- **Judge drafts go through the same check as saving.** If it fails, the reason goes back and the
   drafter tries again, up to 3 times; if all fail, the draft is shown with the reason (you can apply it,
-  but it can't be saved as is). For a judge, the existing "Try" confirms it after applying
+  but it can't be saved as is). The existing "Try" confirms it after applying
 - "Draft now" asks for a draft with what is known so far (assumptions are noted). Anthropic and Meta
   endpoints can't force the tool call, so there the request is made in words only
 - **The conversation is not saved** (it disappears when closed). Tokens paid go into the "AI drafting"
@@ -1122,6 +1124,30 @@ lines are added and removed; after applying, "Undo apply" reverts once.
   are not counted against the village budget (token limit) or the card totals** — it is your action, not
   the village's work
 - What is sent is defined in [`PRIVACY_en.md`](PRIVACY_en.md), section 4-1
+
+**A skill is drafted as several files at once, and you save the ones you choose right there** ([Spec 89](specs/89_skill-multi-file-draft.md)).
+"Draft with AI" is available whenever a skill is selected, whichever file is open.
+
+- **How it goes**: discuss → the drafter lists the files it will write and waits for your reply → it writes them in full, one
+  by one → check. For follow-ups such as "fix only the glossary", only the files that change are rewritten. **It never deletes
+  or renames files** (it tells you in words when a file is no longer needed)
+- **Change set**: the files appear on the right with a diff against the current contents; only the checked ones are saved
+- **Saving goes bundled files first, `SKILL.md` last.** If any bundled file can't be written, `SKILL.md` isn't either (so it
+  never points at missing files). A file changed elsewhere after the draft is not overwritten; "Compare with the current file"
+  lets you review the diff again and then save
+- **"Undo save"** works until the next draft arrives: changed files go back to their previous text, new files go to the trash,
+  and both return to the drafts. Files changed after saving are left alone
+- **Check**: the shape of `SKILL.md` (its name matches the folder) / whether the `references/`, `assets/` and `scripts/` files
+  it refers to exist / unusable paths. Failures are sent back to be fixed (up to 3 checks). You can still save a set that
+  fails; the skill list then shows the reason. Files over 12,000 characters and bundled files nothing refers to are only
+  noted. **File names containing hiragana are not covered by the missing-file check**, because they can't be told apart from
+  the surrounding text
+- **The drafter sees `SKILL.md` and the bundled text files that fit in 40,000 characters altogether.** For anything that
+  doesn't fit or isn't text it gets only the name and size, and **it can't overwrite a file whose contents it hasn't seen**
+- A set holds up to 12 files and 200,000 characters. One request calls the model at most 20 times
+- **"Stop" takes effect when the current response arrives** (that response is paid for either way). Whether stopped, failed or
+  at the limit, files already written are kept, unchecked. Closing the panel discards unsaved drafts along with the
+  conversation and stops a running request
 
 ### Layer 2: Mechanical Limits — Safety Net
 
@@ -2460,7 +2486,7 @@ The start and failure kinds were added later. The `turn` line existed **only on 
 
 **The same numbers are also kept in `sessions.redb` as `turn` records** (Spec 39; one record per turn, at all five exits). That is what the stats view (the bar chart icon in the bottom bar) reads: `fuseforks.log` rotates at 8 MB with one generation, while the records stay with the conversation. **Conversations from before this version have none** — a conversation without records shows "no records" rather than zeros.
 
-**AI drafting** ([Spec 63](specs/63_ai-draft-assist.md)) writes one `assist:` line and one `assist` record in `sessions.redb` (into the open conversation) per LLM call. The line reads `assist: kind=… model=… attempt=… forced=no|yes|fallback outcome=question|draft|invalid|draft_invalid|empty|failed …` and **never carries the conversation, the text being edited, or the draft** (only character counts). The stats view's "AI drafting" table reads the records. **Older versions (v0.3.7 or earlier) cannot read `assist` records** (an unknown kind fails the load). The app does not crash, but that conversation opens with an empty chat pane and no restored histories (a `WARN session store:` line), and the stats view's "all conversations" fails as a whole while any conversation holds one. **The records are not deleted** — reopening with a newer version reads them.
+**AI drafting** ([Spec 63](specs/63_ai-draft-assist.md)) writes one `assist:` line and one `assist` record in `sessions.redb` (into the open conversation) per LLM call. The line reads `assist: kind=… model=… attempt=… forced=no|yes|fallback outcome=question|draft|invalid|draft_invalid|empty|failed …` and **never carries the conversation, the text being edited, the draft, or file names** (only character counts, plus `files=<number written>` for skills). The stats view's "AI drafting" table reads the records. **Older versions (v0.3.7 or earlier) cannot read `assist` records** (an unknown kind fails the load). The app does not crash, but that conversation opens with an empty chat pane and no restored histories (a `WARN session store:` line), and the stats view's "all conversations" fails as a whole while any conversation holds one. **The records are not deleted** — reopening with a newer version reads them.
 
 **Records written up to `v0.1.9` carry no `cacheWrite` / `cacheWrite1h`** (added in Spec 40 P3). They read back as 0, but **that 0 means "never recorded", not "nothing was written"** — the screen folds the difference into the "fresh" bucket rather than claiming a breakdown it does not have.
 
@@ -2722,7 +2748,8 @@ goes into the prompt; the body is read when used.**
 - **The entry is "Skills" in the title bar** (right of "Roles"): create (a SKILL.md template from a name and
   description) / import from a folder (a Claude Code skill folder works as is; a duplicate name is refused) /
   edit the files inside (next item) / open the folder / delete (to the trash; the
-  confirmation names the servants using it) / draft with AI (while `SKILL.md` is open)
+  confirmation names the servants using it) / draft with AI (bundled files
+  included; see "Drafting with AI")
 - **The files inside a skill folder can be edited in the same dialog** ([Spec 85](specs/85_skill-file-editing.md)). Under the selected skill the
   list on the left shows its files (the root `SKILL.md` first), and each opens in the same editor on the right.
   "Add file" (write a relative path separated by "/", such as `references/vocab.md`; folders on the way are

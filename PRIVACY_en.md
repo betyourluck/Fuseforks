@@ -1,6 +1,6 @@
 # Privacy Policy — Outcasts Fuseforks
 
-**Last updated: 2026-12-22**
+**Last updated: 2026-12-28**
 
 日本語版: [PRIVACY.md](PRIVACY.md)
 
@@ -213,7 +213,10 @@ the model you picked in that panel.** It is sent only when you press send; openi
 sends nothing.
 
 - What you type in the panel, and the questions and drafts exchanged within it
-- The text you are editing (including unsaved changes)
+- For a persona (Soul.md) or judge draft: the text you are editing (including unsaved changes)
+- For a skill draft: **the files in that skill's folder** — the text of `SKILL.md`, the text of its bundled text
+  files (as many as fit in 40,000 characters altogether), and the name and size of every other file.
+  One request may be sent in up to 20 calls until the files are finished
 - Part of the target's settings — for a persona (Soul.md) draft: the target agent's name, its tool
   names (tool names of connected MCP servers included), and the names of the agents it is connected to;
   for a skill draft: the skill's name, the built-in tool names, and the names and descriptions of the
@@ -221,7 +224,8 @@ sends nothing.
 
 **Not sent:** memory (Memory.md), the shared rules (ordinance), and the conversation history.
 The exchange in the panel is not saved and disappears when you close it (only the token counts
-are kept in the conversation store).
+are kept in the conversation store). Files of a skill draft that you choose to save are written to that
+skill's folder.
 
 **Handling of transmitted data is governed by each provider's own privacy policy.**
 The developer of this app does not mediate that traffic and retains none of it.
@@ -437,7 +441,7 @@ tool names and result sizes, and errors.
 - Prompt bodies
 - Tool result bodies
 - Images returned by MCP tools (only the count, and the reasons for images that could not be passed on, are recorded)
-- The "Draft with AI" exchange and draft text (only character counts and token counts are recorded)
+- The "Draft with AI" exchange and draft text (only character counts, the number of files and token counts are recorded)
 - Image-generation prompts and images (only the provider, model, outcome class, elapsed time, byte count, whether it was
   saved, and any cost fields the provider returned are recorded)
 - The path and query of URLs fetched with `fetch`, and the text retrieved (only the host name and the status, byte count,
