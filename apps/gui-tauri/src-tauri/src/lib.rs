@@ -205,6 +205,7 @@ pub fn run() {
             commands::save_judge_file,
             commands::try_judge,
             commands::assist_draft,
+            commands::cancel_assist_draft,
             // 設定ファイル
             commands::read_agent_config,
             commands::list_legacy_soul_files,

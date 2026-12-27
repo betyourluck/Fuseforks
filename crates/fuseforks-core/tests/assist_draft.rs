@@ -23,7 +23,7 @@ fn request(kind: AssistKind, id: &str, history: Vec<ChatMessage>, input: Option<
         input: input.map(str::to_owned),
         force_draft: false,
         current: String::new(),
-        files: None,
+        files: vec![],
     }
 }
 
@@ -170,13 +170,10 @@ async fn the_context_carries_neither_the_saved_soul_nor_memory_nor_the_ordinance
     assert!(!all.contains("ORDINANCE-MARKER"), "条例は渡さない");
 }
 
-/// スキルの下書き（Spec 83 P3）: 1 回目が保存の検査に落ち（前付けの `name` がフォルダ名と違う）、
-/// 2 回目で通る。落ちた理由がツール結果で返り、村の他のスキルが事実として渡る。
+/// スキルの下書きは `submit_draft` を提示しない（Spec 89 — 道具は 2 本）。村の他のスキルが事実として渡る。
 #[tokio::test]
-async fn a_skill_draft_that_fails_the_check_is_retried_until_it_passes() {
-    const WRONG: &str = "---\nname: pdf-reader\ndescription: PDF を読む\n---\n\n# 手順\n";
-    const RIGHT: &str = "---\nname: pdf\ndescription: PDF を読むとき\n---\n\n# 手順\n1. 開く\n";
-    let v = village("skill-retry", vec![draft("c1", WRONG), draft("c2", RIGHT)]).await;
+async fn a_skill_is_drafted_with_the_file_tools_and_knows_the_other_skills() {
+    let v = village("skill-tools", vec![question("一覧です")]).await;
     v.orchestrator.create_skill("pdf", "PDF を読む").await.unwrap();
     v.orchestrator.create_skill("deploy", "本番へ出す").await.unwrap();
     let reply = v
@@ -184,21 +181,16 @@ async fn a_skill_draft_that_fails_the_check_is_retried_until_it_passes() {
         .assist_draft(request(AssistKind::Skill, "pdf", vec![], Some("PDF の手順を")))
         .await
         .unwrap();
-    let AssistReply::Draft { content, validation, attempts, .. } = &reply else { panic!("{reply:?}") };
-    assert_eq!((content.as_str(), *attempts), (RIGHT, 2));
-    assert_eq!(*validation, Some(AssistValidation::Valid));
+    assert!(matches!(reply, AssistReply::Question { .. }), "{reply:?}");
 
-    let requests = v.requests.lock().unwrap().clone();
-    assert!(requests[0].messages[0].content.contains("deploy: 本番へ出す"), "他のスキルが事実として渡る");
-    assert!(!requests[0].messages[0].content.contains("- pdf: "), "自分自身は他のスキルに入れない");
-    assert!(requests[0].messages[0].content.contains("diff, fd, fetch"), "同梱ツールの名前を渡す（契約 14）");
-    let rejection = requests[1]
-        .messages
-        .iter()
-        .find(|m| m.role == Role::Tool && m.tool_call_id.as_deref() == Some("c1"))
-        .expect("1 回目の呼び出しに結果が対で付く");
-    assert!(rejection.content.contains("フォルダ名 `pdf`"), "{}", rejection.content);
-    assert_eq!(check_history(&appended(&reply)[1..]), Ok(()), "返す履歴は対が揃っている");
+    let sent = v.requests.lock().unwrap()[0].clone();
+    let tools: Vec<&str> = sent.tools.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(tools, ["write_file", "finish_draft"]);
+    let system = &sent.messages[0].content;
+    assert!(!system.contains(SUBMIT_DRAFT), "無い道具を名指ししない");
+    assert!(system.contains("deploy: 本番へ出す"), "他のスキルが事実として渡る");
+    assert!(!system.contains("- pdf: "), "自分自身は他のスキルに入れない");
+    assert!(system.contains("diff, fd, fetch"), "同梱ツールの名前を渡す（契約 14）");
 }
 
 /// 村に無いスキルの下書きは送る前に断る（1 回も呼ばない）。作る前の名前で頼む経路は作らない。

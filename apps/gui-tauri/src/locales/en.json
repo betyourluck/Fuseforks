@@ -873,7 +873,7 @@
   "assist": {
     "open": "Draft with AI",
     "title": {
-      "skill": "Draft SKILL.md (a skill) with AI",
+      "skill": "Draft a skill with AI",
       "judge": "Draft judge.toml with AI",
       "soul": "Draft Soul.md with AI"
     },
@@ -912,6 +912,45 @@
     "closeConfirmTitle": "Close the conversation?",
     "closeConfirmMessage": "This conversation is not saved and disappears when closed (an applied draft stays in the editor).",
     "closeConfirm": "Close"
+  },
+  "skillAssist": {
+    "description": "Describe the skill you want. The AI asks questions and drafts SKILL.md and its bundled files (references/ and so on). The changes appear on the right; review the diffs and save only the files you choose. It never deletes or renames files.",
+    "empty": "e.g. \"I want a skill for keeping a reading log\" or \"Make only the glossary more formal\"",
+    "sendNote": "Sending passes the conversation, the drafts, the text of this skill's files (about 40,000 characters in total) and the names and descriptions of your other skills to the provider of the selected model",
+    "wrote": "Wrote {count} file(s). Review them on the right.",
+    "wroteNone": "No files were written.",
+    "writing": "Writing… ({count} file(s), response {round})",
+    "cancel": "Stop",
+    "cancelling": "Stopping… (it stops when the current response arrives; files already written are kept)",
+    "noFiles": "No drafts yet. Files appear here as they are written.",
+    "choose": "Include \"{path}\" when saving",
+    "isNew": "New",
+    "isChanged": "Changed",
+    "stale": "This file was changed elsewhere after the draft was written. It cannot be saved as it is.",
+    "compareAgain": "Compare with the current file",
+    "held": "SKILL.md was not saved because a bundled file could not be saved.",
+    "end": {
+      "rounds": "Stopped at the limit on responses. The files were not checked. You can ask it to continue.",
+      "cancelled": "Stopped. The files were not checked. You can ask it to continue.",
+      "failed": "It failed partway. Only the files written so far are shown, and they were not checked."
+    },
+    "passed": "The files passed the check",
+    "problems": "The files did not pass the check. Ask for a fix, or save them and fix them yourself.",
+    "warn": {
+      "tooLong": "{path} is {chars} characters long. Servants can read only the first 12,000 characters at a time.",
+      "unreferenced": "No file mentions {path}, so servants may not notice it."
+    },
+    "noDiff": "No lines changed",
+    "gap": "… {count} unchanged line(s)",
+    "leftBehind": "SKILL.md refers to new files that are not selected: {paths}",
+    "saveNote": "Only the selected files are written to the skill folder",
+    "save": "Save {count} selected",
+    "saved": "Saved {count} file(s)",
+    "undo": "Undo save",
+    "undone": "Reverted {count} file(s). They are back among the drafts.",
+    "undoneLeft": "Some files could not be reverted, for example because they changed after saving: {paths}",
+    "closeWithFiles": "{count} drafted file(s) are not saved. Closing discards them along with the conversation.",
+    "closeMessage": "This conversation is not saved and disappears when you close it. Files you saved are kept."
   },
   "ordinance": {
     "title": "Village Ordinance",

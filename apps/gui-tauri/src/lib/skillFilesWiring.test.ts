@@ -169,9 +169,7 @@ describe("スキルのダイアログ", () => {
     expect(body("save")).toContain("const expected = expectedOf(opened.stamp, overwrite);");
   });
 
-  it("「AI で作成」はルートの SKILL.md のときだけ、改名とごみ箱はそれ以外のときだけ", () => {
-    expect(dialog).toMatch(/v-if="isRoot && view\.kind === 'text'"\s+class="[^"]*"\s+data-assist-open/);
-    expect(dialog).toContain("v-if=\"assistOpen && isRoot && view.kind === 'text'\"");
+  it("改名とごみ箱は、ルートの SKILL.md 以外のときだけ", () => {
     const guarded = dialog.slice(dialog.indexOf('<template v-if="openPath !== null && !isRoot">'));
     const block = guarded.slice(0, guarded.indexOf("</template>"));
     expect(block).toContain("data-skill-file-rename");
@@ -189,6 +187,8 @@ describe("スキルのダイアログ", () => {
   it("窓が前面に戻ったとき、未保存の本文には触らない", () => {
     const focus = body("onWindowFocus");
     expect(focus).toContain("if (dirty.value || pathForm.value !== null || conflict.value !== null) return;");
+    // 下書きのパネルを開いている間も触らない（読み直しがパネルを閉じてしまう）。
+    expect(focus).toContain("creating.value || assistOpen.value) return;");
     expect(dialog).toContain('window.addEventListener("focus", onWindowFocus)');
     expect(dialog).toContain('window.removeEventListener("focus", onWindowFocus)');
   });

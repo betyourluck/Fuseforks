@@ -8,7 +8,7 @@
 
 use tokio_util::sync::CancellationToken;
 
-use crate::assist::{AssistKind, AssistOutcome, AssistReply, AssistRequest, compose_skill_files_system};
+use crate::assist::{AssistKind, AssistOutcome, AssistReply, AssistRequest, compose_system};
 use crate::assist_files::{
     DraftEnd, ExistingFile, FINISH_DRAFT, MAX_FINISHES, MAX_ROUNDS, MAX_SHOWN_CHARS, SetCheck, WRITE_FILE,
     accept, check_returned, check_set, existing_block, force_files_utterance, missing_args, nothing_written, received,
@@ -77,12 +77,9 @@ impl Orchestrator {
     /// 複数ファイルのスキルの下書き 1 回ぶん。
     pub(super) async fn assist_skill_files(&self, req: AssistRequest) -> CoreResult<AssistReply> {
         let invalid = |reason: String| CoreError::InvalidAssistRequest { reason };
-        if req.target.kind != AssistKind::Skill {
-            return Err(invalid("複数ファイルの下書きはスキルだけです".to_owned()));
-        }
         let Prepared { language, session, utterance, template, backend, force, forced } =
             self.prepare_assist(&req, &[WRITE_FILE, FINISH_DRAFT], force_files_utterance).await?;
-        let mut files = req.files.unwrap_or_default();
+        let mut files = req.files;
         check_returned(&files, language).map_err(invalid)?;
         // 村に無いスキルはここで断る（`InvalidAssistRequest`）。
         let context = self.assist_context(&req.target, language).await?;
@@ -91,7 +88,7 @@ impl Orchestrator {
             .ok_or_else(|| invalid(format!("`{name}` の下書きはもう作っている途中です")))?;
         let existing = self.existing_skill_files(&name, &req.current).await?;
 
-        let stable = compose_skill_files_system(language, &context);
+        let stable = compose_system(AssistKind::Skill, language, &context);
         let stable_len = stable.chars().count();
         let mut messages = vec![ChatMessage::system(stable)];
         messages.extend(existing_block(&existing, language).map(ChatMessage::system));

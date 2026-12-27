@@ -14,8 +14,8 @@
 //!
 //! **`Soul.md` は毎ターン全文がプロンプトに入る**（`compose_system_prompt`）。Spec 83 以前は
 //! 個体の SKILL.md がその役で、一般のスキルとは前提が違った。Spec 83 でスキルは一般の
-//! Agent Skills の形（目録 + 必要なときに本文）になり、その下書きは判断役と同じく保存の検査
-//! （`skills::parse`）を通す輪に乗る（P3）。
+//! Agent Skills の形（目録 + 必要なときに本文）になった。その下書きだけは複数ファイルで作り、
+//! 道具も輪も別（[`crate::assist_files`]。Spec 89）。
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -24,10 +24,10 @@ use crate::llm::{ChatMessage, ChatResponse, Provider, Role, ToolSpec};
 use crate::model::{AgentId, ModelTemplateId};
 use crate::world::Language;
 
-/// 生成役に提示する唯一のツール。
+/// 生成役に提示する唯一のツール（スキルだけは [`crate::assist_files`] の 2 本）。
 pub const SUBMIT_DRAFT: &str = "submit_draft";
 
-/// 検証の輪の上限（D8。コードの定数）。判断役とスキル（Spec 83 P3）が同じ上限を使う。
+/// 検証の輪の上限（D8。コードの定数）。判断役が使う。
 pub const MAX_JUDGE_ATTEMPTS: u32 = 3;
 
 /// 何の下書きか。
@@ -88,11 +88,10 @@ pub struct AssistRequest {
     /// 編集中の本文（未保存の変更を含む）。**フロントから受け取る唯一の本文**（D7）。
     #[serde(default)]
     pub current: String,
-    /// 複数ファイルの下書き（Spec 89）。**`Some` ならスキルを `write_file` / `finish_draft` で作る**
-    /// 経路へ入り、`None` なら `submit_draft` 1 本のまま。中身はこれまでに受け取った集合で、
-    /// 画面が持って毎回送り返す（コアは毎回検査し直す）。
+    /// スキルの下書きで、これまでに受け取ったファイルの集合（Spec 89）。画面が持って毎回送り返し、
+    /// コアは毎回検査し直す。スキル以外では使わない。
     #[serde(default)]
-    pub files: Option<Vec<crate::assist_files::DraftFile>>,
+    pub files: Vec<crate::assist_files::DraftFile>,
 }
 
 /// 判断役の下書きの検査結果（D4 / D8）。**判別共用体 1 つ** — `valid` と理由を別々の欄に
@@ -445,18 +444,12 @@ pub fn extra_call_ignored(language: Language) -> &'static str {
 #[must_use]
 pub fn compose_system(kind: AssistKind, language: Language, context: &AssistContext) -> String {
     let mut out = String::new();
-    out.push_str(common_guide(language));
+    out.push_str(if kind == AssistKind::Skill { files_common_guide(language) } else { common_guide(language) });
     out.push_str("\n\n");
     out.push_str(&kind_guide(kind, language));
     out.push_str("\n\n");
     out.push_str(&facts(language, context));
     out
-}
-
-/// スキルを複数ファイルで作るときの安定部（Spec 89 D5）。単独の `SKILL.md` の指針と本文を共有する。
-#[must_use]
-pub fn compose_skill_files_system(language: Language, context: &AssistContext) -> String {
-    [files_common_guide(language).to_owned(), skill_files_guide(language), facts(language, context)].join("\n\n")
 }
 
 /// 「利用者が書いたもの」の区画の見出し付きブロック（D7）。**空なら `None`**（区画ごと出さない）。
@@ -518,7 +511,7 @@ by interviewing them. The user reads your draft before saving it. You never save
     }
 }
 
-/// スキルの指針のうち、単独の `SKILL.md` と複数ファイルで同じ部分。
+/// スキルの指針のうち、`SKILL.md` そのものの書き方。
 const SKILL_GUIDE_JA: &str = "\
 スキルは、サーヴァントが**必要な場面でだけ**読む手順書です。プロンプトに常に入るのは前付けの `name` と `description` の 1 行だけで、\
 本文はサーヴァントが skill ツールで読んだときに初めて渡ります。**保存の検査はアプリが行います。** 落ちた下書きは理由つきで返るので、直して出し直してください。
@@ -632,18 +625,7 @@ fn kind_guide(kind: AssistKind, language: Language) -> String {
 - **Name only the tools you were given, and never assume tools the servant does not have.** When only an MCP server name is given (not connected), describe what the server is for instead of guessing function names.
 - Do not write long procedures used only in particular situations (those belong in a skill).
 - The whole file goes into the system prompt on every turn, so keep it short. Do not write frontmatter.".to_owned(),
-        (AssistKind::Skill, Language::Ja) => [
-            "# 作るもの: SKILL.md（村で共有するスキル — Agent Skills の形）\n",
-            SKILL_GUIDE_JA,
-            "- 付属のファイル（scripts/ など）は、このダイアログでは作れません。本文から参照するなら、利用者が置くファイルとして notes に書いてください。",
-        ]
-        .concat(),
-        (AssistKind::Skill, Language::En) => [
-            "# What to write: SKILL.md (a skill shared by the village — the Agent Skills format)\n",
-            SKILL_GUIDE_EN,
-            "- Bundled files (scripts/ and so on) cannot be created here. If the body refers to one, list it in the notes as a file the user must add.",
-        ]
-        .concat(),
+        (AssistKind::Skill, language) => skill_files_guide(language),
         (AssistKind::Judge, language) => judge_guide(language),
     }
 }

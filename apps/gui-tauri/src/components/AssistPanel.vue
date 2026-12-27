@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /**
- * AI 下書き補助のパネル（Spec 63）。SKILL / Construct（`MarkdownEditor`）と判断役（`JudgeDialog`）から開く。
+ * AI 下書き補助のパネル（Spec 63）。`Soul.md`（`MarkdownEditor`）と判断役（`JudgeDialog`）から開く。
+ * スキルは複数ファイルなので別の部品（`SkillAssistPanel`。Spec 89）。
  *
  * - 生成役のテンプレートを選び、ヒアリング → 下書きまで進める
  * - **下書きは編集中の本文へ流し込むだけ**（`apply` を出す）。保存は開いた側の既存の保存ボタン
@@ -93,7 +94,7 @@ async function send(forceDraft: boolean): Promise<void> {
     input.value = "";
     if (reply.type === "question") {
       transcript.value.push({ from: "generator", text: reply.text });
-    } else {
+    } else if (reply.type === "draft") {
       draft.value = reply;
       transcript.value.push({
         from: "generator",

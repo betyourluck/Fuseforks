@@ -21,6 +21,7 @@ import { answerNotice, isOpenSession, sessionOfLabel } from "../lib/sessionScope
 import { mergeFetchedMessages } from "../lib/messageMerge";
 import { isBackground, noticeBody, osNoticeFor, osNoticeKey } from "../lib/osNotice";
 import { sendOsNotice } from "../lib/osNotify";
+import { recordProgress, type SkillDraftProgress } from "../lib/skillDraft";
 import { recordSteered, type SteerMarks } from "../lib/steerMark";
 import { useUiSettings } from "./useUiSettings";
 import { i18n, setLocale } from "../i18n";
@@ -225,6 +226,8 @@ interface OrchestratorState {
    * **メモリだけ** — 会話を切り替えると消える（ツール行と同じ寿命）。
    */
   steerMarks: SteerMarks;
+  /** 走っているスキルの下書きの進み（Spec 89）。読むのは開いているパネルだけ。 */
+  assistProgress: SkillDraftProgress | null;
   /**
    * カードの失敗理由を人が閉じた個体（2026-08-11）。
    *
@@ -299,6 +302,7 @@ const state = reactive<OrchestratorState>({
   lastTool: {},
   toolRound: {},
   steerMarks: {},
+  assistProgress: null,
   dismissedErrors: [],
   planWaves: [],
   activity: [],
@@ -809,6 +813,10 @@ function applyEvent(event: CoreEvent): void {
       // **ここでは通知を出さない**（Spec 12）。この 1 本は新規チャットでも
       // 開き直しでも分岐でも同じように飛ぶので、「新規チャットを開始しました」と
       // 言うと開き直しのときに嘘になる。何が起きたかは操作した側が知っている。
+      break;
+
+    case "assistProgress":
+      state.assistProgress = recordProgress(state.assistProgress, event);
       break;
 
     case "messageSteered":

@@ -3386,8 +3386,8 @@ entities:
       notes: String | null          # draft のみ。submit_draft の notes (仮定・未確認点)
       draftChars: u32               # draft のみ。content のコードポイント数
       validation: "null | {valid: true} | {valid: false, location, message}"
-                                    # draft のみ。null = soul (検査しない)。skill と judge は検査する (Spec 83)。判別共用体 1 つ
-      attempts: u32                 # draft のみ。検証の輪の回数 (soul は 1。skill と judge は最大 3)
+                                    # draft のみ。null = soul (検査しない)。judge は検査する (skill は skillDraft)。判別共用体 1 つ
+      attempts: u32                 # draft のみ。検証の輪の回数 (soul は 1。judge は最大 3)
 
   TemplateProbe:
     description: |
@@ -7827,8 +7827,7 @@ conversation_termination:
     使用量を対象の個体の累計へ積む / 固有スキルを付けたまま呼ぶ
 
 
-    Spec 89 改訂 (2026-12-27 P0 凍結・同日 P1 でコアに着地。**AssistRequest.files がある要求だけこの節に従い、無い要求は 1〜12 のまま** —
-    画面 (P2) が切り替わったら旧い経路を外す):
+    Spec 89 改訂 (2026-12-27 P0 凍結・同日 P1 でコア・P2 で画面に着地。**対象が skill の要求はこの節、soul と judge は 1〜12**):
       S89-1. **スキルだけ、道具を write_file { path, content } と finish_draft { notes? } の 2 本にする** (5 を覆す)。
          引数は平らな文字列だけで配列を使わない。soul と judge は submit_draft のまま、要求も 1 バイトも変えない。
          削除・改名の道具は持たない
@@ -7842,10 +7841,11 @@ conversation_termination:
          合計 200,000 字まで。SKILL.md を書き直していなければ、始める前からあった問題は数えない。落ちたら理由を返して直させる (finish_draft は最大 3 回)。12,000 字を超えるファイルと、
          どこからも指されない付属ファイルは警告だけ
       S89-5. **本文を見せていない既存のファイルへの write_file は断る。** 見せるのは文字のファイルを合計 40,000 字まで
-         (SKILL.md → パスの順)。SKILL.md は画面の current を使う。入り切らないものはパスと大きさだけ
+         (SKILL.md → パスの順)。SKILL.md は current があればそれ (画面は空で送り、ディスクの本文になる)。入り切らないものはパスと大きさだけ
       S89-6. 集合は画面が持って毎回送り返し (状態を持たない凍結 4 は不変)、コアは毎回検査し直す
       S89-7. **保存は人が選んだファイルだけを、既存の write_skill_file で書く** (1 の「流し込むだけ」をスキルについて覆す。
-         新しい書き込み経路は作らない)。expected はその下書きを書いたときに見せた中身の指紋 = DraftFile.base (新規は absent)。付属 → SKILL.md の順
+         新しい書き込み経路は作らない)。expected はその下書きを書いたときに見せた中身の指紋 = DraftFile.base (新規は absent)。付属 → SKILL.md の順で、
+         付属が 1 つでも書けなければ SKILL.md は書かない。画面は any を送らない。元に戻すのは、保存したときの指紋のままのファイルだけ
       S89-8. 1 回の依頼で LLM を呼ぶのは最大 20 回。中止は周の境目で効く。上限・中止・出力の上限・失敗のどれでも、
          受け取ったファイルを未検査の印つきで返す
       S89-9. forceDraft は最初の 1 回だけ Specific("write_file")。強制できないワイヤは 6 のまま

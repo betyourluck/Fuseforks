@@ -21,8 +21,8 @@ import DialogSizeButton from "./DialogSizeButton.vue";
 import { useI18n } from "vue-i18n";
 import { openPath as openInOs } from "@tauri-apps/plugin-opener";
 
-import AssistPanel from "./AssistPanel.vue";
 import CodeEditor from "./CodeEditor.vue";
+import SkillAssistPanel from "./SkillAssistPanel.vue";
 
 import * as ipc from "../lib/ipc";
 import { formatError } from "../lib/errorText";
@@ -90,7 +90,7 @@ const current = computed<SkillEntry | null>(
 );
 const rows = computed(() => (files.value ? fileRows(files.value) : []));
 const existingPaths = computed(() => files.value?.files.map((f) => f.path) ?? []);
-/** 開いているのがルートの `SKILL.md` か（「AI で作成」を出し、改名とごみ箱を出さない）。 */
+/** 開いているのがルートの `SKILL.md` か（改名とごみ箱を出さない）。 */
 const isRoot = computed(() => openPath.value !== null && isRootSkillMd(openPath.value));
 const chars = computed(() => charCount(text.value));
 const overLimit = computed(() => chars.value > SKILL_TOOL_MAX_CHARS);
@@ -103,6 +103,28 @@ const users = computed(() =>
 );
 
 const assistOpen = ref(false);
+
+/** 「AI で作成」。下書きの元はディスクの中身なので、未保存の編集を先に片付ける。 */
+async function openAssist(): Promise<void> {
+  if (selected.value === null || busy.value) return;
+  if (!(await mayLeave())) return;
+  text.value = original.value;
+  pathForm.value = null;
+  error.value = "";
+  assistOpen.value = true;
+}
+
+/** パネルが書いた。一覧と検査の結果を取り直す（開いているファイルは閉じたときに読み直す）。 */
+async function onAssistSaved(): Promise<void> {
+  if (selected.value !== null) await refreshFiles(selected.value);
+  await refreshAll();
+}
+
+async function closeAssist(): Promise<void> {
+  assistOpen.value = false;
+  const name = selected.value;
+  if (name !== null) await loadFile(name, openPath.value ?? ROOT_SKILL_MD);
+}
 
 function problemText(entry: SkillEntry): string {
   if (!entry.problem) return "";
@@ -389,7 +411,7 @@ async function close(): Promise<void> {
  */
 async function onWindowFocus(): Promise<void> {
   const name = selected.value;
-  if (name === null || busy.value || creating.value) return;
+  if (name === null || busy.value || creating.value || assistOpen.value) return;
   await refreshFiles(name);
   const path = openPath.value;
   const opened = view.value;
@@ -563,10 +585,10 @@ const maximized = ref(false);
               <span v-if="dirty" class="text-warn">{{ $t("editor.unsaved") }}</span>
               <span class="flex-1" />
               <button
-                v-if="isRoot && view.kind === 'text'"
-                class="rounded border border-line px-2 py-0.5 text-ink-dim hover:border-accent hover:text-accent"
+                class="rounded border border-line px-2 py-0.5 text-ink-dim hover:border-accent hover:text-accent disabled:opacity-40"
+                :disabled="busy"
                 data-assist-open
-                @click="assistOpen = true"
+                @click="openAssist"
               >
                 {{ $t("assist.open") }}
               </button>
@@ -685,12 +707,12 @@ const maximized = ref(false);
               </div>
             </div>
 
-            <AssistPanel
-              v-if="assistOpen && isRoot && view.kind === 'text'"
-              :target="{ kind: 'skill', id: current.name }"
-              :current="text"
-              @apply="text = $event"
-              @close="assistOpen = false"
+            <SkillAssistPanel
+              v-if="assistOpen"
+              :key="current.name"
+              :skill="current.name"
+              @saved="onAssistSaved"
+              @close="closeAssist"
             />
 
             <div class="min-h-0 flex-1 p-3">

@@ -3,7 +3,7 @@
 
 mod assist_support;
 
-use assist_support::{SERVANT, Village, calls, empty, question, usage, village, village_in, TempDir};
+use assist_support::{Village, calls, empty, question, usage, village, village_in, TempDir};
 use fuseforks_core::assist::{AssistKind, AssistReply, AssistRequest, AssistTarget, check_history_for};
 use fuseforks_core::assist_files::{DraftEnd, DraftFile, DraftWarning, FINISH_DRAFT, MAX_ROUNDS, WRITE_FILE};
 use fuseforks_core::llm::{ChatMessage, ChatRequest, ChatResponse, LlmError, Provider, Role, ToolChoice};
@@ -22,7 +22,7 @@ fn request(files: Vec<DraftFile>, history: Vec<ChatMessage>, input: &str) -> Ass
         input: Some(input.to_owned()),
         force_draft: false,
         current: String::new(),
-        files: Some(files),
+        files,
     }
 }
 
@@ -302,13 +302,11 @@ async fn force_names_write_file_only_on_the_first_call() {
     }
 }
 
-/// 画面から戻る集合は毎回検査し直す。スキル以外と、村に無いスキルは送る前に断る。
+/// 画面から戻る集合は毎回検査し直す。村に無いスキルも送る前に断る。
 #[tokio::test]
 async fn bad_requests_are_refused_before_any_call() {
     let v = with_skill("files-bad", vec![question("?")]).await;
     let evil = DraftFile { path: "../../world.json".into(), content: "{}".into(), base: None };
-    let mut soul = request(vec![], vec![], "x");
-    soul.target = AssistTarget { kind: AssistKind::Soul, id: SERVANT.into() };
     let mut unknown = request(vec![], vec![], "x");
     unknown.target.id = "nothing".into();
     let foreign = vec![
@@ -319,7 +317,7 @@ async fn bad_requests_are_refused_before_any_call() {
         ),
         ChatMessage::tool_result("c", "submit_draft", "x"),
     ];
-    for req in [request(vec![evil], vec![], "x"), soul, unknown, request(vec![], foreign, "x")] {
+    for req in [request(vec![evil], vec![], "x"), unknown, request(vec![], foreign, "x")] {
         let result = v.orchestrator.assist_draft(req).await;
         assert!(matches!(result, Err(CoreError::InvalidAssistRequest { .. })), "{result:?}");
     }

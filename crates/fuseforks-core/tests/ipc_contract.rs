@@ -977,6 +977,57 @@ fn message_steered_event_wire_is_frozen() {
     );
 }
 
+/// スキルの下書きの進み（Spec 89）のワイヤ形。**落ちたら `types.ts` の `assistProgress` を直すこと。**
+#[test]
+fn assist_progress_event_wire_is_frozen() {
+    let event = |path: Option<&str>| fuseforks_core::event::CoreEvent::AssistProgress {
+        skill: "log".into(),
+        round: 2,
+        path: path.map(str::to_owned),
+    };
+    assert_eq!(
+        serde_json::to_value(event(Some("SKILL.md"))).unwrap(),
+        serde_json::json!({ "type": "assistProgress", "skill": "log", "round": 2, "path": "SKILL.md" }),
+    );
+    assert_eq!(serde_json::to_value(event(None)).unwrap()["path"], serde_json::Value::Null);
+}
+
+/// スキルの下書きの返り（Spec 89）のワイヤ形。**落ちたら `types.ts` の `AssistReply` を直すこと。**
+#[test]
+fn skill_draft_reply_wire_is_frozen() {
+    use fuseforks_core::assist_files::{DraftEnd, DraftFile, DraftWarning};
+    let reply = fuseforks_core::assist::AssistReply::SkillDraft {
+        appended: vec![],
+        text: None,
+        files: vec![DraftFile { path: "SKILL.md".into(), content: "x".into(), base: Some("s".into()) }],
+        notes: Some("n".into()),
+        end: DraftEnd::Checked,
+        problems: vec!["p".into()],
+        warnings: vec![
+            DraftWarning::TooLong { path: "a.md".into(), chars: 13_000 },
+            DraftWarning::Unreferenced { path: "b.md".into() },
+        ],
+        error: None,
+    };
+    assert_eq!(
+        serde_json::to_value(&reply).unwrap(),
+        serde_json::json!({
+            "type": "skillDraft",
+            "appended": [],
+            "text": null,
+            "files": [{ "path": "SKILL.md", "content": "x", "base": "s" }],
+            "notes": "n",
+            "end": "checked",
+            "problems": ["p"],
+            "warnings": [
+                { "kind": "tooLong", "path": "a.md", "chars": 13_000 },
+                { "kind": "unreferenced", "path": "b.md" },
+            ],
+            "error": null,
+        }),
+    );
+}
+
 /// ツール呼び出しの中身（Spec 57 — `get_tool_call` の戻り）のワイヤ形。
 ///
 /// **落ちたら `types.ts` の `ToolCallDetail` を直すこと。** `args` は

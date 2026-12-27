@@ -519,9 +519,29 @@ export interface AssistRequest {
   input: string | null;
   /** 「下書きを出して」ボタン。 */
   forceDraft: boolean;
-  /** 編集中の本文（未保存の変更を含む）。 */
+  /** 編集中の本文（未保存の変更を含む）。スキルでは空（コアがディスクから集める）。 */
   current: string;
+  /** スキルの下書きで、これまでに受け取ったファイル（Spec 89）。そのまま送り返す。 */
+  files?: DraftFile[];
 }
+
+/** 下書きの 1 ファイル（`assist_files::DraftFile`）。 */
+export interface DraftFile {
+  /** スキルのフォルダからの相対パス。 */
+  path: string;
+  /** 全文。 */
+  content: string;
+  /** 下書きを書いたときに生成役へ見せた中身の指紋。新しいファイルなら `null`。 */
+  base: string | null;
+}
+
+/** 保存を止めない注意（`assist_files::DraftWarning`）。 */
+export type DraftWarning =
+  | { kind: "tooLong"; path: string; chars: number }
+  | { kind: "unreferenced"; path: string };
+
+/** スキルの下書きの終わり方。`checked` 以外は**検査していない**。 */
+export type DraftEnd = "checked" | "rounds" | "cancelled" | "failed";
 
 /** 判断役の下書きの検査結果（判別共用体 1 つ）。 */
 export type AssistValidation =
@@ -541,9 +561,24 @@ export type AssistReply =
       notes: string | null;
       /** `content` のコードポイント数。 */
       draftChars: number;
-      /** 判断役とスキル。Soul は `null`（検査しない）。 */
+      /** 判断役だけ。Soul は `null`（検査しない）。 */
       validation: AssistValidation | null;
       attempts: number;
+    }
+  | {
+      /** スキル（Spec 89）。 */
+      type: "skillDraft";
+      appended: AssistMessage[];
+      text: string | null;
+      /** 集合の全体（前から持っていた分を含む）。 */
+      files: DraftFile[];
+      notes: string | null;
+      end: DraftEnd;
+      /** 検査に落ちたまま返ったときの理由。 */
+      problems: string[];
+      warnings: DraftWarning[];
+      /** `end` が `failed` のときの失敗。 */
+      error: ErrorPayload | null;
     };
 
 /** 「試す」の結果（配送はしない）。 */
@@ -1905,6 +1940,7 @@ export type CoreEvent =
    * （`lib/steerMark.ts`。メモリだけ）。取り込まれずに次のターンになった発話では出ない。
    * ワイヤ形は `ipc_contract.rs` の `message_steered_event_wire_is_frozen` が留める。
    */
+  | { type: "assistProgress"; skill: string; round: number; path: string | null }
   | { type: "messageSteered"; agentId: AgentId; sessionId: string; messageIds: string[]; round: number }
   /**
    * 開いている会話が変わった（Spec 12）。**加算的変更** —

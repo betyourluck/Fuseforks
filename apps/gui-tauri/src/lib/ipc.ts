@@ -488,6 +488,8 @@ export const tryJudge = (text: string, message: string) =>
  * 逐語で往復する — 思考署名を落とすと 2 回目が 400 で落ちる）。保存はしない。
  */
 export const assistDraft = (req: AssistRequest) => call<AssistReply>("assist_draft", { req });
+/** 走っているスキルの下書きを中止する。いまの応答が返ったところで止まり、書けた分は返りに残る。 */
+export const cancelAssistDraft = (skill: string) => call<boolean>("cancel_assist_draft", { skill });
 
 // ---- 設定ファイル -----------------------------------------------------------
 

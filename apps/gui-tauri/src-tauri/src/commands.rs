@@ -328,6 +328,13 @@ pub async fn assist_draft(
     state.host.orchestrator.assist_draft(req).await
 }
 
+/// 走っているスキルの下書きを中止する（Spec 89）。**いまの応答が返ったところで止まり**、書けた分は
+/// `assist_draft` の返りに残る。返りは「止める相手がいたか」。
+#[tauri::command]
+pub async fn cancel_assist_draft(state: State<'_, AppState>, skill: String) -> CoreResult<bool> {
+    Ok(state.host.orchestrator.cancel_assist_draft(&skill))
+}
+
 /// 動かしたカードの所属（`commit_agent_drop` の `regroup`）。
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]

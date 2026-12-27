@@ -873,7 +873,7 @@
   "assist": {
     "open": "用 AI 起草",
     "title": {
-      "skill": "用 AI 起草 SKILL.md（技能）",
+      "skill": "用 AI 起草技能",
       "judge": "用 AI 起草 judge.toml",
       "soul": "用 AI 起草 Soul.md"
     },
@@ -912,6 +912,45 @@
     "closeConfirmTitle": "关闭对话？",
     "closeConfirmMessage": "此对话不会被保存，关闭后即消失（已应用的草稿会保留在编辑器中）。",
     "closeConfirm": "关闭"
+  },
+  "skillAssist": {
+    "description": "写下想要的技能，AI 会一边提问一边起草 SKILL.md 和附属文件（references/ 等）。更改会列在右侧，可以查看差异，只保存选中的文件。不会删除或重命名文件。",
+    "empty": "例：“想做一个记录读书笔记的技能”“只把术语表改得正式一些”",
+    "sendNote": "发送后，对话、草稿、该技能的文件内容（合计约 4 万字以内）以及其他技能的名称和说明会发送给所选模型的服务商",
+    "wrote": "写了 {count} 个文件，请在右侧确认。",
+    "wroteNone": "没有写入文件。",
+    "writing": "正在编写…（{count} 个，第 {round} 次响应）",
+    "cancel": "中止",
+    "cancelling": "正在中止…（当前响应返回后停止，已写好的部分会保留）",
+    "noFiles": "还没有草稿。写好的文件会列在这里。",
+    "choose": "将“{path}”列入保存对象",
+    "isNew": "新建",
+    "isChanged": "更改",
+    "stale": "起草之后，此文件在别处被更改过，不能直接保存。",
+    "compareAgain": "与当前内容重新比较",
+    "held": "由于附属文件未能保存，SKILL.md 没有保存。",
+    "end": {
+      "rounds": "已达到响应次数上限，中途停止。未做检查，可以要求继续。",
+      "cancelled": "已中止。未做检查，可以要求继续。",
+      "failed": "中途失败。只列出已写好的部分，未做检查。"
+    },
+    "passed": "已通过检查",
+    "problems": "未通过检查。可以要求修正，也可以直接保存后自行修改。",
+    "warn": {
+      "tooLong": "{path} 有 {chars} 字。仆从一次只能读取开头 12,000 字。",
+      "unreferenced": "没有任何文件提到 {path}，仆从可能不会注意到它。"
+    },
+    "noDiff": "没有行的更改",
+    "gap": "… {count} 行未更改",
+    "leftBehind": "SKILL.md 提到的新文件没有选中：{paths}",
+    "saveNote": "只把选中的文件写入技能文件夹",
+    "save": "保存选中的 {count} 个",
+    "saved": "已保存 {count} 个",
+    "undo": "撤销保存",
+    "undone": "已撤销 {count} 个，它们已回到草稿中。",
+    "undoneLeft": "有些文件无法撤销（例如保存后又被更改）：{paths}",
+    "closeWithFiles": "有 {count} 个草稿文件尚未保存。关闭后会和对话一起消失。",
+    "closeMessage": "此对话不会保存，关闭后消失（已保存的文件会保留）。"
   },
   "ordinance": {
     "title": "村庄条例",

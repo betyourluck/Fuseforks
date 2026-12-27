@@ -77,8 +77,8 @@ impl Orchestrator {
     /// - [`CoreError::ModelTemplateNotFound`] / [`CoreError::AgentNotFound`]
     /// - [`CoreError::Llm`]: 呼び出しが失敗し、それまでに下書きが 1 つも無い
     pub async fn assist_draft(&self, req: AssistRequest) -> CoreResult<AssistReply> {
-        // 複数ファイルのスキル（Spec 89）は道具も輪も別。`files` が無い要求は今までどおり。
-        if req.files.is_some() {
+        // スキルは複数ファイルで作る（Spec 89）。道具も輪も別。
+        if req.target.kind == AssistKind::Skill {
             return self.assist_skill_files(req).await;
         }
         let Prepared { language, session, utterance, template, backend, force, forced } =
@@ -87,8 +87,6 @@ impl Orchestrator {
 
         // 3. 文脈（凍結 8）とメッセージ。安定部だけを `cacheable_prefix_len` に載せる。
         let context = self.assist_context(&req.target, language).await?;
-        // スキルの検査はフォルダ名（= 対象の id）との一致まで見る。
-        let target_name = req.target.id.as_str();
         let stable = compose_system(kind, language, &context);
         let stable_len = stable.chars().count();
         let mut messages = vec![ChatMessage::system(stable)];
@@ -101,11 +99,11 @@ impl Orchestrator {
         let mut appended = vec![user];
 
         let current_chars = req.current.chars().count();
-        // 検証の輪（凍結 7）。判断役とスキル（Spec 83 P3）は保存の検査を通るまで最大 3 回。
+        // 検証の輪（凍結 7）。判断役は保存の検査を通るまで最大 3 回。
         let max_attempts = if kind == AssistKind::Soul { 1 } else { MAX_JUDGE_ATTEMPTS };
         let mut last: Option<LastDraft> = None;
 
-        // 4. 呼ぶ（判断役とスキルは検証の輪 — 凍結 7）。
+        // 4. 呼ぶ（判断役は検証の輪 — 凍結 7）。
         for attempt in 1..=max_attempts {
             let started_ms = crate::command::now_ms();
             let request = ChatRequest {
@@ -181,12 +179,7 @@ impl Orchestrator {
                         self.note_assist(&note);
                         return Ok(draft_reply(appended, text, content, notes, None, attempt));
                     }
-                    let checked = if kind == AssistKind::Skill {
-                        // 保存の検査と同じ 1 実装（`skills::parse`）。名前はフォルダ名との一致まで見る。
-                        crate::skills::parse(target_name, &content).map(|_| ()).map_err(|problem| {
-                            CoreError::InvalidJudgeFile { location: "SKILL.md".to_owned(), message: problem.describe(language) }
-                        })
-                    } else {
+                    let checked = {
                         let world = self.shared.world.read().await;
                         check_judge_text(&world, &content).map(|_| ())
                     };

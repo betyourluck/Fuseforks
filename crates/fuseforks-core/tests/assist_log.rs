@@ -31,7 +31,7 @@ async fn the_assist_line_is_one_per_call_and_never_carries_text() {
             input: Some("SECRET-INPUT を振り分けたい".into()),
             force_draft: true,
             current: "SECRET-CURRENT".into(),
-            files: None,
+            files: vec![],
         })
         .await
         .unwrap();
@@ -45,7 +45,7 @@ async fn the_assist_line_is_one_per_call_and_never_carries_text() {
             input: Some("SECRET-INPUT".into()),
             force_draft: false,
             current: String::new(),
-            files: Some(vec![]),
+            files: vec![],
         })
         .await
         .unwrap();
