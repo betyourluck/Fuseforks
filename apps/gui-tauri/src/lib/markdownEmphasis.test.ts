@@ -28,6 +28,14 @@ describe("日本語・中国語の中の強調", () => {
     expect(renderMarkdown(source)).not.toContain("**");
   });
 
+  it("開けなかった `**` があっても、句読点の前の `**` は次と組にならない", () => {
+    expect(strong("FCF**-678億**、純利益**-151億**でした")).toEqual(["-151億"]);
+    expect(strong("売上**+12%**、利益**-3%**。")).toEqual(["+12%", "-3%"]);
+    expect(strong("A社**（注）**、B社**（注）**です")).toEqual(["（注）", "（注）"]);
+    // 括弧のすぐ内側の `**` は開くだけ
+    expect(strong("前**「（**甲**）")).toEqual(["甲"]);
+  });
+
   it("斜体・取り消し線・入れ子にも効き、平文にも記号が残らない", () => {
     expect(renderMarkdown("これは*「斜体」*です")).toContain("<em>「斜体」</em>");
     expect(renderMarkdown("これは~~「旧版」~~です")).toContain("<s>「旧版」</s>");
