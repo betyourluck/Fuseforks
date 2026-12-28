@@ -76,6 +76,7 @@ type Page =
   | "theme"
   | "chatZoom"
   | "messages"
+  | "nextSteps"
   | "editor"
   | "shortcuts";
 
@@ -938,6 +939,13 @@ const maximized = ref(false);
           </button>
           <button
             class="menu-item"
+            :class="{ active: page === 'nextSteps' }"
+            @click="selectPage('nextSteps')"
+          >
+            {{ $t("settings.nextSteps.heading") }}
+          </button>
+          <button
+            class="menu-item"
             :class="{ active: page === 'editor' }"
             @click="selectPage('editor')"
           >
@@ -1364,9 +1372,6 @@ const maximized = ref(false);
             </div>
             <p class="mt-2 text-ink-dim">{{ $t("settings.villageScope") }}</p>
 
-            <!-- 次の候補（Spec 90）。読み書きは部品の中で閉じる。 -->
-            <NextStepsSettings />
-
             <!--
               集計の締め日（Spec 42）。**端末に保存・選んだ瞬間に反映**（テーマと同じ）。
               同じページに村の設定（トークン制限）と並ぶが、分類は保存先ではなく主題
@@ -1748,6 +1753,9 @@ const maximized = ref(false);
 
           <!-- 画像生成（Spec 76 D8）。読み込みは部品の onMounted — 開いただけでは外へ出ない。 -->
           <ImageGenSettingsPage v-else-if="page === 'imageGen'" />
+
+          <!-- 次の候補（Spec 90）。村に保存するが、読み書きと注記は部品の中で閉じる。 -->
+          <NextStepsSettings v-else-if="page === 'nextSteps'" />
 
           <template v-else-if="page === 'pricing'">
             <h3 class="mb-1 text-sm font-semibold">{{ $t("settings.pricing.title") }}</h3>

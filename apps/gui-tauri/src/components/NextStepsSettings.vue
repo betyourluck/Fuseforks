@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * システム設定 ＞ コスト管理 ＞ 次の候補（Spec 90 D6）。
+ * システム設定 ＞ ユーザーインターフェース ＞ 次の候補（Spec 90 D6）。
  *
  * 選んだ瞬間に保存する（選ぶものが 1 つだけなので、保存ボタンを持たない）。断られたら元の選択へ戻す。
  * 「出ない」の理由を言えるように、直近の 1 回の結末を 1 行出す（D8 — 会話の画面には失敗を出さない）。
@@ -57,7 +57,7 @@ async function choose(event: Event): Promise<void> {
 
 <template>
   <section data-next-steps-settings>
-    <h3 class="mt-5 mb-1 text-xs font-semibold text-ink">{{ $t("settings.nextSteps.heading") }}</h3>
+    <h3 class="mb-1 text-xs font-semibold text-ink">{{ $t("settings.nextSteps.heading") }}</h3>
     <p class="mb-3 text-ink-dim">{{ $t("settings.nextSteps.help") }}</p>
     <p v-if="error" class="selectable mb-2 rounded border border-fail/50 bg-surface-0 p-2 text-fail">{{ error }}</p>
     <div class="space-y-2 rounded border border-line bg-surface-0 p-3">

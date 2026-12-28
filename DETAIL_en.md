@@ -221,7 +221,7 @@ Fuseforks/
                 ├── DialogSizeButton.vue               Maximize / restore a dialog (left of `✕`; the 7 title-bar dialogs, servant settings, model templates, conversation list, judge editor. Maximized fills the window below the title bar; each opening starts at the normal size)
                 ├── CausalTimelineDialog.vue           Modal: one request's flow chart (opened from a request message in the conversation pane; Spec 80)
                 ├── ImageGenSettingsPage.vue               System settings > Integration > Image generation (Spec 76)
-                ├── NextStepsSettings.vue                  System settings > Cost Management > Next steps (Spec 90)
+                ├── NextStepsSettings.vue                  System settings > User Interface > Next steps (Spec 90)
                 ├── ImagePreview.vue                       Click an image in the chat to view it window-sized (rendered into body)
                 ├── FirstRunTour.vue                   First-launch guide (nine steps; shown only in an empty village; replay from Settings > User Interface > Guide)
                 ├── RoleDialog.vue                     Modal: roles (servant templates)
@@ -1160,7 +1160,7 @@ sends that text as is to the servant that answered.** An answer can contain text
 whole text; read it before you click. Your draft in the input box and the selected servant do not change. The buttons are disabled
 while the servant that answered is stopped.
 
-**Off by default.** Pick a template in System settings > Cost management > Token limit, under "Next steps", to turn it on (stored in the village, effective
+**Off by default.** Pick a template in System settings > User Interface > Next steps to turn it on (stored in the village, effective
 from the next answer; templates with tools turned off can't be picked). A light model without reasoning works best — reasoning models
 write ten times the output or more and can take 10 seconds or longer.
 
@@ -3002,9 +3002,9 @@ Three things have since been added into this frame: the theme, your own name and
 | Page | Content |
 |---|---|
 | General | **User** (your own name and icon) and language (日本語 / English / 简体中文). The language is inferred from the OS on first launch only; never re-inferred afterwards (a Simplified Chinese OS gets 简体中文; Traditional Chinese regions get English). **Startup and exit** (hide in the tray when closed / batch start on launch / launch at sign-in / confirm before quitting; see "Startup and exit" below) |
-| Cost Management | Token limit (the ceiling described under "Token Budget" above). "Limited (value)" or "Unlimited". **Delegation wait time** (seconds to wait for an `ask` / `plan` answer; default 600, range 30–3600 — [Spec 44](specs/44_ask-cycle-detection.md)). **Next steps** (the template that writes suggestions; default "Off"; saved the moment you pick it — [Spec 90](specs/90_next-step-suggestions.md)). **Closing day** (the month that "All conversations" in Stats is cut at: the 1st–28th or end of month, default end of month. **Stored on this device, applied the moment you pick it**, with the resulting "current period" shown right below — [Spec 42](specs/42_stats-period.md)) |
+| Cost Management | Token limit (the ceiling described under "Token Budget" above). "Limited (value)" or "Unlimited". **Delegation wait time** (seconds to wait for an `ask` / `plan` answer; default 600, range 30–3600 — [Spec 44](specs/44_ask-cycle-detection.md)). **Closing day** (the month that "All conversations" in Stats is cut at: the 1st–28th or end of month, default end of month. **Stored on this device, applied the moment you pick it**, with the resulting "current period" shown right below — [Spec 42](specs/42_stats-period.md)) |
 | Integration | **MCP server** (see "Accepting requests from external LLMs" below). Disabled by default. **Judge model (Jev)** (see "Tool-result pruning" above: Cloudflare account ID and API token, connection check, pruning on/off, how much to drop; disabled by default. **The key is shared with judges (Spec 62)** — with a key set, judges work even while pruning is off). **Image generation** (see "Drawing images" above: the provider, a key and model / URL / timeout per provider, the connection check, default aspect and resolution; not used by default). **Price table** (the URL it is fetched from) |
-| User Interface | **Theme** (Dark / Light), **Chat text** (the zoom of the conversation pane; seven steps from 90% to 200%, default 100%, **saved on this device and applied the moment you choose**), message visibility, and **Guide** (replay the nine-step walkthrough shown on first launch). Message visibility has two: the confirmation for **cutting a tie**, and whether **join and leave notices** appear in the chat pane (the confirmation **before closing** moved to General > Startup and exit, because hiding in the tray changes what it means) |
+| User Interface | **Theme** (Dark / Light), **Chat text** (the zoom of the conversation pane; seven steps from 90% to 200%, default 100%, **saved on this device and applied the moment you choose**), message visibility, **Next steps** (the template that writes suggestions; default "Off"; **stored in the village, saved the moment you pick it** — [Spec 90](specs/90_next-step-suggestions.md)), and **Guide** (replay the nine-step walkthrough shown on first launch). Message visibility has two: the confirmation for **cutting a tie**, and whether **join and leave notices** appear in the chat pane (the confirmation **before closing** moved to General > Startup and exit, because hiding in the tray changes what it means) |
 
 - **Your name is both the display name on screen and the name servants read**
   ([Spec 19](specs/19_user-identity.md)). Leave it unset and the screen says "You" while

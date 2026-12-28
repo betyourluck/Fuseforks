@@ -98,10 +98,12 @@ describe("設定と統計", () => {
     }
   });
 
-  it("コスト管理のページに出し、ツールを使わないテンプレートは選べない", () => {
+  it("ユーザーインターフェースの独立したページに出し、ツールを使わないテンプレートは選べない", () => {
     const dialog = code(read("../components/SettingsDialog.vue"));
-    const page = dialog.slice(dialog.indexOf(`page === 'tokenBudget'`), dialog.indexOf(`page === 'mcpHost'"`));
-    expect(page).toContain("<NextStepsSettings />");
+    expect(dialog.match(/<NextStepsSettings/g)).toHaveLength(1);
+    expect(dialog).toContain(`<NextStepsSettings v-else-if="page === 'nextSteps'" />`);
+    const uiMenu = dialog.slice(dialog.indexOf("settings.groupUi"), dialog.indexOf("</nav>"));
+    expect(uiMenu).toContain(`@click="selectPage('nextSteps')"`);
     expect(settings).toContain(':disabled="!tpl.useTools"');
   });
 
