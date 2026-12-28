@@ -111,6 +111,22 @@
       "save": "Save",
       "saving": "Saving…"
     },
+    "nextSteps": {
+      "heading": "Next steps",
+      "help": "Shows 1 to 3 suggestions for what to ask next under the answer from the servant you asked. Clicking one only puts it in the input box; nothing is sent. When there is no natural next step, nothing appears.",
+      "label": "Model for suggestions",
+      "off": "Off",
+      "noTools": "{name} (unavailable: tools are turned off)",
+      "saved": "Saved",
+      "costNote": "Makes one call per answer and sends part of the request and the answer to the provider of the chosen model. A light model without reasoning works best (reasoning models can take 10 seconds or more). Usage does not count toward the request's token limit; it appears under \"Next steps\" in the stats.",
+      "last": "Last run:",
+      "outcome": {
+        "offered": "suggestions shown",
+        "none": "no natural next step, nothing shown",
+        "stale": "you had already sent another message, nothing shown",
+        "failed": "failed"
+      }
+    },
     "closingDay": {
       "heading": "Closing day (Statistics › All conversations)",
       "help": "\"All conversations\" in Statistics shows one month at a time, cut at the closing day you pick here. Closing day N covers the (N+1)th of the previous month through the Nth of this month; \"End of month\" covers the 1st through the last day.",
@@ -852,6 +868,11 @@
     "skill": {
       "label": "Skill {name}",
       "toggle": "Show / hide the skill body that was sent"
+    },
+    "nextSteps": {
+      "label": "Next steps",
+      "use": "Puts this in the input box (does not send it)",
+      "hasDraft": "The input box already has text, so this can't be added"
     }
   },
   "editor": {
@@ -1574,7 +1595,8 @@
     "AUTOSTART": "Could not set launch at sign-in",
     "SESSION_BUSY": "The conversation still has work in progress, so it cannot be deleted",
     "INVALID_SESSION_TITLE": "A conversation name must be at most 80 characters with no line breaks",
-    "INVALID_SKILL": "The skill could not be accepted"
+    "INVALID_SKILL": "The skill could not be accepted",
+    "INVALID_NEXT_STEPS_TEMPLATE": "A template with tools turned off can't be used for next steps"
   },
   "orchestrator": {
     "ipcFailed": "IPC call failed",
@@ -1878,6 +1900,9 @@
       "note": "(not in the figures above; included in the cost)",
       "template": "Template",
       "calls": "Calls"
+    },
+    "nextSteps": {
+      "title": "Next steps"
     }
   },
   "groups": {

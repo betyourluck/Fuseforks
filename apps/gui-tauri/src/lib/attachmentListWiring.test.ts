@@ -88,7 +88,7 @@ describe("入力欄", () => {
   });
 
   it("再添付は外へ公開し、会話ペインが呼ぶ", () => {
-    expect(input).toMatch(/defineExpose\(\{ fill, addAttachmentRef \}\)/);
+    expect(input).toMatch(/defineExpose\(\{[^}]*\baddAttachmentRef\b[^}]*\}\)/);
     expect(panel).toMatch(/input\.value\?\.addAttachmentRef\(att, attachmentKindOf\(att\)\)/);
   });
 

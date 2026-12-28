@@ -23,6 +23,7 @@ import { isBackground, noticeBody, osNoticeFor, osNoticeKey } from "../lib/osNot
 import { sendOsNotice } from "../lib/osNotify";
 import { recordProgress, type SkillDraftProgress } from "../lib/skillDraft";
 import { recordSteered, type SteerMarks } from "../lib/steerMark";
+import { acceptOffer, afterMessage, type NextStepsOffer } from "../lib/nextSteps";
 import { useUiSettings } from "./useUiSettings";
 import { i18n, setLocale } from "../i18n";
 import type { ToolRun } from "../lib/chatRows";
@@ -226,6 +227,11 @@ interface OrchestratorState {
    * **メモリだけ** — 会話を切り替えると消える（ツール行と同じ寿命）。
    */
   steerMarks: SteerMarks;
+  /**
+   * 次の候補（Spec 90）。開いている会話の、いちばん新しい 1 組だけ。規則は `lib/nextSteps.ts`。
+   * **メモリだけ** — 利用者が何か送る・会話を切り替えると消える。
+   */
+  nextSteps: NextStepsOffer | null;
   /** 走っているスキルの下書きの進み（Spec 89）。読むのは開いているパネルだけ。 */
   assistProgress: SkillDraftProgress | null;
   /**
@@ -302,6 +308,7 @@ const state = reactive<OrchestratorState>({
   lastTool: {},
   toolRound: {},
   steerMarks: {},
+  nextSteps: null,
   assistProgress: null,
   dismissedErrors: [],
   planWaves: [],
@@ -701,6 +708,7 @@ function applyEvent(event: CoreEvent): void {
 
     case "messageSent":
       state.messages.push(event.message);
+      state.nextSteps = afterMessage(state.nextSteps, event.message);
       if (state.messages.length > MESSAGE_LIMIT) {
         state.messages.splice(0, state.messages.length - MESSAGE_LIMIT);
       }
@@ -810,6 +818,7 @@ function applyEvent(event: CoreEvent): void {
       state.lastTool = {};
       // 取り込みの印も会話に紐づく（Spec 84）。残すと、別の会話の発話の id の印が表に溜まる。
       state.steerMarks = {};
+      state.nextSteps = null;
       // **ここでは通知を出さない**（Spec 12）。この 1 本は新規チャットでも
       // 開き直しでも分岐でも同じように飛ぶので、「新規チャットを開始しました」と
       // 言うと開き直しのときに嘘になる。何が起きたかは操作した側が知っている。
@@ -817,6 +826,10 @@ function applyEvent(event: CoreEvent): void {
 
     case "assistProgress":
       state.assistProgress = recordProgress(state.assistProgress, event);
+      break;
+
+    case "nextStepsOffered":
+      state.nextSteps = acceptOffer(state.nextSteps, event, state.currentSessionId, state.messages);
       break;
 
     case "messageSteered":

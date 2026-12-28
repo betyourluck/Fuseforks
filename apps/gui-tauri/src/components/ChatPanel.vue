@@ -654,7 +654,9 @@ async function copyMessage(message: AgentMessage): Promise<void> {
 watch(
   // 入力中バブルの出入りでも追従する。バブルが末尾に生えた瞬間に
   // 見切れると、「入力中」という一番知りたい情報が見えない。
-  () => rows.value.length + typingAgents.value.length,
+  // 次の候補（Spec 90）は答えの後から届くので、これも見る。**足し合わせずに並べる** — 発話が増えるのと
+  // 候補が消えるのは同時に起き、合計だと打ち消し合って気づかない。
+  () => [rows.value.length, typingAgents.value.length, state.nextSteps?.messageId],
   async () => {
     const el = scroller.value;
     if (!el) return;
@@ -1076,6 +1078,16 @@ async function prefill(payload: { text: string; to: string | null }): Promise<vo
   }
   await nextTick();
   await input.value?.fill(payload.text);
+}
+
+/**
+ * 次の候補を入力欄へ入れる（Spec 90 D5）。宛先は候補の元の答えを書いたサーヴァント。
+ * **送信はしない。** 書きかけがある間はボタンが押せない（`fill` は上書きなので）。
+ */
+async function useNextStep(item: string): Promise<void> {
+  const offer = state.nextSteps;
+  if (!offer || input.value?.hasDraft) return;
+  await prefill({ text: item, to: offer.agentId });
 }
 
 /**
@@ -1930,6 +1942,27 @@ async function newChat(): Promise<void> {
               </svg>
             </button>
           </p>
+
+          <!-- 次の候補（Spec 90）。元になった答えの下にだけ出す。押すと入力欄に入り、送信はしない。 -->
+          <div
+            v-if="state.nextSteps?.messageId === entry.row.message.id"
+            class="mt-1.5 flex flex-col items-start gap-1"
+            role="group"
+            :aria-label="$t('chat.nextSteps.label')"
+            data-next-steps
+          >
+            <button
+              v-for="item in state.nextSteps.items"
+              :key="item"
+              type="button"
+              class="max-w-full rounded-lg border border-line bg-surface-1 px-2.5 py-1 text-left text-[11px] text-ink transition-colors hover:border-accent hover:text-accent disabled:opacity-40 disabled:hover:border-line disabled:hover:text-ink"
+              :disabled="input?.hasDraft"
+              :title="input?.hasDraft ? $t('chat.nextSteps.hasDraft') : $t('chat.nextSteps.use')"
+              @click="useNextStep(item)"
+            >
+              {{ item }}
+            </button>
+          </div>
         </div>
       </div>
       </template>

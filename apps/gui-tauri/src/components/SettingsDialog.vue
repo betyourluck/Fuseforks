@@ -22,6 +22,7 @@ import DialogSizeButton from "./DialogSizeButton.vue";
 import { useI18n } from "vue-i18n";
 
 import * as ipc from "../lib/ipc";
+import NextStepsSettings from "./NextStepsSettings.vue";
 import ImageGenSettingsPage from "./ImageGenSettingsPage.vue";
 import { avatarHue, avatarInitial } from "../lib/avatar";
 import { formatError } from "../lib/errorText";
@@ -1362,6 +1363,9 @@ const maximized = ref(false);
               </div>
             </div>
             <p class="mt-2 text-ink-dim">{{ $t("settings.villageScope") }}</p>
+
+            <!-- 次の候補（Spec 90）。読み書きは部品の中で閉じる。 -->
+            <NextStepsSettings />
 
             <!--
               集計の締め日（Spec 42）。**端末に保存・選んだ瞬間に反映**（テーマと同じ）。

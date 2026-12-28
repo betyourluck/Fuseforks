@@ -36,6 +36,13 @@ import {
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (rel: string) => readFileSync(resolve(here, rel), "utf-8");
 
+function slice(): StatsReport["totals"] {
+  return {
+    turns: 0, failed: 0, prompt: 0, cached: 0, completion: 0, reasoning: 0, cacheWrite: 0, cacheWrite1h: 0,
+    effective: 0, cacheRate: 0, outputShare: 0, avgElapsedMs: 0, avgTokensPerTurn: 0,
+  };
+}
+
 function report(
   overrides: Partial<StatsReport["scopeMeta"]> & { turns?: number; assistCalls?: number },
 ): StatsReport {
@@ -84,6 +91,8 @@ function report(
         avgTokensPerTurn: 0,
       }, turns: overrides.assistCalls ?? 0 },
     },
+    // 次の候補はターンの後にしか走らないので、`recordedSince` が無い会話には記録も無い。
+    nextSteps: { rows: [], total: slice() },
   };
 }
 

@@ -1801,9 +1801,19 @@ export interface StatsReport {
    * `turns` は LLM 呼び出しの回数。金額（`cost`）には両方が入っている。
    */
   assist: AssistStatsReport;
+  /** 次の候補の使用量（Spec 90）。扱いは `assist` と同じ（`totals` に入らず、金額には入る）。 */
+  nextSteps: AssistStatsReport;
 }
 
-/** AI 下書き補助の 1 行（モデル別）。 */
+/** 次の候補の直近の結末（`next_steps::NextStepsStatus`。Spec 90 D8）。 */
+export interface NextStepsStatus {
+  tsMs: number;
+  outcome: "offered" | "none" | "stale" | "failed";
+  /** `failed` のときの理由。 */
+  error: ErrorPayload | null;
+}
+
+/** ターンではない呼び出し（AI 下書き補助・次の候補）の 1 行（モデル別）。 */
 export interface AssistStats extends StatsSlice {
   model: string;
   templateId: ModelTemplateId;
@@ -1940,6 +1950,11 @@ export type CoreEvent =
    * （`lib/steerMark.ts`。メモリだけ）。取り込まれずに次のターンになった発話では出ない。
    * ワイヤ形は `ipc_contract.rs` の `message_steered_event_wire_is_frozen` が留める。
    */
+  /**
+   * 利用者へ返した答えに、次の頼み方の候補ができた（Spec 90）。**候補の文を運ぶのはこの 1 通だけ**で、
+   * 引き直す口は無い。受け取る規則は `lib/nextSteps.ts`。
+   */
+  | { type: "nextStepsOffered"; sessionId: string; messageId: string; agentId: AgentId; items: string[] }
   | { type: "assistProgress"; skill: string; round: number; path: string | null }
   | { type: "messageSteered"; agentId: AgentId; sessionId: string; messageIds: string[]; round: number }
   /**

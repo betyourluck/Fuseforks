@@ -42,6 +42,7 @@ import type {
   AutostartView,
   ModelTemplate,
   ModelTemplateId,
+  NextStepsStatus,
   AgentGroup,
   GroupId,
   JudgeSpec,
@@ -582,6 +583,16 @@ export const getRunApproval = () => call<RunApproval>("get_run_approval");
 
 /** モードを切り替える。変化は `runApprovalChanged` イベントでも届く。 */
 export const setRunApproval = (mode: RunApproval) => call<void>("set_run_approval", { mode });
+
+/** 次の候補を作るテンプレート（Spec 90）。`null` = 使わない（消えた・ツールを切ったテンプレートも `null`）。 */
+export const getNextStepsTemplate = () => call<ModelTemplateId | null>("get_next_steps_template");
+
+/** 次の候補を作るテンプレートを差し替える。`null` で「使わない」へ。次の答えから効く。 */
+export const setNextStepsTemplate = (templateId: ModelTemplateId | null) =>
+  call<void>("set_next_steps_template", { templateId });
+
+/** 次の候補の直近の結末。起動してから 1 度も呼んでいなければ `null`。 */
+export const getNextStepsStatus = () => call<NextStepsStatus | null>("get_next_steps_status");
 
 /** 束ねの既定の検証役（Spec 53）。`null` = なし（削除済みの個体も `null`）。 */
 export const getDefaultVerifier = () => call<AgentId | null>("get_default_verifier");

@@ -836,6 +836,29 @@ pub async fn set_run_approval(
     Ok(())
 }
 
+/// 次の候補を作るテンプレート（Spec 90）。`null` = 使わない（引けない・ツールを切ったテンプレートも `null`）。
+#[tauri::command]
+pub async fn get_next_steps_template(state: State<'_, AppState>) -> CoreResult<Option<ModelTemplateId>> {
+    Ok(state.host.orchestrator.next_steps_template().await)
+}
+
+/// 次の候補を作るテンプレートを差し替える。`null` で「使わない」へ。次の答えから効く。
+#[tauri::command]
+pub async fn set_next_steps_template(
+    state: State<'_, AppState>,
+    template_id: Option<ModelTemplateId>,
+) -> CoreResult<()> {
+    state.host.orchestrator.set_next_steps_template(template_id.as_ref()).await
+}
+
+/// 次の候補の直近の結末（設定ページが「出ない」の理由を言うため）。まだ呼んでいなければ `null`。
+#[tauri::command]
+pub async fn get_next_steps_status(
+    state: State<'_, AppState>,
+) -> CoreResult<Option<fuseforks_core::next_steps::NextStepsStatus>> {
+    Ok(state.host.orchestrator.next_steps_status())
+}
+
 /// 束ねの既定の検証役（Spec 53）。`null` = なし（削除済みの個体も `null`）。
 #[tauri::command]
 pub async fn get_default_verifier(state: State<'_, AppState>) -> CoreResult<Option<AgentId>> {

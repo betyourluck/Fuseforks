@@ -158,7 +158,18 @@ watch([scope, () => state.turnRecordedTick], () => void refresh(), { immediate: 
 
 const notice = computed(() => statsNotice(report.value));
 
-/** AI 下書き補助の行のテンプレート名（Spec 63）。消えたテンプレートは id のまま。 */
+/**
+ * ターンではない呼び出しの表（AI 下書き補助・次の候補）。記録のあるものだけ出す。
+ * 上のタイルには入らず、金額には入っている（どちらも同じ扱い）。
+ */
+const sideTables = computed(() =>
+  [
+    { key: "assist", title: t("stats.assist.title"), rows: report.value?.assist?.rows ?? [] },
+    { key: "nextSteps", title: t("stats.nextSteps.title"), rows: report.value?.nextSteps?.rows ?? [] },
+  ].filter((side) => side.rows.length > 0),
+);
+
+/** 上の 2 つの表のテンプレート名（Spec 63）。消えたテンプレートは id のまま。 */
 function templateName(templateId: string): string {
   return state.templates.find((t) => t.id === templateId)?.name ?? templateId;
 }
@@ -489,16 +500,17 @@ const totals = computed(() => report.value?.totals ?? null);
         </div>
 
         <!--
-          AI 下書き補助（Spec 63 D10）。**上のタイルと個体の表には入らない**（ターンではない）が、
-          金額（≈ $）には入っている。行は生成役のテンプレート別で、「回数」は LLM 呼び出しの回数。
+          AI 下書き補助（Spec 63 D10）と次の候補（Spec 90 D7）。**上のタイルと個体の表には入らない**（ターンではない）が、
+          金額（≈ $）には入っている。行は呼び出したテンプレート別で、「回数」は LLM 呼び出しの回数。
         -->
         <div
-          v-if="report.assist && report.assist.rows.length > 0"
+          v-for="side in sideTables"
+          :key="side.key"
           class="mb-4 overflow-x-auto rounded border border-line"
-          data-stats-assist
+          :data-stats-side="side.key"
         >
           <div class="border-b border-line bg-surface-1 px-3 py-1.5 text-xs text-ink-dim">
-            {{ t("stats.assist.title") }}
+            {{ side.title }}
             <span class="ml-1">{{ t("stats.assist.note") }}</span>
           </div>
           <table class="stats-table">
@@ -514,7 +526,7 @@ const totals = computed(() => report.value?.totals ?? null);
               </tr>
             </thead>
             <tbody>
-              <tr v-for="row in report.assist.rows" :key="`${row.templateId}/${row.model}`">
+              <tr v-for="row in side.rows" :key="`${row.templateId}/${row.model}`">
                 <td :title="row.templateId">{{ templateName(row.templateId) }}</td>
                 <td class="font-mono text-xs text-ink-dim">{{ row.model }}</td>
                 <td class="num">{{ exactNumber(row.turns) }}</td>
