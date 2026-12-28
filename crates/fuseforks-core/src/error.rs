@@ -191,6 +191,13 @@ pub enum CoreError {
     #[error("委譲の待ち時間は 30〜3600 秒の範囲で指定してください")]
     InvalidAskTimeout,
 
+    /// 次の候補（Spec 90）に、ツールを使わないテンプレートは選べない（候補は道具で受け取る）。
+    #[error("テンプレート `{name}` はツールを使わない設定なので、次の候補には使えません")]
+    InvalidNextStepsTemplate {
+        /// テンプレートの表示名。
+        name: String,
+    },
+
     /// 指定した波が承認待ちの計画ではない（存在しない・確定済み・破棄済み・
     /// リングから押し出された、のいずれか。Spec 43）。
     #[error("波 {plan_id} は承認待ちの計画ではありません")]
@@ -460,6 +467,7 @@ impl CoreError {
             Self::AlreadyRunning { .. } => "ALREADY_RUNNING",
             Self::NotRunning { .. } => "NOT_RUNNING",
             Self::InvalidAskTimeout => "INVALID_ASK_TIMEOUT",
+            Self::InvalidNextStepsTemplate { .. } => "INVALID_NEXT_STEPS_TEMPLATE",
             Self::PlanWaveNotPending { .. } => "PLAN_WAVE_NOT_PENDING",
             Self::PlanDispatchInvalid { .. } => "PLAN_DISPATCH_INVALID",
             Self::MailboxFull { .. } => "MAILBOX_FULL",

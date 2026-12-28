@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::budget::effective_tokens;
 use crate::llm::Usage;
-use crate::session_store::{AssistRecord, SessionSummary, TurnRecord, TurnStop};
+use crate::session_store::{AssistRecord, NextStepsRecord, SessionSummary, TurnRecord, TurnStop};
 
 /// `series` に残す末尾の件数（`MESSAGE_LIMIT` と同数）。落とした件数は
 /// [`StatsSeries::dropped`] に出す — **溢れは数える**（#72）。
@@ -244,9 +244,13 @@ pub struct StatsReport {
     /// 呼び出し側が [`aggregate_assist`] で埋める**（原本が別の種別なので列を分ける）。
     #[serde(default)]
     pub assist: AssistStatsReport,
+    /// 次の候補の使用量（Spec 90 S90-10）。扱いは `assist` と同じ — `totals` に入らず、`cost` に入り、
+    /// 呼び出し側が [`aggregate_next_steps`] で埋める。
+    #[serde(default)]
+    pub next_steps: AssistStatsReport,
 }
 
-/// AI 下書き補助の 1 行（テンプレートのモデル別）。`slice.turns` は **LLM 呼び出しの回数**。
+/// ターンではない呼び出し（AI 下書き補助・次の候補）の 1 行（テンプレートのモデル別）。`slice.turns` は **LLM 呼び出しの回数**。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AssistStats {
@@ -259,7 +263,7 @@ pub struct AssistStats {
     pub slice: StatsSlice,
 }
 
-/// AI 下書き補助の集計（Spec 63 D10）。
+/// ターンではない呼び出しの集計（Spec 63 D10・Spec 90 S90-10 が同じ形を使う）。
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AssistStatsReport {
@@ -284,17 +288,51 @@ fn usage_of(turn: &TurnRecord) -> Usage {
     }
 }
 
-/// AI 下書き補助 1 回の実効トークン（ターンと同じ重み関数）。
-fn effective_of_assist(record: &AssistRecord) -> u64 {
-    effective_tokens(&Usage {
-        prompt: record.prompt,
-        completion: record.completion,
-        cache_read: record.cached,
-        // ターンと同じく書き込みは 1.0×（Spec 40 D3）。
-        cache_write: 0,
-        cache_write_1h: 0,
-        reasoning: record.reasoning,
-    })
+/// ターンではない呼び出し 1 回（AI 下書き補助・次の候補）。集計の 1 実装へ渡す形。
+struct SideCall<'a> {
+    ts_ms: u64,
+    model: &'a str,
+    template_id: &'a str,
+    failed: bool,
+    usage: Usage,
+}
+
+impl<'a> From<&'a AssistRecord> for SideCall<'a> {
+    fn from(r: &'a AssistRecord) -> Self {
+        Self {
+            ts_ms: r.ts_ms,
+            model: &r.model,
+            template_id: &r.template_id,
+            failed: r.outcome == crate::assist::AssistOutcome::Failed,
+            usage: Usage {
+                prompt: r.prompt,
+                completion: r.completion,
+                cache_read: r.cached,
+                cache_write: r.cache_write,
+                cache_write_1h: r.cache_write_1h,
+                reasoning: r.reasoning,
+            },
+        }
+    }
+}
+
+impl<'a> From<&'a NextStepsRecord> for SideCall<'a> {
+    fn from(r: &'a NextStepsRecord) -> Self {
+        Self {
+            ts_ms: r.ts_ms,
+            model: &r.model,
+            template_id: &r.template_id,
+            failed: r.outcome == crate::next_steps::NextStepsOutcome::Failed,
+            usage: Usage {
+                prompt: r.prompt,
+                completion: r.completion,
+                cache_read: r.cached,
+                cache_write: r.cache_write,
+                cache_write_1h: r.cache_write_1h,
+                reasoning: r.reasoning,
+            },
+        }
+    }
 }
 
 /// ターン 1 本の実効トークン。**`budget.rs` の 1 実装を呼ぶ**（`reasoning` は
@@ -345,18 +383,21 @@ impl SliceAcc {
         self.elapsed_ms = self.elapsed_ms.saturating_add(turn.elapsed_ms);
     }
 
-    fn push_assist(&mut self, record: &AssistRecord) {
+    fn push_side(&mut self, call: &SideCall<'_>) {
+        let usage = &call.usage;
         self.turns += 1;
-        if record.outcome == crate::assist::AssistOutcome::Failed {
+        if call.failed {
             self.failed += 1;
         }
-        self.prompt = self.prompt.saturating_add(record.prompt);
-        self.cached = self.cached.saturating_add(record.cached);
-        self.completion = self.completion.saturating_add(record.completion);
-        self.reasoning = self.reasoning.saturating_add(record.reasoning);
-        self.cache_write = self.cache_write.saturating_add(record.cache_write);
-        self.cache_write_1h = self.cache_write_1h.saturating_add(record.cache_write_1h);
-        self.effective = self.effective.saturating_add(effective_of_assist(record));
+        self.prompt = self.prompt.saturating_add(usage.prompt);
+        self.cached = self.cached.saturating_add(usage.cache_read);
+        self.completion = self.completion.saturating_add(usage.completion);
+        self.reasoning = self.reasoning.saturating_add(usage.reasoning);
+        self.cache_write = self.cache_write.saturating_add(usage.cache_write);
+        self.cache_write_1h = self.cache_write_1h.saturating_add(usage.cache_write_1h);
+        // ターンと同じく、実効では書き込みを 1.0× で数える（Spec 40 D3）。
+        self.effective =
+            self.effective.saturating_add(effective_tokens(&Usage { cache_write: 0, cache_write_1h: 0, ..*usage }));
     }
 
     fn finish(&self) -> StatsSlice {
@@ -533,6 +574,7 @@ pub fn aggregate(
         // **純関数はここを埋めない**（単価は村に住む）。呼び出し側が後から入れる。
         cost: None,
         assist: AssistStatsReport::default(),
+        next_steps: AssistStatsReport::default(),
     }
 }
 
@@ -542,17 +584,25 @@ pub fn aggregate(
 /// **期間の規則は `turn` と同じ** — `all` の `period` は `ts_ms` の半開区間で切る。
 #[must_use]
 pub fn aggregate_assist(records: &[AssistRecord], scope: &StatsScope) -> AssistStatsReport {
+    aggregate_side(records.iter().map(SideCall::from), scope)
+}
+
+/// 次の候補の集計（Spec 90 S90-10）— 純関数。規則は [`aggregate_assist`] と同じ。
+#[must_use]
+pub fn aggregate_next_steps(records: &[NextStepsRecord], scope: &StatsScope) -> AssistStatsReport {
+    aggregate_side(records.iter().map(SideCall::from), scope)
+}
+
+fn aggregate_side<'a>(calls: impl Iterator<Item = SideCall<'a>>, scope: &StatsScope) -> AssistStatsReport {
     let period = match scope {
         StatsScope::All { period } => *period,
         StatsScope::Session { .. } => None,
     };
     let mut total = SliceAcc::default();
     let mut rows: BTreeMap<(&str, &str), SliceAcc> = BTreeMap::new();
-    for record in records.iter().filter(|r| period.is_none_or(|p| p.contains(r.ts_ms))) {
-        total.push_assist(record);
-        rows.entry((record.model.as_str(), record.template_id.as_str()))
-            .or_default()
-            .push_assist(record);
+    for call in calls.filter(|c| period.is_none_or(|p| p.contains(c.ts_ms))) {
+        total.push_side(&call);
+        rows.entry((call.model, call.template_id)).or_default().push_side(&call);
     }
     let mut rows: Vec<AssistStats> = rows
         .into_iter()

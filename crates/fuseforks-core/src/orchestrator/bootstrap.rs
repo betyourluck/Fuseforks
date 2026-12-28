@@ -248,6 +248,7 @@ impl Orchestrator {
             // GUI 層が設定とキーから組んで差し込む。
             paragraph_scorer: RwLock::new(None),
             assist_cancels: Default::default(),
+            next_steps_status: Default::default(),
             // 判断モデルも既定は None（Spec 62 — 判断役は全部無効）。
             judge: RwLock::new(None),
             judge_files: RwLock::new(judge_files),

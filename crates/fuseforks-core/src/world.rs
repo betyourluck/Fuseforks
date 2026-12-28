@@ -461,6 +461,12 @@ pub struct PersistedWorld {
     /// 消えたら「なし」と同じ挙動になるのが契約（凍結 6）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_verifier: Option<AgentId>,
+    /// 次の候補を作るテンプレート（Spec 90 — `next_steps_contract` S90-9）。`None` = 使わない。
+    ///
+    /// 消えたテンプレートを指していても値は落とさず、読み出し（[`World::next_steps_template`]）が
+    /// `None` を返す（`default_verifier` と同じ形）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_steps_template: Option<ModelTemplateId>,
     /// 画面の表示言語（Spec 13 / Spec 74。`"ja"` / `"en"` / `"zh-Hans"`）。読むのは
     /// [`DisplayLanguage::parse`]。
     ///
@@ -544,6 +550,8 @@ pub struct World {
     ask_timeout_secs: Option<u64>,
     /// 束ねの既定の検証役（Spec 53）。意味論は [`PersistedWorld::default_verifier`]。
     default_verifier: Option<AgentId>,
+    /// 次の候補を作るテンプレート（Spec 90）。意味論は [`PersistedWorld::next_steps_template`]。
+    next_steps_template: Option<ModelTemplateId>,
     /// UI の表示言語（Spec 13）。`None` = 未確定（起動時に OS から確定される）。
     language: Option<DisplayLanguage>,
     /// 利用者の呼び名（Spec 19）。意味論は [`PersistedWorld::user_name`]。
@@ -652,6 +660,7 @@ impl World {
         world.reception = persisted.reception.clone();
         // 既定の検証役も検査せずそのまま持つ（削除済みの判定は読み出しが行う）。
         world.default_verifier = persisted.default_verifier.clone();
+        world.next_steps_template = persisted.next_steps_template.clone();
         // 外部クライアントの呼び名も呼び名と同じ扱い（手編集で壊れた値は落とす）。
         world.external_name = match persisted.external_name.as_deref() {
             Some(raw) => match normalize_user_name(raw) {
@@ -706,6 +715,7 @@ impl World {
             token_budget: self.token_budget,
             ask_timeout_secs: self.ask_timeout_secs,
             default_verifier: self.default_verifier.clone(),
+            next_steps_template: self.next_steps_template.clone(),
             language: self.language.map(|l| l.as_str().to_string()),
             user_name: self.user_name.clone(),
             roles: self.roles.values().cloned().collect(),
@@ -821,6 +831,31 @@ impl World {
             }
             None => None,
         };
+        Ok(())
+    }
+
+    /// 次の候補を作るテンプレート（Spec 90 S90-9）。**引けない id と、ツールを使わない
+    /// テンプレートは「使わない」と同じ**（候補は道具で受け取る）。
+    pub fn next_steps_template(&self) -> Option<&ModelTemplate> {
+        self.next_steps_template
+            .as_ref()
+            .and_then(|id| self.templates.get(id))
+            .filter(|template| template.use_tools)
+    }
+
+    /// 次の候補を作るテンプレートを差し替える。`None` で「使わない」へ戻す。
+    ///
+    /// # Errors
+    /// 登録の無い id は [`CoreError::ModelTemplateNotFound`]、ツールを使わないテンプレートは
+    /// [`CoreError::InvalidNextStepsTemplate`]。**拒否したときは 1 バイトも変更しない。**
+    pub fn set_next_steps_template(&mut self, id: Option<&ModelTemplateId>) -> CoreResult<()> {
+        if let Some(id) = id {
+            let template = self.template(id)?;
+            if !template.use_tools {
+                return Err(CoreError::InvalidNextStepsTemplate { name: template.name.clone() });
+            }
+        }
+        self.next_steps_template = id.cloned();
         Ok(())
     }
 
@@ -1613,6 +1648,7 @@ mod tests {
             token_budget: None,
             ask_timeout_secs: None,
             default_verifier: None,
+            next_steps_template: None,
             language: None,
             user_name: None,
             roles: Vec::new(),
@@ -1972,6 +2008,7 @@ mod tests {
             token_budget: None,
             ask_timeout_secs: None,
             default_verifier: None,
+            next_steps_template: None,
             language: None,
             user_name: None,
             roles: Vec::new(),

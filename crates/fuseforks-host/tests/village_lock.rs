@@ -51,6 +51,7 @@ fn opts() -> HostBootOptions {
         secrets: SecretSource::Env,
         // ティッカーも扉も起こさない（ポートを掴まない）。
         run_schedules: false,
+        offer_next_steps: false,
         open_door: false,
         door_port: None,
     }

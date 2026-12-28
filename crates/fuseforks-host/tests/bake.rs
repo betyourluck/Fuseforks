@@ -102,6 +102,7 @@ async fn make_source(dir: &Path) -> String {
         Arc::new(secrets),
         OrchestratorConfig {
             run_schedules: false,
+            offer_next_steps: false,
             ..OrchestratorConfig::default()
         },
     )

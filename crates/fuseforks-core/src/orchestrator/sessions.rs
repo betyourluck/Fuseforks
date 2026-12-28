@@ -325,7 +325,9 @@ impl Orchestrator {
         };
         let mut turns = Vec::new();
         let mut assists = Vec::new();
+        let mut next_steps = Vec::new();
         for session in &sessions {
+            next_steps.extend(store.next_steps(&session.id)?);
             for (_, record) in store.records(&session.id)? {
                 match record {
                     Record::Turn(turn) => turns.push((session.id.clone(), *turn)),
@@ -335,18 +337,21 @@ impl Orchestrator {
             }
         }
         let assist = crate::stats::aggregate_assist(&assists, &scope);
+        let next_steps = crate::stats::aggregate_next_steps(&next_steps, &scope);
         let mut report = crate::stats::aggregate(&turns, &sessions, scope);
         report.assist = assist;
+        report.next_steps = next_steps;
         // **金額はここで足す**（Spec 41）。`aggregate` は純関数で村を知らないが、
         // 単価は `ModelTemplate` に住む。**引けなかった行は合計から外れ、外れたことが
         // `priced_rows` / `priced_tokens` に出る** — 部分合計が全体に見えないように。
         let templates = self.shared.world.read().await.templates();
-        // **AI 下書き補助の行も同じ規則で金額へ入れる**（Spec 63 D10）。
+        // **AI 下書き補助と次の候補の行も同じ規則で金額へ入れる**（Spec 63 D10・Spec 90 S90-10）。
         let rows = report
             .by_agent
             .iter()
             .map(|r| (r.model.as_str(), &r.slice))
-            .chain(report.assist.rows.iter().map(|r| (r.model.as_str(), &r.slice)));
+            .chain(report.assist.rows.iter().map(|r| (r.model.as_str(), &r.slice)))
+            .chain(report.next_steps.rows.iter().map(|r| (r.model.as_str(), &r.slice)));
         let summary = crate::pricing::summarize(rows, |model| {
             templates
                 .iter()

@@ -68,6 +68,8 @@ pub use judging::JudgeTrial;
 mod sessions;
 // 会話への参照（Spec 75）。依頼の根の会話を封筒で運び、書き込みをそこへ向ける。
 mod session_ref;
+// 次の候補（Spec 90）。純機構は crate::next_steps。
+mod next_steps;
 use session_ref::{SessionRef, SessionRefs};
 mod steer;
 use steer::SteerSlot;
@@ -175,6 +177,9 @@ pub struct OrchestratorConfig {
     /// （`lastConsumedDueMs`）には触れないので、次に真で開いたときは今までどおり
     /// 「再開時に 1 回だけ」が働く。
     pub run_schedules: bool,
+    /// 次の候補を作るか（Spec 90 S90-1）。**既定は偽** — 出す先の画面を持つ起動（GUI）だけが真にする。
+    /// 真でも、村の設定でテンプレートが選ばれていなければ何も起きない。
+    pub offer_next_steps: bool,
     // 委譲の待ち時間（旧 `ask_timeout`）は Spec 44 で `World::ask_timeout()` へ
     // 移した — 既定 600 秒はあちらの 1 箇所に住み、二重定義を作らない。
     // 輪の解放も時計の仕事ではなくなった（`Envelope.waiting` の構造検出）。
@@ -206,6 +211,7 @@ impl Default for OrchestratorConfig {
             room_log_window: 12,
             room_log_excerpt_chars: 200,
             run_schedules: true,
+            offer_next_steps: false,
         }
     }
 }
@@ -532,6 +538,8 @@ struct Shared {
     paragraph_scorer: tokio::sync::RwLock<Option<Arc<dyn crate::prune::ParagraphScorer>>>,
     /// 走っている複数ファイルの下書き（Spec 89。鍵 = スキルの名前）。中止の合図はここから届く。
     assist_cancels: std::sync::Mutex<HashMap<String, tokio_util::sync::CancellationToken>>,
+    /// 次の候補の直近の結末（Spec 90 D8）。メモリだけ — 設定ページが「出ない」の理由を言うため。
+    next_steps_status: std::sync::Mutex<Option<crate::next_steps::NextStepsStatus>>,
     /// 判断モデル（Spec 62 D11）。**`None` のとき判断役は全部無効**（ツールが生えない）。
     /// GUI 層が Spec 59 と同じ鍵から組んで差し込む。
     judge: tokio::sync::RwLock<Option<Arc<dyn crate::judge::Judge>>>,

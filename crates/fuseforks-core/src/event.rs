@@ -326,6 +326,22 @@ pub enum CoreEvent {
         path: Option<String>,
     },
 
+    /// 利用者へ返した答えに、次の頼み方の候補ができた（Spec 90 S90-6〜S90-8）。
+    ///
+    /// **候補の文を運ぶのはこの 1 通だけ** — 会話にも保存先にもログにも残らないので、
+    /// 取りこぼしたら出ないだけで、引き直す口は無い。
+    #[serde(rename_all = "camelCase")]
+    NextStepsOffered {
+        /// 答えの会話（保存先の無い村では `-`）。
+        session_id: String,
+        /// 答えの発話の id。
+        message_id: String,
+        /// 答えたサーヴァント（押したときの宛先）。
+        agent_id: AgentId,
+        /// 候補 1〜3 個。ありそうな順。
+        items: Vec<String>,
+    },
+
     /// 転送上限に達して発話の連鎖を打ち切った。
     ///
     /// 相互接続されたエージェントは放置すると無限に往復する。打ち切りを

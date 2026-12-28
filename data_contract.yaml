@@ -1064,6 +1064,8 @@ enums:
       同じ走査で **assist レコードも集め**、aggregate_assist で別に畳んで StatsReport.assist へ入れる
       (Spec 63 D10。期間の規則は turn と同じ)。金額は by_agent と assist.rows を**同じ列**で
       pricing::summarize へ渡す (summarize は (モデル, 切片) の列を受ける)。
+      **次の候補も同じ形** (Spec 90 S90-10): 別テーブル next_steps を aggregate_next_steps で畳んで
+      StatsReport.nextSteps へ入れ、行を金額の列へ足す。totals はターンだけのまま。
 
       時計を読まず I/O をしない (budget.rs と同じ形)。IPC は session_stats(scope) の
       1 本で「集める → aggregate」の 2 段。フロントは描くだけ。
@@ -1451,6 +1453,8 @@ enums:
           拒否。Spec 44 — 委譲の待ち時間。詳細は ask_cycle_contract)、
           defaultVerifier (Option<AgentId>。None = なし。Spec 53 — 束ねの既定の検証役。
           画面の入口は作業状況タブの見出し。詳細は plan_verifier_contract)、
+          nextStepsTemplate (Option<ModelTemplateId>。None = 使わない。Spec 90 — 次の候補。
+          詳細は next_steps_contract S90-9)、
           language ("ja" | "en" | "zh-Hans"。**検証する型は DisplayLanguage** —
           Spec 74。コアの分岐が受け取るのは 2 値の Language で、下の言語の項が正)、
           userName (Option<String>。Spec 19。意味論は user_identity_contract が正)。
@@ -3709,6 +3713,7 @@ entities:
       - SESSION_BUSY            # Spec 75。消そうとした会話にまだ処理が残っている (その会話の SessionRef を
                                 # 封筒・承認待ちの波・予定の後処理・要約・下書き補助のどれかが持っている)。
                                 # 開いているかを問わない (session_binding_contract 凍結 11)
+      - INVALID_NEXT_STEPS_TEMPLATE   # Spec 90。ツールを使わないテンプレートを次の候補に選んだ (保存しない)
       - INVALID_SESSION_TITLE   # Spec 79。rename_session の名前が 80 字 (chars) を超えるか改行を含む (保存しない)
       - SESSION_STORE_LOCKED    # Spec 64 (P0 凍結・2026-10-06 P2 着地)。sessions.redb を別のプロセスが開いている
                                 # (redb の DatabaseAlreadyOpen)。bootstrap はこれだけを止める
@@ -4845,6 +4850,7 @@ entities:
     # (steering_contract 凍結 4・10)。messageIds は取り込んだ発話の id (届いた順)、round は取り込んだ周 (1 始まり)。
     # 受け手は会話ペインの印 (メモリだけ)。発話そのものは届いた時点の messageSent が運んでいる
     messageSteered: { agentId, sessionId, messageIds, round }
+    nextStepsOffered: { sessionId, messageId, agentId, items }   # Spec 90。利用者へ返した答えに候補ができたとき 1 通。引き直す口は無い
     assistProgress: { skill, round, path: String | null }   # Spec 89。呼び出しを始めるとき (path なし) と 1 ファイル受け取ったとき
   observability_rule: |
     ツール実行は会話ログに現れない (結果はプロンプトの中で消える)。
@@ -5117,8 +5123,8 @@ entities:
          create_dir_all → ロック → ログ → version: 行 → 秘密のストア → bootstrap →
          (Env のときだけ) 変数名の衝突検査 → 同梱ツール (rag / blackboard / run / image / fetch (Spec 78) を含む全部。本数は書かない —
          足すたびに腐る。Spec 76 で image が増えたとき 9 本と書いた行が実数と合っていなかった) → MCP の初期接続 →
-         扉 (open_door) → 前判定の承認 → Jev → 画像生成の設定 (Spec 76) → 単価表の取得元。呼び出しごとに違うのは HostBootOptions の 4 欄
-         (app_version / secrets / run_schedules / open_door) だけ。**扉を開く処理を build_host の
+         扉 (open_door) → 前判定の承認 → Jev → 画像生成の設定 (Spec 76) → 単価表の取得元。呼び出しごとに違うのは HostBootOptions の
+         欄 (app_version / secrets / run_schedules / open_door / door_port / offer_next_steps) だけ。**扉を開く処理を build_host の
          外へ出さない** (GUI の起動ログの行の順序が変わる)
       2. **パスは data_dir の 1 欄から導く。** workspace = data_dir/workspace。GUI は app_data_dir()、
          CLI は --data-dir を必須にする (既定値を持たない — 開発機で GUI の村を意図せずヘッドレスで
@@ -7862,24 +7868,33 @@ conversation_termination:
     不変条件:
       S90-1. **出すのは次を全部満たすターンだけ**: 設定のテンプレートが引けて道具を使える / Outcome::Finish で返し先が利用者 /
          図の根の出どころが利用者 / 本文をモデルが書いた (written_by_core が偽) / 渡り方が root・handoff・bundle・resume /
-         画面のある起動 (CLI では動かない)
+         画面のある起動 (OrchestratorConfig::offer_next_steps。**既定は偽**で GUI だけが真。CLI では動かない)。
+         根の出どころは会話の記録から引く。引けなければ出さない
       S90-2. **別の 1 回の呼び出しで作り、答えのターンに触れない。** 答えを記録した後に切り離して走る。サーヴァントのプロンプト・
-         履歴・ツール・入力キャッシュは 1 バイトも変わらず、答えが届く速さも変わらない
+         履歴・ツール・入力キャッシュは 1 バイトも変わらず、答えが届く速さも変わらない。
+         **会話への参照 (SessionRef) は持たない** — 持つと、遅いモデルを待つ間その会話が「処理中」になり消せない。
+         会話が先に消えたら、候補も使用量の行も捨てる
       S90-3. 呼び出しは without_provider_skills() の複製で chat_once を 1 回 (再試行しない)。送るのは指針 + 依頼文の先頭 2,000 字 +
          答え (4,000 字を超えたら先頭 1,000 字と末尾 3,000 字) だけ。履歴・条例・Soul.md・添付・@@ の写しは送らない。
          依頼と答えは <request> / <answer> で囲み、中の指示に従わないと書く
       S90-4. 道具は offer_next_steps { state, language, first?, second?, third? } の 1 本で、**必須は state と language**。
-         state は "finished" | "open" の閉じた 2 値で、**候補より前に置く** (先に決めさせる)。finished なら候補が書かれていても捨てる。
+         state は "finished" | "open" の閉じた 2 値で、**候補より前に置く** (先に決めさせる)。finished なら候補が書かれていても捨てる
+         (欠けた・知らない値も同じ)。
          配列を使わない。強制できるワイヤは Specific、Anthropic と Meta は auto。道具を呼ばずに返った本文は候補なし
       S90-5. コアの整形: 改行を空白へ / 前後を詰める / 空・重複・80 字 (code point) 超を捨てる / 最大 3 個
-      S90-6. 同じ会話で、その答えより後に利用者の発話があれば画面へ送らない (outcome=stale。使用量は数える)
+      S90-6. 同じ会話で、その答えより後に利用者の発話があれば画面へ送らない (outcome=stale。使用量は数える)。
+         順は記録の seq で見る。**知らせを出した直後に利用者が送る隙は残る**ので、画面も「その答えが会話の末尾か」を見て描く
       S90-7. **自動で送らない。** 押すと入力欄に入るだけで、下書きがある間は押せない。答えには外から取ってきた文が入りうる
       S90-8. 候補の文は残さない — 会話・sessions.redb・ログのどれにも書かない。画面のメモリに、開いている会話の新しい 1 組だけ
-      S90-9. 設定は world.json の nextStepsTemplate (省略 = 使わない)。引けない id は「使わない」と同じ
+      S90-9. 設定は world.json の nextStepsTemplate (省略 = 使わない)。引けない id と、後からツールを切ったテンプレートは
+         「使わない」と同じ。保存の入口では、登録の無い id とツールを使わないテンプレートを断る
       S90-10. 使用量は依頼の BudgetPool にも個体の累計にも入れない。**sessions.redb の新しいテーブル next_steps に書き、統計に別の行で出す。
-         Record と AssistKind に値を足さない** (足すと旧い版がその会話を読めない)。会話を消すと行も消え、分岐では写さない
+         Record と AssistKind に値を足さない** (足すと旧い版がその会話を読めない)。会話を消すと行も消え、分岐では写さず、JSONL の
+         書き出しにも入らない。会話の更新時刻も件数も動かさない
       S90-11. 失敗は画面に出さず個体も止めない。ログは毎回 1 行
          `next steps: agent= model= outcome=offered|none|stale|failed count= prompt= total= elapsed_ms=`
+         使用量が分からない失敗は `-` (0 と書かない) で、failed のときだけ末尾に `code=`。直近の結末は next_steps_status
+         (メモリだけ) から設定ページが読む
       S90-12. 指針は村の言語で書くが、**候補は <request> の言語で書かせる** (language を先に書かせる。日本語の指針だけだと、
          英語の会話に日本語で書いたモデルがあった)
 

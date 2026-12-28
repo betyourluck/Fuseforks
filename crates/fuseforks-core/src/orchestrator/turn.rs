@@ -3754,7 +3754,14 @@ async fn dispatch_outcome(
             // この発話は記録（会話ペイン）にだけ載り、受信箱へは配送しない（委譲の依頼元へ返る
             // `Reply` は本文だけ）ので、写しがモデルへ後から届く経路は「入力欄へ」だけ。
             outgoing.attachments = save_generated_copies(shared, agent_id, generated_images).await;
+            let answer_id = outgoing.id.clone();
             shared.record(outgoing, &session).await;
+
+            // 次の候補（Spec 90）。**答えを記録した後**に切り離すので、配送も次の依頼も待たせない。
+            // ワーカーの答え（`reply_to` あり）と、コアが代わりに書いた本文には作らない。
+            if reply_to.is_none() && !written_by_core {
+                super::next_steps::offer(shared, agent_id, &session, cause, answer_id, content).await;
+            }
 
             if let Some(reply_to) = reply_to {
                 // 受け取り手が既に諦めている（タイムアウト）ことはあるので、

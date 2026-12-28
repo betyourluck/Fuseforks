@@ -56,6 +56,8 @@ pub struct HostBootOptions {
     pub secrets: SecretSource,
     /// 予定のティッカーを回すか（D6）。GUI と `serve` は真、`ask` と `check` は偽。
     pub run_schedules: bool,
+    /// 次の候補（Spec 90）を作るか。GUI は真、CLI は偽（出す先の画面が無い）。
+    pub offer_next_steps: bool,
     /// `mcp_server.json` の設定どおり扉を開くか（D9）。GUI と `serve` は真、
     /// `ask` と `check` は偽。偽でも棚（設定）は読む — 開かないだけ。
     pub open_door: bool,
@@ -72,6 +74,7 @@ impl HostBootOptions {
             app_version: app_version.into(),
             secrets: SecretSource::Keyring,
             run_schedules: true,
+            offer_next_steps: true,
             open_door: true,
             door_port: None,
         }
@@ -302,6 +305,7 @@ pub async fn build_host(paths: &HostPaths, opts: HostBootOptions) -> Result<Host
         Arc::clone(&secrets),
         OrchestratorConfig {
             run_schedules: opts.run_schedules,
+            offer_next_steps: opts.offer_next_steps,
             ..OrchestratorConfig::default()
         },
     )

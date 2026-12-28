@@ -154,6 +154,7 @@ async fn open(
         app_version: VERSION.to_owned(),
         secrets: common.secrets,
         run_schedules,
+        offer_next_steps: false,
         open_door,
         door_port: common.door_port,
     };

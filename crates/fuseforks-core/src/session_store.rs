@@ -54,6 +54,9 @@ const SESSIONS: TableDefinition<&str, &[u8]> = TableDefinition::new("sessions");
 /// 滑る窓の復元を索引なしで成立させている（実測 0.03 ms / 20,000 件）。
 const RECORDS: TableDefinition<(&str, u64), &[u8]> = TableDefinition::new("records");
 
+/// 次の候補の使用量（Spec 90 S90-10）。キーは `(session_id, 通し番号)`、値は [`NextStepsRecord`]。
+const NEXT_STEPS: TableDefinition<(&str, u64), &[u8]> = TableDefinition::new("next_steps");
+
 /// この数を超えたセッションがあると、開いたときに WARN を 1 行出す。**削除はしない。**
 pub const SESSION_COUNT_WARN: usize = 200;
 
@@ -364,6 +367,38 @@ pub struct AssistRecord {
     pub outcome: crate::assist::AssistOutcome,
 }
 
+/// 次の候補の LLM 呼び出し 1 回ぶんの使用量（Spec 90 S90-10）。
+///
+/// **[`Record`] の種別にしない** — 種別を足すと、旧い版がその会話を読めなくなる。旧い版が
+/// 知らない別のテーブル（[`NEXT_STEPS`]）へ書く。会話を消すと一緒に消え、分岐では写さず、
+/// JSONL の書き出しにも入らない。候補の文は入れない（S90-8）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NextStepsRecord {
+    /// 呼び出しの開始の壁時計（epoch ms）。統計の期間はこれで切る。
+    pub ts_ms: u64,
+    /// 答えたサーヴァント（払いの主ではない）。
+    pub agent_id: String,
+    /// テンプレートのモデル名（単価を引く鍵）。
+    pub model: String,
+    /// 設定で選んだテンプレート。
+    pub template_id: String,
+    /// 入力トークン。
+    pub prompt: u64,
+    /// 入力のうちキャッシュから読んだぶん。
+    pub cached: u64,
+    /// 入力のうちキャッシュへ書き込んだぶん（`prompt` の内数）。
+    pub cache_write: u64,
+    /// うち 1 時間 TTL のぶん（`cache_write` の部分集合）。
+    pub cache_write_1h: u64,
+    /// 出力トークン。
+    pub completion: u64,
+    /// 出力のうち思考のぶん（`completion` の内数）。
+    pub reasoning: u64,
+    /// 結末。
+    pub outcome: crate::next_steps::NextStepsOutcome,
+}
+
 /// 保存されるレコード。**5 種別で閉じる**（Spec 39 P0 で `turn`、Spec 63 P1 で `assist` を加算。
 /// 既存 3 種別のシリアライズは不変 — 新しい版は旧い `sessions.redb` をそのまま
 /// 読める。旧い版で新しい村を開くのは非サポート）。
@@ -519,7 +554,7 @@ impl SessionStore {
     /// 保存先を開く（無ければ作る）。
     ///
     /// 起動時に 1 回だけ呼ぶ。テーブルが無い状態で読み取りトランザクションを
-    /// 開くと `TableDoesNotExist` になるため、ここで両方のテーブルを作ってから返す。
+    /// 開くと `TableDoesNotExist` になるため、ここで全部のテーブルを作ってから返す。
     ///
     /// セッション数が [`SESSION_COUNT_WARN`] を超えていれば WARN を 1 行出す。
     /// **削除はしない** — 消していいかを機械が決める場面ではない。
@@ -560,6 +595,7 @@ impl SessionStore {
         {
             txn.open_table(SESSIONS).map_err(|e| store.err("初期化", e))?;
             txn.open_table(RECORDS).map_err(|e| store.err("初期化", e))?;
+            txn.open_table(NEXT_STEPS).map_err(|e| store.err("初期化", e))?;
         }
         txn.commit().map_err(|e| store.err("確定", e))?;
 
@@ -938,6 +974,99 @@ impl SessionStore {
         Ok(None)
     }
 
+    /// 会話の中の発話を id で引く（Spec 90 — 図の根の依頼文）。後ろから探して最初の 1 件で止まる。
+    ///
+    /// # Errors
+    /// セッションが存在しない、または読み込みに失敗した場合。
+    pub fn message(&self, session_id: &str, message_id: &str) -> CoreResult<Option<AgentMessage>> {
+        self.find_message_back(session_id, |message| (message.id == message_id).then(|| message.clone()))
+    }
+
+    /// その発話より後に利用者の発話があるか（Spec 90 S90-6）。**順は `seq`**（時刻ではない）。
+    /// 発話が見つからなければ真。
+    ///
+    /// # Errors
+    /// セッションが存在しない、または読み込みに失敗した場合。
+    pub fn user_spoke_after(&self, session_id: &str, message_id: &str) -> CoreResult<bool> {
+        let met = self.find_message_back(session_id, |message| {
+            if message.id == message_id {
+                Some(false)
+            } else {
+                (message.from == Endpoint::User).then_some(true)
+            }
+        })?;
+        Ok(met.unwrap_or(true))
+    }
+
+    /// 発話を新しい順に見て、`pick` が値を返した最初の 1 件で止まる。
+    fn find_message_back<T>(
+        &self,
+        session_id: &str,
+        mut pick: impl FnMut(&AgentMessage) -> Option<T>,
+    ) -> CoreResult<Option<T>> {
+        self.ensure_exists(session_id)?;
+        let txn = self.db.begin_read().map_err(|e| self.err("開始", e))?;
+        let records = txn.open_table(RECORDS).map_err(|e| self.err("読み込み", e))?;
+        let range = records
+            .range((session_id, 0u64)..=(session_id, u64::MAX))
+            .map_err(|e| self.err("読み込み", e))?;
+        for entry in range.rev() {
+            let (_, value) = entry.map_err(|e| self.err("読み込み", e))?;
+            if let Record::Message(message) = serde_json::from_slice::<Record>(value.value())?
+                && let Some(found) = pick(&message)
+            {
+                return Ok(Some(found));
+            }
+        }
+        Ok(None)
+    }
+
+    /// 次の候補の使用量を 1 件積む（Spec 90 S90-10）。会話のメタデータ（更新時刻・件数）は動かさない。
+    ///
+    /// # Errors
+    /// セッションが存在しない（消えた会話の行を残さない）、または書き込みに失敗した場合。
+    pub fn append_next_steps(&self, session_id: &str, record: &NextStepsRecord) -> CoreResult<()> {
+        let payload = serde_json::to_vec(record)?;
+        let txn = self.db.begin_write().map_err(|e| self.err("開始", e))?;
+        {
+            // 存在の確認と書き込みを 1 トランザクションで（間に会話が消えると孤児になる）。
+            let sessions = txn.open_table(SESSIONS).map_err(|e| self.err("読み込み", e))?;
+            if sessions.get(session_id).map_err(|e| self.err("読み込み", e))?.is_none() {
+                return Err(CoreError::SessionNotFound(session_id.to_owned()));
+            }
+            let mut rows = txn.open_table(NEXT_STEPS).map_err(|e| self.err("書き込み", e))?;
+            let next = {
+                let mut range = rows
+                    .range((session_id, 0u64)..=(session_id, u64::MAX))
+                    .map_err(|e| self.err("読み込み", e))?;
+                match range.next_back() {
+                    Some(entry) => entry.map_err(|e| self.err("読み込み", e))?.0.value().1.saturating_add(1),
+                    None => 0,
+                }
+            };
+            rows.insert((session_id, next), payload.as_slice()).map_err(|e| self.err("書き込み", e))?;
+        }
+        txn.commit().map_err(|e| self.err("確定", e))
+    }
+
+    /// 会話の「次の候補」の使用量を古い順で全部返す（統計の材料）。
+    ///
+    /// # Errors
+    /// 読み込みに失敗した場合。
+    pub fn next_steps(&self, session_id: &str) -> CoreResult<Vec<NextStepsRecord>> {
+        let txn = self.db.begin_read().map_err(|e| self.err("開始", e))?;
+        let rows = txn.open_table(NEXT_STEPS).map_err(|e| self.err("読み込み", e))?;
+        let mut out = Vec::new();
+        for entry in rows
+            .range((session_id, 0u64)..=(session_id, u64::MAX))
+            .map_err(|e| self.err("読み込み", e))?
+        {
+            let (_, value) = entry.map_err(|e| self.err("読み込み", e))?;
+            out.push(serde_json::from_slice(value.value())?);
+        }
+        Ok(out)
+    }
+
     /// 分岐できる地点を古い順で返す（Spec 12 P3）。
     ///
     /// 候補は**ユーザー発話だけ**。返る [`ForkPoint::at_seq`] は
@@ -1062,6 +1191,10 @@ impl SessionStore {
                 .map_err(|e| self.err("書き込み", e))?;
             let mut records = txn.open_table(RECORDS).map_err(|e| self.err("書き込み", e))?;
             records
+                .retain_in((session_id, 0u64)..=(session_id, u64::MAX), |_, _| false)
+                .map_err(|e| self.err("書き込み", e))?;
+            let mut next_steps = txn.open_table(NEXT_STEPS).map_err(|e| self.err("書き込み", e))?;
+            next_steps
                 .retain_in((session_id, 0u64)..=(session_id, u64::MAX), |_, _| false)
                 .map_err(|e| self.err("書き込み", e))?;
         }
@@ -2114,6 +2247,53 @@ mod tests {
     }
 
     /// 新規セッションは前の会話を消さない（Spec 03 の改訂 = S3 の保存側）。
+    /// 次の候補の使用量（Spec 90 S90-10）は別のテーブルに住み、会話のレコードを動かさない。
+    #[test]
+    fn next_steps_rows_live_beside_the_records() {
+        let dir = TempDir::new();
+        let store = SessionStore::open(dir.db()).unwrap();
+        let id = store.create_session(None).unwrap();
+        let first = user_message("頼み");
+        let answer = AgentMessage::new(Endpoint::Agent { id: agent() }, Endpoint::User, "答え", 1);
+        store.append(&id, &Record::message(first.clone())).unwrap();
+        store.append(&id, &Record::message(answer.clone())).unwrap();
+        let before = store.session_meta(&id).unwrap();
+
+        let row = |ts_ms| NextStepsRecord {
+            ts_ms,
+            agent_id: "a".into(),
+            model: "m".into(),
+            template_id: "t".into(),
+            prompt: 3,
+            cached: 1,
+            cache_write: 0,
+            cache_write_1h: 0,
+            completion: 2,
+            reasoning: 0,
+            outcome: crate::next_steps::NextStepsOutcome::None,
+        };
+        store.append_next_steps(&id, &row(1)).unwrap();
+        store.append_next_steps(&id, &row(2)).unwrap();
+        assert_eq!(store.next_steps(&id).unwrap(), [row(1), row(2)], "積んだ順");
+        assert_eq!(store.records(&id).unwrap().len(), 2, "会話のレコードには入らない");
+        assert_eq!(store.session_meta(&id).unwrap(), before, "更新時刻も件数も動かない");
+
+        let copy = store.fork_session(&id, 1).unwrap();
+        assert!(store.next_steps(&copy).unwrap().is_empty(), "分岐では写さない（二重に数えない）");
+        store.append_next_steps(&copy, &row(9)).unwrap();
+        store.delete_session(&id).unwrap();
+        assert!(store.next_steps(&id).unwrap().is_empty(), "会話を消すと行も消える");
+        assert_eq!(store.next_steps(&copy).unwrap(), [row(9)], "ほかの会話の行は残る");
+        assert!(matches!(store.append_next_steps(&id, &row(3)), Err(CoreError::SessionNotFound(_))));
+
+        assert_eq!(store.message(&copy, &first.id).unwrap().unwrap().content, "頼み");
+        assert_eq!(store.message(&copy, "nobody").unwrap(), None);
+        assert!(!store.user_spoke_after(&copy, &answer.id).unwrap());
+        assert!(store.user_spoke_after(&copy, "nobody").unwrap(), "答えが無ければ出さない側");
+        store.append(&copy, &Record::message(user_message("次"))).unwrap();
+        assert!(store.user_spoke_after(&copy, &answer.id).unwrap());
+    }
+
     #[test]
     fn creating_a_session_does_not_touch_the_previous_one() {
         let dir = TempDir::new();

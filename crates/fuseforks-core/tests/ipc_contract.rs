@@ -1102,3 +1102,33 @@ fn quoted_message_wire_is_frozen() {
     let old: AgentMessage = serde_json::from_value(plain).unwrap();
     assert!(old.quotes.is_empty());
 }
+
+/// 次の候補（Spec 90）のワイヤ形。**落ちたら `types.ts` の `nextStepsOffered` と `NextStepsStatus` を直すこと。**
+#[test]
+fn next_steps_wire_is_frozen() {
+    use fuseforks_core::next_steps::{NextStepsOutcome, NextStepsStatus};
+    let event = fuseforks_core::event::CoreEvent::NextStepsOffered {
+        session_id: "s".into(),
+        message_id: "m".into(),
+        agent_id: "a".into(),
+        items: vec!["例を見せて".into()],
+    };
+    assert_eq!(
+        serde_json::to_value(event).unwrap(),
+        serde_json::json!({
+            "type": "nextStepsOffered", "sessionId": "s", "messageId": "m", "agentId": "a", "items": ["例を見せて"],
+        }),
+    );
+    for (outcome, wire) in [
+        (NextStepsOutcome::Offered, "offered"),
+        (NextStepsOutcome::None, "none"),
+        (NextStepsOutcome::Stale, "stale"),
+        (NextStepsOutcome::Failed, "failed"),
+    ] {
+        assert_eq!(outcome.label(), wire);
+        assert_eq!(
+            serde_json::to_value(NextStepsStatus { ts_ms: 1, outcome, error: None }).unwrap(),
+            serde_json::json!({ "tsMs": 1, "outcome": wire, "error": null }),
+        );
+    }
+}
