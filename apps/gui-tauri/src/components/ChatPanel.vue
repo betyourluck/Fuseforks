@@ -1106,6 +1106,17 @@ async function sendNextStep(item: string): Promise<void> {
 }
 
 /**
+ * 候補を押した。**Shift を押しながらなら送らず、入力欄へ入れる**（直してから送るため。宛先も答えたサーヴァントへ替わる）。
+ * 書きかけがある間は入れない — `fill` は上書きで、宛先も替わる。理由はボタンの `title` に出す。
+ */
+async function pickNextStep(event: MouseEvent, item: string): Promise<void> {
+  if (!event.shiftKey) return sendNextStep(item);
+  const offer = state.nextSteps;
+  if (!offer || input.value?.hasDraft) return;
+  await prefill({ text: item, to: offer.agentId });
+}
+
+/**
  * 新規チャット。今の会話を閉じて新しい会話を開く（Spec 12 で意味が変わった）。
  *
  * **確認は残すが文言を変えた**（Spec 12 の D9）。捨てないので「復元できません」は
@@ -1958,7 +1969,8 @@ async function newChat(): Promise<void> {
             </button>
           </p>
 
-          <!-- 次の候補（Spec 90）。元になった答えの下にだけ出す。押すとそのまま送るので、文は切らずに全部見せる。 -->
+          <!-- 次の候補（Spec 90）。元になった答えの下にだけ出す。押すとそのまま送るので、文は切らずに全部見せる。
+               Shift を押しながらなら入力欄へ（mousedown を止めるのは、Shift + クリックが文字の選択を伸ばすため）。 -->
           <div
             v-if="state.nextSteps?.messageId === entry.row.message.id"
             class="mt-1.5 flex flex-col items-start gap-1"
@@ -1972,8 +1984,9 @@ async function newChat(): Promise<void> {
               type="button"
               class="max-w-full rounded-lg border border-line bg-surface-1 px-2.5 py-1 text-left text-[11px] wrap-anywhere text-ink transition-colors hover:border-accent hover:text-accent disabled:opacity-40 disabled:hover:border-line disabled:hover:text-ink"
               :disabled="!canSendNextStep"
-              :title="$t('chat.nextSteps.send', { name: label(entry.row.message.from) })"
-              @click="sendNextStep(item)"
+              :title="$t(input?.hasDraft ? 'chat.nextSteps.sendWithDraft' : 'chat.nextSteps.send', { name: label(entry.row.message.from) })"
+              @mousedown.shift.prevent
+              @click="pickNextStep($event, item)"
             >
               {{ item }}
             </button>

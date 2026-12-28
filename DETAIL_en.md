@@ -1158,7 +1158,8 @@ lines are added and removed; after applying, "Undo apply" reverts once.
 Under the answer from the servant you asked, 1 to 3 suggestions for what to ask next appear as small buttons. **Clicking one
 sends that text as is to the servant that answered.** An answer can contain text fetched from outside, so the button always shows the
 whole text; read it before you click. Your draft in the input box and the selected servant do not change. The buttons are disabled
-while the servant that answered is stopped.
+while the servant that answered is stopped. **To edit before sending, hold Shift and click**: the recipient switches to the servant that
+answered and the text goes into the input box without being sent. Nothing is added while the input box already has text.
 
 **Off by default.** Pick a template in System settings > User Interface > Next steps to turn it on (stored in the village, effective
 from the next answer; templates with tools turned off can't be picked). A light model without reasoning works best — reasoning models

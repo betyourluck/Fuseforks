@@ -26,6 +26,7 @@ function code(source: string): string {
 
 const orchestrator = code(read("../composables/useOrchestrator.ts"));
 const panel = code(read("../components/ChatPanel.vue"));
+const input = code(read("../components/ChatInput.vue"));
 const settings = code(read("../components/NextStepsSettings.vue"));
 const stats = code(read("../components/StatsView.vue"));
 const lib = read("../../src-tauri/src/lib.rs");
@@ -58,7 +59,7 @@ describe("会話ペイン → 送信", () => {
   it("元になった答えの下にだけ出し、送れない間は押せない", () => {
     expect(block).toContain("data-next-steps");
     expect(block).toContain(':disabled="!canSendNextStep"');
-    expect(block).toContain('@click="sendNextStep(item)"');
+    expect(block).toContain('@click="pickNextStep($event, item)"');
   });
 
   it("押すとそのまま送るので、候補の文を切らずに見せる", () => {
@@ -79,6 +80,15 @@ describe("会話ペイン → 送信", () => {
     expect(send).toContain("else sentNextStep.value = null;");
     expect(panel).toContain("if (!offer || sentNextStep.value === offer.messageId) return false;");
     expect(panel).toContain('agent.id === offer.agentId && agent.status === "running"');
+  });
+
+  it("Shift を押しながらなら、送らずに入力欄へ入れる。書きかけがあれば入れず、理由を出す", () => {
+    const pick = /async function pickNextStep[\s\S]*?\n\}/.exec(panel)?.[0] ?? "";
+    expect(pick).toMatch(/if \(!event\.shiftKey\) return sendNextStep\(item\);\s+const offer/);
+    expect(pick).toMatch(/if \(!offer \|\| input\.value\?\.hasDraft\) return;\s+await prefill\(\{ text: item, to: offer\.agentId \}\);/);
+    expect(block).toContain("input?.hasDraft ? 'chat.nextSteps.sendWithDraft' : 'chat.nextSteps.send'");
+    expect(input).toContain('const hasDraft = computed(() => text.value.trim() !== "");');
+    expect(input).toMatch(/defineExpose\(\{[^}]*hasDraft[^}]*\}\)/);
   });
 
   it("後から届いても末尾への追従が効く（合計ではなく並びで見る）", () => {
