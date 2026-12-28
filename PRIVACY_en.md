@@ -231,7 +231,8 @@ skill's folder.
 It is off by default, and nothing is sent until you pick a model. Once you have, it is sent **once for every answer to your
 requests, without any action from you.**
 
-- Your request (up to its first 2,000 characters)
+- Your request (up to its first 2,000 characters). For a request transferred to another agent, the text the first agent
+  handed over is sent instead (also up to its first 2,000 characters)
 - The agent's answer (up to 4,000 characters; if longer, its first 1,000 and last 3,000 characters)
 
 **This can be a different provider from the one whose model wrote the answer.** An answer written by a local

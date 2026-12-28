@@ -10,6 +10,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use crate::causal::TurnVia;
 use crate::error::{CoreError, CoreResult, ErrorPayload};
 use crate::event::CoreEvent;
 use crate::llm::{ChatMessage, ChatRequest, ChatResponse, LlmError, ToolChoice, Usage};
@@ -35,16 +36,22 @@ struct Answered {
     root_id: String,
     message_id: String,
     content: String,
+    /// 転送で受け取った文。候補のモデルに見せる依頼は、あればこちら（なければ図の根の発話）。
+    handed_over: Option<String>,
 }
 
 /// 利用者へ返した答えを記録した直後に呼ぶ。条件（S90-1）が揃えば、切り離して候補を作る。
 ///
 /// 返し先が利用者であること・本文をモデルが書いたことは、呼び出し側が確かめてある。
+///
+/// `received` はこのターンが受け取った文。**使うのは転送のときだけ** — 図の根は「〜に転送して」で、答えが届くと
+/// 用件が済んだと読まれうる。根を見せていた 2026-12-28 の実機では、転送の答えに 5 回中 5 回とも候補が出なかった。
 pub(super) async fn offer(
     shared: &Arc<Shared>,
     agent_id: &AgentId,
     session: &SessionRef,
     cause: &crate::causal::Cause,
+    received: &str,
     message_id: String,
     content: &str,
 ) {
@@ -65,6 +72,7 @@ pub(super) async fn offer(
         root_id: cause.root.clone(),
         message_id,
         content: content.to_owned(),
+        handed_over: (cause.via == TurnVia::Handoff && !received.trim().is_empty()).then(|| received.to_owned()),
     };
     let shared = Arc::clone(shared);
     tokio::spawn(async move { run(&shared, &template, language, answered).await });
@@ -81,7 +89,8 @@ async fn run(shared: &Shared, template: &ModelTemplate, language: Language, answ
 
     let started = Instant::now();
     let started_ms = crate::command::now_ms();
-    let result = call(shared, template, language, &root.content, &answered.content).await;
+    let request = answered.handed_over.as_deref().unwrap_or(&root.content);
+    let result = call(shared, template, language, request, &answered.content).await;
     let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
 
     let (outcome, items, usage, error) = match result {

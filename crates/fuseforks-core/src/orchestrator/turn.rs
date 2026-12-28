@@ -3760,7 +3760,8 @@ async fn dispatch_outcome(
             // 次の候補（Spec 90）。**答えを記録した後**に切り離すので、配送も次の依頼も待たせない。
             // ワーカーの答え（`reply_to` あり）と、コアが代わりに書いた本文には作らない。
             if reply_to.is_none() && !written_by_core {
-                super::next_steps::offer(shared, agent_id, &session, cause, answer_id, content).await;
+                super::next_steps::offer(shared, agent_id, &session, cause, &incoming.content, answer_id, content)
+                    .await;
             }
 
             if let Some(reply_to) = reply_to {

@@ -7876,6 +7876,8 @@ conversation_termination:
          会話が先に消えたら、候補も使用量の行も捨てる
       S90-3. 呼び出しは without_provider_skills() の複製で chat_once を 1 回 (再試行しない)。送るのは指針 + 依頼文の先頭 2,000 字 +
          答え (4,000 字を超えたら先頭 1,000 字と末尾 3,000 字) だけ。履歴・条例・Soul.md・添付・@@ の写しは送らない。
+         **依頼文は図の根の発話。転送 (via=handoff) の答えだけは、転送先が受け取った文** (2026-12-28 改訂。根は「〜に転送して」で、
+         指針の「転送した = finished」に当たりうる。根を見せていた実機では 5 回中 5 回 none だった。受け取った文が空なら根)。出どころの判定 (S90-1) は根のまま。
          依頼と答えは <request> / <answer> で囲み、中の指示に従わないと書く
       S90-4. 道具は offer_next_steps { state, language, first?, second?, third? } の 1 本で、**必須は state と language**。
          state は "finished" | "open" の閉じた 2 値で、**候補より前に置く** (先に決めさせる)。finished なら候補が書かれていても捨てる

@@ -106,14 +106,16 @@ async fn a_worker_gets_none_and_the_one_the_user_asked_gets_one() {
 }
 
 #[tokio::test]
-async fn the_servant_that_took_the_transfer_gets_items_for_the_original_request() {
+async fn the_servant_that_took_the_transfer_gets_items_for_what_it_was_told() {
     let mut v = village("handoff", Setup::default()).await;
     v.say("ワタシテ").await;
     v.settled().await;
     let events = v.offered().await;
     assert!(matches!(&events[..], [CoreEvent::NextStepsOffered { agent_id, .. }] if agent_id.as_str() == "b"), "{events:?}");
     let requests = v.generator.requests.lock().unwrap();
-    assert!(requests[0].messages[1].content.contains("<request>\nワタシテ\n"), "依頼文は図の根のもの");
+    let material = &requests[0].messages[1].content;
+    assert!(material.contains("<request>\nタノム\n"), "見せるのは転送先に渡った文: {material}");
+    assert!(!material.contains("ワタシテ"), "転送を頼んだ文は「済んだ」と読まれうるので見せない: {material}");
 }
 
 #[tokio::test]

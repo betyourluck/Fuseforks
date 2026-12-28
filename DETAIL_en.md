@@ -1176,7 +1176,8 @@ write ten times the output or more and can take 10 seconds or longer.
   are dropped when it says finished. The judgement is the model's, so suggestions can appear on a finished answer, or be missing on
   an unfinished one
 - **Only the first 2,000 characters of the request and the answer (over 4,000 characters: the first 1,000 and the last 3,000) are
-  sent.** History, the ordinance, `Soul.md`, attachments and `@@` copies are not. **Even if the servant runs on a local model, the
+  sent.** The request is your text, except when a transferred servant answers: then it is the text that servant was given (your "hand this
+  to …" alone can read as already done). History, the ordinance, `Soul.md`, attachments and `@@` copies are not. **Even if the servant runs on a local model, the
   request and the answer leave the device when the model for suggestions is an outside one**
 - **If you send something before suggestions arrive, they are not shown.** Suggestions on screen disappear when you send anything or
   switch conversations. Their text is not kept in the conversation, the store or the log, and is gone after a restart
