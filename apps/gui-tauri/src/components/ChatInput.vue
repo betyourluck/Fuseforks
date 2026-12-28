@@ -884,10 +884,7 @@ async function fill(payload: string): Promise<void> {
   el.setSelectionRange(payload.length, payload.length);
 }
 
-/** 書きかけの文面があるか。`fill` は上書きなので、呼ぶ側はこれが真の間は差し込まない（Spec 90 D5）。 */
-const hasDraft = computed(() => text.value.trim() !== "");
-
-defineExpose({ fill, addAttachmentRef, hasDraft });
+defineExpose({ fill, addAttachmentRef });
 </script>
 
 <template>

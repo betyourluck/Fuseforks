@@ -1080,14 +1080,29 @@ async function prefill(payload: { text: string; to: string | null }): Promise<vo
   await input.value?.fill(payload.text);
 }
 
-/**
- * 次の候補を入力欄へ入れる（Spec 90 D5）。宛先は候補の元の答えを書いたサーヴァント。
- * **送信はしない。** 書きかけがある間はボタンが押せない（`fill` は上書きなので）。
- */
-async function useNextStep(item: string): Promise<void> {
+/** 送った（送っている）候補の元の答え。二度押しで 2 通送らないため。候補そのものは `messageSent` が消す。 */
+const sentNextStep = ref<string | null>(null);
+
+/** 候補を送れるか。宛先は一覧の選択ではなく、候補の元の答えを書いたサーヴァント。 */
+const canSendNextStep = computed(() => {
   const offer = state.nextSteps;
-  if (!offer || input.value?.hasDraft) return;
-  await prefill({ text: item, to: offer.agentId });
+  if (!offer || sentNextStep.value === offer.messageId) return false;
+  return state.agents.some((agent) => agent.id === offer.agentId && agent.status === "running");
+});
+
+/**
+ * 次の候補を、答えたサーヴァントへそのまま送る（Spec 90 D5 の改訂・2026-12-28）。
+ *
+ * 押すのが送信の操作なので、**ボタンには候補の全文を出す**（途中で切ると、読んでいない文を送らせる）。
+ * 入力欄の書きかけと一覧の選択には触れない — 選択を替えると、書きかけの宛先まで替わる。
+ */
+async function sendNextStep(item: string): Promise<void> {
+  const offer = state.nextSteps;
+  if (!offer || !canSendNextStep.value) return;
+  sentNextStep.value = offer.messageId;
+  const ok = await orchestrator.send(offer.agentId, item);
+  if (ok) filterAgentId.value = filterAfterSend(filterAgentId.value, offer.agentId);
+  else sentNextStep.value = null;
 }
 
 /**
@@ -1943,7 +1958,7 @@ async function newChat(): Promise<void> {
             </button>
           </p>
 
-          <!-- 次の候補（Spec 90）。元になった答えの下にだけ出す。押すと入力欄に入り、送信はしない。 -->
+          <!-- 次の候補（Spec 90）。元になった答えの下にだけ出す。押すとそのまま送るので、文は切らずに全部見せる。 -->
           <div
             v-if="state.nextSteps?.messageId === entry.row.message.id"
             class="mt-1.5 flex flex-col items-start gap-1"
@@ -1955,10 +1970,10 @@ async function newChat(): Promise<void> {
               v-for="item in state.nextSteps.items"
               :key="item"
               type="button"
-              class="max-w-full rounded-lg border border-line bg-surface-1 px-2.5 py-1 text-left text-[11px] text-ink transition-colors hover:border-accent hover:text-accent disabled:opacity-40 disabled:hover:border-line disabled:hover:text-ink"
-              :disabled="input?.hasDraft"
-              :title="input?.hasDraft ? $t('chat.nextSteps.hasDraft') : $t('chat.nextSteps.use')"
-              @click="useNextStep(item)"
+              class="max-w-full rounded-lg border border-line bg-surface-1 px-2.5 py-1 text-left text-[11px] wrap-anywhere text-ink transition-colors hover:border-accent hover:text-accent disabled:opacity-40 disabled:hover:border-line disabled:hover:text-ink"
+              :disabled="!canSendNextStep"
+              :title="$t('chat.nextSteps.send', { name: label(entry.row.message.from) })"
+              @click="sendNextStep(item)"
             >
               {{ item }}
             </button>

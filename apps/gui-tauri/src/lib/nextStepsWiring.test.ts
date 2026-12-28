@@ -1,7 +1,7 @@
 /**
  * 次の候補（Spec 90 P2）の**配線**を機械で留める。
  *
- * 規則は `lib/nextSteps.ts`。ここで留めるのは、コアの知らせ → 状態 → 会話ペイン → 入力欄と、
+ * 規則は `lib/nextSteps.ts`。ここで留めるのは、コアの知らせ → 状態 → 会話ペイン → 送信と、
  * 設定・統計・辞書がつながっていること。どれが欠けても型検査は通り、**黙って候補が出ない**。
  */
 import { describe, expect, it } from "vitest";
@@ -26,7 +26,6 @@ function code(source: string): string {
 
 const orchestrator = code(read("../composables/useOrchestrator.ts"));
 const panel = code(read("../components/ChatPanel.vue"));
-const input = code(read("../components/ChatInput.vue"));
 const settings = code(read("../components/NextStepsSettings.vue"));
 const stats = code(read("../components/StatsView.vue"));
 const lib = read("../../src-tauri/src/lib.rs");
@@ -53,25 +52,33 @@ describe("知らせ → 状態", () => {
   });
 });
 
-describe("会話ペイン → 入力欄", () => {
+describe("会話ペイン → 送信", () => {
   const block = /<div\s+v-if="state\.nextSteps\?\.messageId === entry\.row\.message\.id"[\s\S]*?<\/div>/.exec(panel)?.[0] ?? "";
 
-  it("元になった答えの下にだけ出し、書きかけがある間は押せない", () => {
+  it("元になった答えの下にだけ出し、送れない間は押せない", () => {
     expect(block).toContain("data-next-steps");
-    expect(block).toContain(':disabled="input?.hasDraft"');
-    expect(block).toContain('@click="useNextStep(item)"');
+    expect(block).toContain(':disabled="!canSendNextStep"');
+    expect(block).toContain('@click="sendNextStep(item)"');
   });
 
-  it("押しても送らない（入力欄へ入れるだけ）", () => {
-    const use = /async function useNextStep[\s\S]*?\n\}/.exec(panel)?.[0] ?? "";
-    expect(use).toContain("if (!offer || input.value?.hasDraft) return;");
-    expect(use).toContain("await prefill({ text: item, to: offer.agentId });");
-    expect(use).not.toMatch(/send|submit/i);
+  it("押すとそのまま送るので、候補の文を切らずに見せる", () => {
+    expect(block).toMatch(/\{\{ item \}\}/);
+    expect(block).not.toMatch(/truncate|line-clamp|whitespace-nowrap/);
   });
 
-  it("入力欄は書きかけの有無を公開する", () => {
-    expect(input).toContain('const hasDraft = computed(() => text.value.trim() !== "");');
-    expect(input).toMatch(/defineExpose\(\{[^}]*hasDraft[^}]*\}\)/);
+  const send = /async function sendNextStep[\s\S]*?\n\}/.exec(panel)?.[0] ?? "";
+
+  it("答えたサーヴァントへ送り、書きかけと一覧の選択には触れない", () => {
+    expect(send).toContain("const ok = await orchestrator.send(offer.agentId, item);");
+    expect(send).toContain("filterAgentId.value = filterAfterSend(filterAgentId.value, offer.agentId);");
+    expect(send).not.toMatch(/prefill|fill\(|select/);
+  });
+
+  it("二度押しで 2 通送らず、失敗したらもう一度押せる", () => {
+    expect(send).toMatch(/if \(!offer \|\| !canSendNextStep\.value\) return;\s+sentNextStep\.value = offer\.messageId;\s+const ok = await/);
+    expect(send).toContain("else sentNextStep.value = null;");
+    expect(panel).toContain("if (!offer || sentNextStep.value === offer.messageId) return false;");
+    expect(panel).toContain('agent.id === offer.agentId && agent.status === "running"');
   });
 
   it("後から届いても末尾への追従が効く（合計ではなく並びで見る）", () => {

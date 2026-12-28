@@ -1155,10 +1155,10 @@ lines are added and removed; after applying, "Undo apply" reverts once.
 
 ### Next steps ([Spec 90](specs/90_next-step-suggestions.md))
 
-Under the answer from the servant you asked, 1 to 3 suggestions for what to ask next appear as small buttons. Clicking one switches
-the recipient to the servant that answered and puts the text in the input box. **Nothing is sent** — an answer can contain text
-fetched from outside, so a person always reads it and sends it. The buttons are disabled while the input box has text (so it is
-never overwritten).
+Under the answer from the servant you asked, 1 to 3 suggestions for what to ask next appear as small buttons. **Clicking one
+sends that text as is to the servant that answered.** An answer can contain text fetched from outside, so the button always shows the
+whole text; read it before you click. Your draft in the input box and the selected servant do not change. The buttons are disabled
+while the servant that answered is stopped.
 
 **Off by default.** Pick a template in System settings > Cost management > Token limit, under "Next steps", to turn it on (stored in the village, effective
 from the next answer; templates with tools turned off can't be picked). A light model without reasoning works best — reasoning models

@@ -113,7 +113,7 @@
     },
     "nextSteps": {
       "heading": "Next steps",
-      "help": "Shows 1 to 3 suggestions for what to ask next under the answer from the servant you asked. Clicking one only puts it in the input box; nothing is sent. When there is no natural next step, nothing appears.",
+      "help": "Shows 1 to 3 suggestions for what to ask next under the answer from the servant you asked. Clicking one sends it as is. When there is no natural next step, nothing appears.",
       "label": "Model for suggestions",
       "off": "Off",
       "noTools": "{name} (unavailable: tools are turned off)",
@@ -871,8 +871,7 @@
     },
     "nextSteps": {
       "label": "Next steps",
-      "use": "Puts this in the input box (does not send it)",
-      "hasDraft": "The input box already has text, so this can't be added"
+      "send": "Sends this to {name} as is"
     }
   },
   "editor": {
