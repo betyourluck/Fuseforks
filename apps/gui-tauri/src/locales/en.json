@@ -118,7 +118,7 @@
       "off": "Off",
       "noTools": "{name} (unavailable: tools are turned off)",
       "saved": "Saved",
-      "costNote": "Makes one call per answer and sends part of the request and the answer to the provider of the chosen model. A light model without reasoning works best (reasoning models can take 10 seconds or more). Usage does not count toward the request's token limit; it appears under \"Next steps\" in the stats.",
+      "costNote": "Makes one call per answer and sends part of the request and the answer to the provider of the chosen model. An answer written by a local model also leaves this device if the chosen model is an outside one. A light model without reasoning works best (reasoning models can take 10 seconds or more). Usage does not count toward the request's token limit; it appears under \"Next steps\" in the stats.",
       "last": "Last run:",
       "outcome": {
         "offered": "suggestions shown",
