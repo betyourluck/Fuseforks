@@ -46,6 +46,7 @@ Fuseforks/
 │       │   │   ├── assist.rs        AI 起草辅助（调用起草模型・判断者的检查循环・记录。[Spec 63](specs/63_ai-draft-assist.md)）
 │       │   │   ├── assist_files.rs  以多个文件起草技能的循环（收集现有文件・最多 20 次・中止。[Spec 89](specs/89_skill-multi-file-draft.md)）
 │       │   │   ├── template_probe.rs 模型模板的连接测试（只往返一次・判定・一行日志。[Spec 68](specs/68_template-connection-test.md)）
+│       │   │   ├── next_steps.rs    后续建议（何时调用・单次调用・用量・通知。[Spec 90](specs/90_next-step-suggestions.md)）
 │       │   │   └── context.rs       加载进 Prompt 的上下文（广场日志·进出室）
 │       │   ├── compute.rs           ★ CPU 密集型处理与 Tokio↔Rayon 的桥梁
 │       │   ├── schedule.rs          定时任务类型与触发规则（纯函数。时间和时区均为参数）
@@ -54,6 +55,7 @@ Fuseforks/
 │       │   ├── doc_index.rs         Markdown 标题索引（纯函数。PageIndex 的思路）
 │       │   ├── room_log.rs          广场日志的纯机构（可见谓词 / ID 解析 / 显示 ID 扩展）
 │       │   ├── template_probe.rs    连接测试的纯机构（固定消息・判定・失败的 10 分类・一行日志。[Spec 68](specs/68_template-connection-test.md)）
+│       │   ├── next_steps.rs        后续建议的纯机构（指引・工具 offer_next_steps・材料截取・整理・一行日志。Spec 90）
 │       │   ├── attachment.rs        附件的验证·存放·GC（纯机构。类型通过 magic 判定）
 │       │   ├── secret.rs            秘密的保管（OS 凭据存储 / 测试用的 in-memory）
 │       │   ├── mcp_oauth.rs         远程 MCP 的 OAuth（每个连接目标一个授权管理者・与凭据存储的两层・状态。[Spec 67](specs/67_mcp-oauth.md)）
@@ -146,6 +148,7 @@ Fuseforks/
             ├── lib/agentSearch.ts   Servant 列表筛选的匹配（名称・id・职务・模型。纯函数）
             ├── lib/sessionScope.ts  按当前对话缩小画面的规则・其他对话通知的计数（纯函数。Spec 75）
             ├── lib/steerMark.ts     「已送入进行中的任务」标记的规则（读入的发言 id → 轮次。纯函数。Spec 84）
+            ├── lib/nextSteps.ts    后续建议的接收规则（只接收当前对话中紧接回答之后送达的一组。纯函数。Spec 90）
             ├── lib/sessionList.ts   对话列表的排列 — 谱系・日期标题・缩进・筛选（纯函数。Spec 79）
             ├── lib/causalTimeline.ts 一个请求的流程图的排列 — 实际时间位置・区段色调・高亮对象（纯函数。Spec 80）
             ├── lib/activityBoard.ts 工作状况看板的组装 — 列・步骤・方块外观・行・地图上的高亮对象（纯函数。Spec 88）
@@ -192,6 +195,7 @@ Fuseforks/
                 ├── SettingsDialog.vue / SessionDialog.vue    模态框: 系统设置 / 会话列表
                 ├── CausalTimelineDialog.vue           模态框: 一个请求的流程图（从会话面板的请求发言打开。Spec 80）
                 ├── ImageGenSettingsPage.vue / ImagePreview.vue   系统设置 > 外部集成 > 图像生成 / 点击会话中的图像放大查看（Spec 76）
+                ├── NextStepsSettings.vue                  系统设置 > 成本管理 > 后续建议（Spec 90）
                 ├── FirstRunTour.vue                   初次启动引导（9 步。仅在空村庄出现。设置 ＞ 用户界面 ＞ 引导中可重新调用）
                 ├── RoleDialog.vue                     模态框: 职务（Servant 的雏形）
                 ├── SkillDialog.vue / SkillChecklist.vue   模态框: 技能（新建・导入・编辑其中的文件・删除）/ 设置与职务中的技能勾选（Spec 83・85）
@@ -489,6 +493,22 @@ Soul.md 标签、技能对话框与判断者编辑对话框中的“用 AI 起�
 - **起草模型能看到的现有文件是 `SKILL.md` 以及合计 40,000 字以内的附属文本文件**，其余只传名称和大小，**不允许覆盖没有看到内容的文件**
 - 一次最多 12 个文件、合计 200,000 字，每次请求最多调用模型 20 次。**“中止”在当前响应返回后生效**，已写好的部分会保留（未检查）。
   关闭面板后，未保存的草稿与对话一起消失，正在进行的请求也会停止
+
+### 后续建议（[Spec 90](specs/90_next-step-suggestions.md)）
+
+在您委托的仆从的回答下方，以小按钮显示 1 到 3 条接下来可以提出的请求。点击后收件人切换为作答的仆从，文字填入输入框。**不会发送** — 回答中可能包含从外部取来的文字，因此总是由人读过后再发送。输入框中已有内容时按钮不可点击（以免覆盖）。
+
+**默认不使用。** 在 系统设置 > 成本管理 > token 上限 的「后续建议」中选择模板后生效（保存在村庄中，从下一次回答开始；关闭了工具的模板不能选择）。适合使用不进行思考的轻量模型 — 会思考的模型输出达 10 倍以上，可能需要 10 秒以上才能给出建议。
+
+- **不触碰作答的回合。** 回答记录之后，另行调用所选模型一次（不重试・去除固有技能）。仆从的提示词・历史・工具・输入缓存都不变，回答送达的速度也不变。
+- **只有您委托的对象的回答才有建议。** 被转交的仆从的回答、批准计划后的汇总、批准后继续的回答也包括在内。仆从之间的委派（`ask` / `plan`）、定时任务、来自 MCP 入口的委托、中途停止的回合、由核心代写的正文则没有。没有 GUI 时（`fuseforks-cli`・容器）不运行。
+- **没有后续时不显示任何内容。** 先让模型选择「已办完」还是「还有后续」，已办完则丢弃建议。判断由模型作出，因此已办完的回答也可能出现建议，反之亦然。
+- **只发送请求的前 2,000 字，以及回答（超过 4,000 字时为前 1,000 字和后 3,000 字）。** 不发送历史・条例・`Soul.md`・附件・`@@` 的副本。**即使仆从使用本地模型，只要生成建议的模型在外部，请求和回答就会发送到外部。**
+- **建议送达之前您已发送下一条时不显示。** 已显示的建议也会在您发送任何内容或切换对话后消失。建议的文字不保留在对话・存储・日志中，重启后也会消失。
+- **费用不计入委托的 token 上限，也不计入卡片的累计**，会出现在统计画面的「后续建议」表与 `≈ $` 中。用量写入 `sessions.redb` 中与对话分开的表，因此旧版本仍可照常打开对话。删除对话时一并删除，分支时不复制。
+- **失败时不在对话中显示。** 设置的同一处会显示最近一次的结果。`fuseforks.log` 每次调用写入一行 `next steps: agent=… model=… outcome=offered|none|stale|failed count=… prompt=… total=… elapsed_ms=…`（失败时末尾附 `code=…`。不写文字）。
+
+条件与调用在 `orchestrator/next_steps.rs`，指引・工具・整理在 `next_steps.rs`，画面接收的规则在 `lib/nextSteps.ts`。
 
 ### 层 2: 機械的な上限 — 安全網
 

@@ -227,6 +227,18 @@ The exchange in the panel is not saved and disappears when you close it (only th
 are kept in the conversation store). Files of a skill draft that you choose to save are written to that
 skill's folder.
 
+**When you use "Next steps", the following is sent to the provider of the model you picked in the system settings.**
+It is off by default, and nothing is sent until you pick a model. Once you have, it is sent **once for every answer to your
+requests, without any action from you.**
+
+- Your request (up to its first 2,000 characters)
+- The agent's answer (up to 4,000 characters; if longer, its first 1,000 and last 3,000 characters)
+
+**This can be a different provider from the one whose model wrote the answer.** An answer written by a local
+model also leaves your device if the model you picked is an outside one. Conversation history, rules, personas and
+attachments are not sent. The suggestions that come back are not saved and are gone once they leave the screen (only the token
+counts are kept in the conversation store).
+
 **Handling of transmitted data is governed by each provider's own privacy policy.**
 The developer of this app does not mediate that traffic and retains none of it.
 
@@ -442,6 +454,7 @@ tool names and result sizes, and errors.
 - Tool result bodies
 - Images returned by MCP tools (only the count, and the reasons for images that could not be passed on, are recorded)
 - The "Draft with AI" exchange and draft text (only character counts, the number of files and token counts are recorded)
+- The text of "Next steps" suggestions (only the model, outcome class, number of suggestions, token counts and elapsed time are recorded)
 - Image-generation prompts and images (only the provider, model, outcome class, elapsed time, byte count, whether it was
   saved, and any cost fields the provider returned are recorded)
 - The path and query of URLs fetched with `fetch`, and the text retrieved (only the host name and the status, byte count,

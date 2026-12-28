@@ -47,6 +47,7 @@ Fuseforks/
 │       │   │   ├── assist.rs        AI drafting (calling the drafter, the judge check loop, recording; Spec 63)
 │       │   │   ├── assist_files.rs  the loop that drafts a skill as several files (gathers existing files, up to 20 calls, cancel; Spec 89)
 │       │   │   ├── template_probe.rs Model template connection test (one round trip, verdict, one log line; Spec 68)
+│       │   │   ├── next_steps.rs    Next steps (when to call, the single call, usage, the event; [Spec 90](specs/90_next-step-suggestions.md))
 │       │   │   └── context.rs       Context that goes into the prompt (public square log, presence)
 │       │   ├── compute.rs           ★ CPU-bound processing and Tokio↔Rayon bridging
 │       │   ├── schedule.rs          Schedule types and firing rules (pure functions. time and timezone as args)
@@ -65,6 +66,7 @@ Fuseforks/
 │       │   ├── assist.rs            AI drafting, pure mechanism (guides, the two-section context, submit_draft, classification, history checks; [Spec 63](specs/63_ai-draft-assist.md))
 │       │   ├── assist_files.rs      multi-file drafting, pure mechanism (write_file / finish_draft, accepting a file, checking the set; [Spec 89](specs/89_skill-multi-file-draft.md))
 │       │   ├── template_probe.rs    Connection test, pure mechanism (fixed prompt, verdict, the 10 failure categories, the log line; [Spec 68](specs/68_template-connection-test.md))
+│       │   ├── next_steps.rs        Next steps, pure mechanism (guide, the offer_next_steps tool, cutting the material, tidying, the log line; Spec 90)
 │       │   ├── attachment.rs        Attachments: validation, storage, GC (pure mechanics; kind decided by magic bytes)
 │       │   ├── secret.rs            Secret storage (OS credential store / in-memory for tests)
 │       │   ├── mcp_oauth.rs         OAuth for remote MCP (one authorization manager per server, two-tier storage with the credential store, state; [Spec 67](specs/67_mcp-oauth.md))
@@ -175,6 +177,7 @@ Fuseforks/
             ├── lib/agentSearch.ts   Matching for the servant list filter (name, id, role, model; pure)
             ├── lib/sessionScope.ts  Rules for narrowing the screen to the open conversation, and counting notices about other conversations (pure; Spec 75)
             ├── lib/steerMark.ts     Rules for the "Added mid-task" mark (taken-in message id → round; pure functions. Spec 84)
+            ├── lib/nextSteps.ts    Which next steps the screen accepts (one set, right after the answer, in the open conversation; pure; Spec 90)
             ├── lib/sessionList.ts   Ordering of the conversation list — lineages, date headings, indentation, filtering (pure; Spec 79)
             ├── lib/causalTimeline.ts Layout of one request's flow chart — wall-clock positions, segment tones, what to highlight (pure; Spec 80)
             ├── lib/activityBoard.ts Building the Work status board — columns, steps, tile looks, rows, what lights up on the map (pure; Spec 88)
@@ -218,6 +221,7 @@ Fuseforks/
                 ├── DialogSizeButton.vue               Maximize / restore a dialog (left of `✕`; the 7 title-bar dialogs, servant settings, model templates, conversation list, judge editor. Maximized fills the window below the title bar; each opening starts at the normal size)
                 ├── CausalTimelineDialog.vue           Modal: one request's flow chart (opened from a request message in the conversation pane; Spec 80)
                 ├── ImageGenSettingsPage.vue               System settings > Integration > Image generation (Spec 76)
+                ├── NextStepsSettings.vue                  System settings > Cost Management > Next steps (Spec 90)
                 ├── ImagePreview.vue                       Click an image in the chat to view it window-sized (rendered into body)
                 ├── FirstRunTour.vue                   First-launch guide (nine steps; shown only in an empty village; replay from Settings > User Interface > Guide)
                 ├── RoleDialog.vue                     Modal: roles (servant templates)
@@ -1148,6 +1152,42 @@ lines are added and removed; after applying, "Undo apply" reverts once.
 - **"Stop" takes effect when the current response arrives** (that response is paid for either way). Whether stopped, failed or
   at the limit, files already written are kept, unchecked. Closing the panel discards unsaved drafts along with the
   conversation and stops a running request
+
+### Next steps ([Spec 90](specs/90_next-step-suggestions.md))
+
+Under the answer from the servant you asked, 1 to 3 suggestions for what to ask next appear as small buttons. Clicking one switches
+the recipient to the servant that answered and puts the text in the input box. **Nothing is sent** — an answer can contain text
+fetched from outside, so a person always reads it and sends it. The buttons are disabled while the input box has text (so it is
+never overwritten).
+
+**Off by default.** Pick a template in System settings > Cost management > Token limit, under "Next steps", to turn it on (stored in the village, effective
+from the next answer; templates with tools turned off can't be picked). A light model without reasoning works best — reasoning models
+write ten times the output or more and can take 10 seconds or longer.
+
+- **It does not touch the answering turn.** After the answer is recorded, the chosen model is called separately, once (no retry,
+  provider skills removed). The servant's prompt, history, tools and input cache do not change, and neither does how fast the answer
+  arrives
+- **Only answers from the one you asked get suggestions.** That includes the servant a request was transferred to, the bundle after
+  an approved plan, and a run resumed after approval. Answers between servants (`ask` / `plan`), scheduled firings, requests through
+  the MCP door, turns that stopped midway, and text the core wrote in the model's place get none. It does not run without the GUI
+  (`fuseforks-cli`, containers)
+- **When there is no next step, nothing appears.** The model first chooses between "finished" and "there is more", and suggestions
+  are dropped when it says finished. The judgement is the model's, so suggestions can appear on a finished answer, or be missing on
+  an unfinished one
+- **Only the first 2,000 characters of the request and the answer (over 4,000 characters: the first 1,000 and the last 3,000) are
+  sent.** History, the ordinance, `Soul.md`, attachments and `@@` copies are not. **Even if the servant runs on a local model, the
+  request and the answer leave the device when the model for suggestions is an outside one**
+- **If you send something before suggestions arrive, they are not shown.** Suggestions on screen disappear when you send anything or
+  switch conversations. Their text is not kept in the conversation, the store or the log, and is gone after a restart
+- **The cost counts toward neither the request's token limit nor the card totals.** It appears in the "Next steps" table and `≈ $` in
+  the stats view. Usage goes to a table in `sessions.redb` separate from the conversations, so older versions still open them as
+  before. Deleting a conversation deletes its rows, and a fork does not copy them
+- **A failure is not shown in the chat.** The same settings section shows the outcome of the last run. `fuseforks.log` gets one line
+  per call: `next steps: agent=… model=… outcome=offered|none|stale|failed count=… prompt=… total=… elapsed_ms=…` (with `code=…` at
+  the end on failure; never the text)
+
+The conditions and the call are in `orchestrator/next_steps.rs`, the guide, tool and tidying in `next_steps.rs`, and the rules for what
+the screen accepts in `lib/nextSteps.ts`.
 
 ### Layer 2: Mechanical Limits — Safety Net
 
@@ -2962,7 +3002,7 @@ Three things have since been added into this frame: the theme, your own name and
 | Page | Content |
 |---|---|
 | General | **User** (your own name and icon) and language (日本語 / English / 简体中文). The language is inferred from the OS on first launch only; never re-inferred afterwards (a Simplified Chinese OS gets 简体中文; Traditional Chinese regions get English). **Startup and exit** (hide in the tray when closed / batch start on launch / launch at sign-in / confirm before quitting; see "Startup and exit" below) |
-| Cost Management | Token limit (the ceiling described under "Token Budget" above). "Limited (value)" or "Unlimited". **Delegation wait time** (seconds to wait for an `ask` / `plan` answer; default 600, range 30–3600 — [Spec 44](specs/44_ask-cycle-detection.md)). **Closing day** (the month that "All conversations" in Stats is cut at: the 1st–28th or end of month, default end of month. **Stored on this device, applied the moment you pick it**, with the resulting "current period" shown right below — [Spec 42](specs/42_stats-period.md)) |
+| Cost Management | Token limit (the ceiling described under "Token Budget" above). "Limited (value)" or "Unlimited". **Delegation wait time** (seconds to wait for an `ask` / `plan` answer; default 600, range 30–3600 — [Spec 44](specs/44_ask-cycle-detection.md)). **Next steps** (the template that writes suggestions; default "Off"; saved the moment you pick it — [Spec 90](specs/90_next-step-suggestions.md)). **Closing day** (the month that "All conversations" in Stats is cut at: the 1st–28th or end of month, default end of month. **Stored on this device, applied the moment you pick it**, with the resulting "current period" shown right below — [Spec 42](specs/42_stats-period.md)) |
 | Integration | **MCP server** (see "Accepting requests from external LLMs" below). Disabled by default. **Judge model (Jev)** (see "Tool-result pruning" above: Cloudflare account ID and API token, connection check, pruning on/off, how much to drop; disabled by default. **The key is shared with judges (Spec 62)** — with a key set, judges work even while pruning is off). **Image generation** (see "Drawing images" above: the provider, a key and model / URL / timeout per provider, the connection check, default aspect and resolution; not used by default). **Price table** (the URL it is fetched from) |
 | User Interface | **Theme** (Dark / Light), **Chat text** (the zoom of the conversation pane; seven steps from 90% to 200%, default 100%, **saved on this device and applied the moment you choose**), message visibility, and **Guide** (replay the nine-step walkthrough shown on first launch). Message visibility has two: the confirmation for **cutting a tie**, and whether **join and leave notices** appear in the chat pane (the confirmation **before closing** moved to General > Startup and exit, because hiding in the tray changes what it means) |
 
