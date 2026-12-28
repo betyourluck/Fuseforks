@@ -2060,6 +2060,7 @@
       "descriptionTooLong": "The description is {chars} characters, over the {max} limit"
     },
     "files": {
+      "gone": "`{path}` no longer exists. It seems to have been deleted outside the app.",
       "add": "Add file",
       "rename": "Rename",
       "trash": "Move to trash",

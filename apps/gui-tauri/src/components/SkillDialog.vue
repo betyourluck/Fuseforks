@@ -204,6 +204,13 @@ async function loadFile(name: string, path: string): Promise<void> {
   try {
     const content = await ipc.readSkillFile(name, path);
     if (selected.value !== name || openPath.value !== path) return;
+    if (content.kind === "absent" && !isRootSkillMd(path)) {
+      // 一覧に出ていたのに消えていた。空のエディタでは開かない。
+      error.value = t("skills.files.gone", { path });
+      await refreshFiles(name);
+      if (selected.value === name && openPath.value === path) await loadFile(name, ROOT_SKILL_MD);
+      return;
+    }
     applyContent(content);
   } catch (e) {
     if (selected.value !== name || openPath.value !== path) return;
@@ -425,7 +432,7 @@ async function onWindowFocus(): Promise<void> {
     const content = await ipc.readSkillFile(name, path);
     if (selected.value !== name || openPath.value !== path || dirty.value) return;
     if (content.kind === "text" && content.stamp === opened.stamp) return;
-    if (content.kind === "absent" && opened.stamp === null) return;
+    if (content.kind === "absent" && (opened.stamp === null || !isRootSkillMd(path))) return;
     applyContent(content);
   } catch {
     // 読めなくなっていた。次に行を押すか保存したときに理由が出る。

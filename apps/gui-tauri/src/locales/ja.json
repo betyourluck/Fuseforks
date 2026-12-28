@@ -2060,6 +2060,7 @@
       "descriptionTooLong": "description が {chars} 字で、上限 {max} 字を超えています"
     },
     "files": {
+      "gone": "`{path}` はありません。外で消されたようです。",
       "add": "ファイルを追加",
       "rename": "名前を変える",
       "trash": "ごみ箱へ",

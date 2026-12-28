@@ -144,12 +144,16 @@ fn a_text_file_round_trips_with_a_stamp() {
 }
 
 #[test]
-fn a_missing_root_skill_md_opens_as_absent_and_is_created_by_saving() {
+fn a_missing_file_reads_as_absent_and_is_created_by_saving() {
     let temp = Temp::new("absent");
     let dir = temp.skill("foo");
     assert_eq!(read(&dir, "SKILL.md").unwrap(), SkillFileContent::Absent);
-    // ほかのファイルの「無い」は型ではなく拒否。
-    refused(read(&dir, "references/none.md"));
+    // 付属ファイルの「無い」も同じ型（下書きの保存は、書く前に今の中身を読む — Spec 89）。
+    assert_eq!(read(&dir, "references/none.md").unwrap(), SkillFileContent::Absent);
+    let made = write(&dir, "references/none.md", "x", &SkillFileExpected::Absent).unwrap();
+    assert!(matches!(made, SkillFileWriteOutcome::Saved { .. }));
+    // 字句の拒否は「無い」にしない。
+    refused(read(&dir, "../none.md"));
 
     let saved = write(&dir, "SKILL.md", "---\nname: foo\n---\n", &SkillFileExpected::Absent).unwrap();
     assert!(matches!(saved, SkillFileWriteOutcome::Saved { .. }));

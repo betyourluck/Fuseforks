@@ -75,7 +75,7 @@ pub enum SkillFileContent {
         /// ディスク上のバイト列の SHA-256（16 進小文字）。
         stamp: String,
     },
-    /// ルートの `SKILL.md` が無い（空のエディタで開き、保存で作る）。
+    /// 無い。ルートの `SKILL.md` は空のエディタで開き、下書きの保存は「新しいファイル」と読む。
     Absent,
     /// 2 MiB を超える。
     TooLarge {
@@ -496,17 +496,14 @@ pub fn list(dir: &Path) -> Result<SkillFileList, FileError> {
     Ok(SkillFileList { files, skill_md_missing, truncated, skipped })
 }
 
-/// 読む。ルートの `SKILL.md` が無いときだけ [`SkillFileContent::Absent`]。
+/// 読む。無いファイルは [`SkillFileContent::Absent`]。
 ///
 /// # Errors
-/// 無い（ルートの `SKILL.md` 以外）/ ふつうのファイルでない / 解決の拒否 / I/O。
+/// ふつうのファイルでない / 解決の拒否 / I/O。
 pub fn read(dir: &Path, relative: &str) -> Result<SkillFileContent, FileError> {
     let target = resolve_for_edit(dir, relative)?;
     if target.first_missing.is_some() {
-        if target.parts == [SKILL_FILE] {
-            return Ok(SkillFileContent::Absent);
-        }
-        return refuse(format!("`{}` はありません", target.label()));
+        return Ok(SkillFileContent::Absent);
     }
     if !target.is_regular_file() {
         return refuse(format!("`{}` はファイルではありません", target.label()));

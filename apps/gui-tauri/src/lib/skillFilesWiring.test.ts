@@ -144,8 +144,17 @@ describe("スキルのダイアログ", () => {
     expect(outside).not.toMatch(/openPath\.value = /);
   });
 
+  it("消えていた付属ファイルは空のエディタで開かず、知らせて SKILL.md へ戻る", () => {
+    const load = body("loadFile");
+    const gone = load.indexOf('if (content.kind === "absent" && !isRootSkillMd(path)) {');
+    expect(gone).toBeGreaterThan(-1);
+    expect(gone).toBeLessThan(load.indexOf("applyContent(content);"));
+    expect(load).toContain('t("skills.files.gone", { path })');
+    expect(body("onWindowFocus")).toContain('content.kind === "absent" && (opened.stamp === null || !isRootSkillMd(path))');
+  });
+
   it("応答は要求したときの（スキル, パス）と照合してから採る", () => {
-    expect(body("loadFile")).toContain("if (selected.value !== name || openPath.value !== path) return;\n    applyContent(content);");
+    expect(body("loadFile")).toContain('if (selected.value !== name || openPath.value !== path) return;\n    if (content.kind === "absent"');
     expect(body("refreshFiles")).toContain("if (selected.value === name) files.value = list;");
     expect(body("save")).toContain("if (selected.value !== name || openPath.value !== path) return;");
     expect(body("onWindowFocus")).toContain(

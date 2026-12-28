@@ -4476,7 +4476,7 @@ entities:
       ワイヤは kind のタグ付き。
     variants:
       text: "{ kind: 'text', text: String, stamp: String }   # stamp = ディスク上のバイト列の SHA-256 (16 進小文字)"
-      absent: "{ kind: 'absent' }                              # ルートの SKILL.md が無い。空のエディタで開き、保存で作る"
+      absent: "{ kind: 'absent' }                              # 無い。ルートの SKILL.md は空のエディタで開く。付属ファイルは消えていたと知らせる (Spec 89 で付属へも広げた)"
       tooLarge: "{ kind: 'tooLarge', bytes: u64 }               # 2 MiB (MAX_FILE_BYTES) 超"
       notText: "{ kind: 'notText' }                            # looks_binary か UTF-8 でない"
   SkillFileExpected:

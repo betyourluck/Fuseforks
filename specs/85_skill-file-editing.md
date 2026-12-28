@@ -104,7 +104,7 @@ pub struct SkillFileList {
 }
 pub enum SkillFileContent {
     Text { text: String, stamp: String },   // stamp = ディスク上のバイト列の SHA-256（16 進）
-    Absent,                                  // ルートの SKILL.md が無い（空のエディタで開く）
+    Absent,                                  // 無い（SKILL.md は空のエディタで開く。Spec 89 P4 で付属ファイルにも広げた）
     TooLarge { bytes: u64 },
     NotText,                                 // バイナリか UTF-8 でない
 }
