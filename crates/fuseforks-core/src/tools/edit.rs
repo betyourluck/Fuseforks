@@ -306,6 +306,14 @@ impl AgentTool for SdTool {
             }
         };
 
+        // `path` があるときの空の `paths` は「指定なし」として読む。省略できる欄を空の値で埋めて呼ぶ
+        // モデルがあり（`failures.md` #127 / #170）、断り続けると 1 行も書けないままターンを使い切る。
+        // **`path` が無いときの空配列は今までどおり断る** — 対象 0 件を成功にしない（Spec 17 D9）。
+        let paths = match paths {
+            Some(items) if items.is_empty() && path.is_some() => None,
+            other => other,
+        };
+
         match (path, paths) {
             (Some(_), Some(_)) => Ok(
                 "`path` と `paths` は同時に指定できません。\
@@ -1951,6 +1959,28 @@ started = 2026-01-01T00:00:00Z
         )
         .await;
         assert!(empty.contains("空です"), "{empty}");
+    }
+
+    /// 省略できる欄を空の値で埋めて呼ぶモデルがある（`failures.md` #127 / #170）。`path` があるときの
+    /// 空の `paths` は「指定なし」で、単数の経路をそのまま通る — preview も書き込みも単数の書式のまま。
+    #[tokio::test]
+    async fn an_empty_paths_beside_a_path_is_read_as_not_given() {
+        let dir = TempDir::new("multi-empty-beside-path");
+        dir.write("a.md", "old\n");
+        let args = |apply: bool| {
+            serde_json::json!({
+                "path": "a.md", "paths": [],
+                "pattern": "old", "replacement": "new", "apply": apply
+            })
+        };
+
+        let preview = call_sd(&dir, args(false)).await;
+        assert!(preview.starts_with("preview（未適用）: 1 件を置換します。"), "{preview}");
+        assert_eq!(dir.read("a.md"), "old\n", "preview は書かない");
+
+        let applied = call_sd(&dir, args(true)).await;
+        assert!(applied.starts_with("適用済み: 1 件を置換しました。"), "{applied}");
+        assert_eq!(dir.read("a.md"), "new\n");
     }
 
     /// 一致ゼロを黙って落とさない（Spec 17 D4）。
