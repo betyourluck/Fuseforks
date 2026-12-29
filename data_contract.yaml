@@ -6243,7 +6243,11 @@ conversation_termination:
         3. **path と paths の同時指定は拒否。両方無し・空配列も拒否**
            (「対象 0 件」を成功として返すと一致ゼロと区別が付かない)
            **2026-12-30 追補: path があるときの空の paths は「指定なし」として読み、単数の経路を通す**
-           (省略できる欄を空の値で埋めて呼ぶモデルがある = failures.md #170)。path が無い空配列は今までどおり拒否
+           (省略できる欄を空の値で埋めて呼ぶモデルがある = failures.md #170)。path が無い空配列は今までどおり拒否。
+           **空 (空白だけを含む) の path も「指定なし」** — paths があれば束ねの経路、両方が空なら空の paths の文で拒否。
+           **同じ読み方を同日にほかの同梱ツールへ当てた**: rag の path / section の空文字 (path は outline / search で
+           全部の資料フォルダ、read では必須のまま・section は全文) / grep の context の null (= 0) /
+           image の aspect の空文字 (= 接続先の既定) / fetch の max_length の 0 (= 既定)。知らない語・数でない値は今までどおり断る
         4. **枠の扱いは 3 段。diff は 1 本も切り詰めない**:
            paths の件数 20 超 = **走らせずに拒否** (対象集合が意図より広い) /
            1 ファイルの diff 単体が 12,000 字超 = **そのファイルだけ統計を返す**
@@ -8099,6 +8103,7 @@ conversation_termination:
       2. **引数**: url (必須) / max_length (既定 20,000。1〜999,999) / start_index (既定 0) / raw (既定 false) /
          links (既定 false)。url / max_length / start_index / raw の形と意味は Docker の mcp/fetch と同じ。数でない値・
          範囲の外は既定か端へ寄せる (P1。outcome に bad_args を足さない — url だけが読めなければ bad_url)。
+         **2026-12-30 追補: max_length の 0 は「指定なし」として既定へ** (端の 1 へ寄せると 1 字だけ返る。failures.md #170)
          timeout_ms は持たない (打ち切りは 10 の 30 秒と「■ 停止」)
       3. **返す文字列 = 枠 + 本文**。枠は「URL: <リダイレクトの後の最終 URL>」「題名: <題名>」(HTML から取れたときだけ)
          「取り出し: <本文（ページの文字の N%） | ページ全体 | Markdown | そのまま | 変換なし>」、空行、本文、

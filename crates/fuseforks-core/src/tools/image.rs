@@ -225,6 +225,8 @@ fn parse_args(args: &Value, language: Language) -> Result<Args, String> {
     }
     let aspect = match args.get("aspect") {
         None | Some(Value::Null) => None,
+        // 空の文字列は「指定なし」（`failures.md` #170）。
+        Some(Value::String(text)) if text.trim().is_empty() => None,
         Some(value) => match value.as_str().and_then(ImageAspect::parse) {
             Some(aspect) => Some(aspect),
             None => {
@@ -681,6 +683,8 @@ mod tests {
         assert!(parse_args(&json!({}), ja).is_err());
         assert!(parse_args(&json!({"prompt": "  "}), ja).is_err());
         assert!(parse_args(&json!({"prompt": "cat", "aspect": "wide"}), ja).is_err());
+        // 空の aspect は「指定なし」（`failures.md` #170）。知らない語は今までどおり断る。
+        assert!(parse_args(&json!({"prompt": "cat", "aspect": " "}), ja).unwrap().aspect.is_none());
         assert!(parse_args(&json!({"prompt": "cat", "references": "1"}), ja).is_err());
         assert!(parse_args(&json!({"prompt": "cat", "references": [-1]}), ja).is_err());
         let ok = parse_args(&json!({"prompt": " cat ", "aspect": "portrait", "references": [2]}), ja).unwrap();

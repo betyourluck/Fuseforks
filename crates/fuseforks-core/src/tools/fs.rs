@@ -567,8 +567,10 @@ impl AgentTool for GrepTool {
             .and_then(Value::as_str)
             .map(str::to_owned);
         // 負値は `as_u64` が弾く。**clamp せずエラー**にするのは `run_grep` の側。
+        // `null` は省略と同じ（省略できる欄を `null` で埋めて呼ぶモデルがある — `failures.md` #170）。
         let Some(context) = args
             .get("context")
+            .filter(|value| !value.is_null())
             .map_or(Some(0usize), |value| value.as_u64().map(|n| n as usize))
         else {
             return Ok(format!(
@@ -1908,6 +1910,19 @@ mod tests {
     /// **`context` を変えても総数は変わらない**（Spec 16 D4）。
     ///
     /// 数えるのは一致行だけで、文脈行は文字数の枠しか食わない。
+    /// 省略できる欄を `null` で埋めて呼ぶモデルがある（`failures.md` #170）。`context: null` は省略と同じ。
+    #[tokio::test]
+    async fn a_null_context_is_read_as_not_given() {
+        let dir = TempDir::new("ctx-null");
+        dir.write("a.md", "one\nhit\nthree\n");
+        let ctx = ctx_with(Some(&dir.0));
+        let bare = GrepTool.call(&ctx, &serde_json::json!({ "pattern": "hit" })).await.unwrap();
+        let filled = GrepTool.call(&ctx, &serde_json::json!({ "pattern": "hit", "context": null })).await.unwrap();
+        assert_eq!(filled, bare);
+        let wrong = GrepTool.call(&ctx, &serde_json::json!({ "pattern": "hit", "context": "2" })).await.unwrap();
+        assert!(wrong.contains("`context` は 0〜"), "数でない値は今までどおり断る: {wrong}");
+    }
+
     #[tokio::test]
     async fn context_does_not_change_the_reported_total() {
         let dir = TempDir::new("grep-total");

@@ -317,7 +317,8 @@ fn parse_args(args: &Value) -> Option<Args> {
     let flag = |key: &str| args.get(key).and_then(Value::as_bool).unwrap_or(false);
     Some(Args {
         url,
-        max_length: number("max_length").unwrap_or(DEFAULT_MAX_LENGTH).clamp(1, MAX_LENGTH_LIMIT),
+        // 0 は「指定なし」（`failures.md` #170）。端の 1 へ寄せると、断りも出ないまま 1 字だけ返る。
+        max_length: number("max_length").filter(|n| *n > 0).unwrap_or(DEFAULT_MAX_LENGTH).min(MAX_LENGTH_LIMIT),
         start_index: number("start_index").unwrap_or(0),
         raw: flag("raw"),
         links: flag("links"),
@@ -1247,10 +1248,15 @@ mod tests {
         assert!(!sniff_html(b"<?xml version=\"1.0\"?><rss>"));
     }
 
+    /// `max_length: 0` は「指定なし」（`failures.md` #170）。端の 1 へ寄せると、断りも出ないまま 1 字だけ返る。
     #[test]
     fn args_out_of_range_are_brought_inside() {
         let a = parse_args(&json!({ "url": " https://x.test ", "max_length": 0, "start_index": 5, "raw": "yes" })).unwrap();
-        assert_eq!(a, Args { url: "https://x.test".into(), max_length: 1, start_index: 5, raw: false, links: false });
+        assert_eq!(
+            a,
+            Args { url: "https://x.test".into(), max_length: DEFAULT_MAX_LENGTH, start_index: 5, raw: false, links: false }
+        );
+        assert_eq!(parse_args(&json!({ "url": "https://x.test", "max_length": 1 })).unwrap().max_length, 1);
         let b = parse_args(&json!({ "url": "https://x.test", "max_length": 5_000_000 })).unwrap();
         assert_eq!(b.max_length, MAX_LENGTH_LIMIT);
         assert_eq!(parse_args(&json!({ "url": "https://x.test" })).unwrap().max_length, DEFAULT_MAX_LENGTH);

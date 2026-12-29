@@ -289,7 +289,12 @@ impl AgentTool for SdTool {
         // 振り分けはここ 1 箇所だけ（Spec 17 Phase 1）。**単数は既存の `run_sd` へ
         // そのまま流し、`run_multi` からは `run_sd` を呼ばない** — 単数を 1 要素の
         // 配列として通すと出力書式が単数のときにも変わってしまう。
-        let path = args.get("path").and_then(Value::as_str).map(str::to_owned);
+        // 空の `path` は「指定なし」（下の空の `paths` と同じ理由）。
+        let path = args
+            .get("path")
+            .and_then(Value::as_str)
+            .filter(|text| !text.trim().is_empty())
+            .map(str::to_owned);
         let paths = args.get("paths").and_then(Value::as_array);
 
         let paths = match paths {
@@ -1981,6 +1986,25 @@ started = 2026-01-01T00:00:00Z
         let applied = call_sd(&dir, args(true)).await;
         assert!(applied.starts_with("適用済み: 1 件を置換しました。"), "{applied}");
         assert_eq!(dir.read("a.md"), "new\n");
+    }
+
+    /// 逆の向き — `paths` があるときの空の `path` も「指定なし」。両方が空なら、空の `paths` だけのときと同じ文で断る。
+    #[tokio::test]
+    async fn an_empty_path_beside_paths_is_read_as_not_given() {
+        let dir = TempDir::new("multi-empty-path");
+        dir.write("a.md", "old\n");
+        let bare = call_sd(&dir, serde_json::json!({ "paths": ["a.md"], "pattern": "old", "replacement": "new" })).await;
+        let filled = call_sd(
+            &dir,
+            serde_json::json!({ "path": " ", "paths": ["a.md"], "pattern": "old", "replacement": "new" }),
+        )
+        .await;
+        assert_eq!(filled, bare);
+        assert!(bare.contains("=== a.md: 1 件を置換します"), "{bare}");
+
+        let neither =
+            call_sd(&dir, serde_json::json!({ "path": "", "paths": [], "pattern": "old", "replacement": "new" })).await;
+        assert!(neither.contains("`paths` が空です"), "{neither}");
     }
 
     /// 一致ゼロを黙って落とさない（Spec 17 D4）。

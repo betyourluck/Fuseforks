@@ -512,7 +512,10 @@ impl AgentTool for RagTool {
         }
 
         let op = args.get("op").and_then(Value::as_str).unwrap_or_default();
-        let path = args.get("path").and_then(Value::as_str);
+        // 空の `path` / `section` は「指定なし」。省略できる欄を空の値で埋めて呼ぶモデルがあり（`failures.md` #170）、
+        // 空のまま通すと「複数に一致して曖昧」で断り続ける。
+        let given = |key: &str| args.get(key).and_then(Value::as_str).filter(|text| !text.trim().is_empty());
+        let path = given("path");
         Ok(match op {
             "outline" => run_outline(&roots, path),
             "search" => {
@@ -526,7 +529,7 @@ impl AgentTool for RagTool {
                 let Some(path) = path else {
                     return Ok("`read` には `path` が必要です。`outline` でファイルを確かめてください。".to_owned());
                 };
-                run_read(&roots, path, args.get("section").and_then(Value::as_str))
+                run_read(&roots, path, given("section"))
             }
             other => format!("`op` は outline / search / read のいずれかです（指定値: `{other}`）。"),
         })
@@ -595,6 +598,30 @@ mod tests {
     }
 
     const DOC: &str = "# 仕様\n\n## 契約\n\n契約の本文です。\n\n### 凍結\n\n凍結の本文です。\n\n## 実装\n\n実装の本文です。\n";
+
+    /// 省略できる欄を空の値で埋めて呼ぶモデルがある（`failures.md` #170）。空の `section` と `path` は「指定なし」。
+    #[tokio::test]
+    async fn empty_section_and_path_are_read_as_not_given() {
+        let a = TempDocs::new("empty_a");
+        let b = TempDocs::new("empty_b");
+        a.write("x.md", DOC);
+        b.write("y.md", DOC);
+        let one = ctx_with(vec![a.dir.clone()]);
+        let two = ctx_with(vec![a.dir.clone(), b.dir.clone()]);
+
+        let whole = call(&RagTool, &one, serde_json::json!({ "op": "read", "path": "x.md" })).await;
+        let filled = call(&RagTool, &one, serde_json::json!({ "op": "read", "path": "x.md", "section": " " })).await;
+        assert_eq!(filled, whole, "空の section は全文");
+
+        for op in ["outline", "search"] {
+            let bare = call(&RagTool, &two, serde_json::json!({ "op": op, "pattern": "契約" })).await;
+            let filled = call(&RagTool, &two, serde_json::json!({ "op": op, "pattern": "契約", "path": "" })).await;
+            assert_eq!(filled, bare, "{op}: 空の path は全部の資料フォルダ");
+        }
+
+        let read = call(&RagTool, &one, serde_json::json!({ "op": "read", "path": "" })).await;
+        assert!(read.contains("`read` には `path` が必要です"), "read の path は必須のまま: {read}");
+    }
 
     #[tokio::test]
     async fn presented_only_with_valid_roots() {
