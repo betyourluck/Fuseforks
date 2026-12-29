@@ -540,6 +540,9 @@ struct Shared {
     assist_cancels: std::sync::Mutex<HashMap<String, tokio_util::sync::CancellationToken>>,
     /// 次の候補の直近の結末（Spec 90 D8）。メモリだけ — 設定ページが「出ない」の理由を言うため。
     next_steps_status: std::sync::Mutex<Option<crate::next_steps::NextStepsStatus>>,
+    /// 利用者の依頼が（個体, 会話）で次のターンになった回数（Spec 90 S90-6）。候補を作り始めた時の値と
+    /// 比べて、答えの後に利用者の依頼が走り出したかを見る。メモリだけ。
+    user_turns: std::sync::Mutex<HashMap<(AgentId, String), u64>>,
     /// 判断モデル（Spec 62 D11）。**`None` のとき判断役は全部無効**（ツールが生えない）。
     /// GUI 層が Spec 59 と同じ鍵から組んで差し込む。
     judge: tokio::sync::RwLock<Option<Arc<dyn crate::judge::Judge>>>,
@@ -2071,6 +2074,12 @@ async fn agent_loop(
                         });
                     }
                     continue;
+                }
+
+                // 利用者の依頼がこの個体のターンになる。前の答えの候補はもう出さない（Spec 90 S90-6）。
+                // 差し込み口の残り（Spec 84）も、受信箱で待っていた依頼も、ここを通る。
+                if envelope.incoming.from == Endpoint::User {
+                    shared.note_user_turn(&agent_id, envelope.session.label());
                 }
 
                 // 失敗しても「何を頼まれたか」だけは履歴へ残せるよう、依頼を控える。

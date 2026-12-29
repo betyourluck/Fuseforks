@@ -1179,7 +1179,8 @@ write ten times the output or more and can take 10 seconds or longer.
   sent.** The request is your text, except when a transferred servant answers: then it is the text that servant was given (your "hand this
   to …" alone can read as already done). History, the ordinance, `Soul.md`, attachments and `@@` copies are not. **Even if the servant runs on a local model, the
   request and the answer leave the device when the model for suggestions is an outside one**
-- **If you send something before suggestions arrive, they are not shown.** Suggestions on screen disappear when you send anything or
+- **If you send something before suggestions arrive, they are not shown.** The same holds when a request you sent without waiting for
+  the answer becomes the next turn right after it. Suggestions on screen disappear when you send anything or
   switch conversations. Their text is not kept in the conversation, the store or the log, and is gone after a restart
 - **The cost counts toward neither the request's token limit nor the card totals.** It appears in the "Next steps" table and `≈ $` in
   the stats view. Usage goes to a table in `sessions.redb` separate from the conversations, so older versions still open them as

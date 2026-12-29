@@ -38,6 +38,8 @@ struct Answered {
     content: String,
     /// 転送で受け取った文。候補のモデルに見せる依頼は、あればこちら（なければ図の根の発話）。
     handed_over: Option<String>,
+    /// 答えた時点の [`Shared::user_turn_mark`]。進んでいたら、利用者の次の依頼がもう走っている。
+    user_turns: u64,
 }
 
 /// 利用者へ返した答えを記録した直後に呼ぶ。条件（S90-1）が揃えば、切り離して候補を作る。
@@ -73,6 +75,7 @@ pub(super) async fn offer(
         message_id,
         content: content.to_owned(),
         handed_over: (cause.via == TurnVia::Handoff && !received.trim().is_empty()).then(|| received.to_owned()),
+        user_turns: shared.user_turn_mark(agent_id, session.label()),
     };
     let shared = Arc::clone(shared);
     tokio::spawn(async move { run(&shared, &template, language, answered).await });
@@ -98,7 +101,9 @@ async fn run(shared: &Shared, template: &ModelTemplate, language: Language, answ
             let items = read_items(&response.tool_calls);
             let outcome = if items.is_empty() {
                 NextStepsOutcome::None
-            } else if shared.user_spoke_after(answered.session_id.as_deref(), &answered.message_id).await {
+            } else if shared.user_spoke_after(answered.session_id.as_deref(), &answered.message_id).await
+                || shared.user_turn_mark(&answered.agent_id, &answered.session_label) != answered.user_turns
+            {
                 NextStepsOutcome::Stale
             } else {
                 NextStepsOutcome::Offered
@@ -209,6 +214,21 @@ impl Shared {
                 })
             }
         }
+    }
+
+    /// 利用者の依頼が、この個体のこの会話で次のターンになった（なる）。
+    ///
+    /// **記録の順だけでは足りない** — 答えを書いている最中に送られた依頼は、記録では答えより前に並ぶ。
+    /// 今のターンに取り込まれなければ答えの直後に次のターンになり、利用者はもう先へ進んでいる
+    /// （2026-12-30 の実機: 次の依頼を処理している最中に、前の答えの候補が出た）。
+    pub(super) fn note_user_turn(&self, agent_id: &AgentId, session_label: &str) {
+        let mut turns = self.user_turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        *turns.entry((agent_id.clone(), session_label.to_owned())).or_default() += 1;
+    }
+
+    fn user_turn_mark(&self, agent_id: &AgentId, session_label: &str) -> u64 {
+        let turns = self.user_turns.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        turns.get(&(agent_id.clone(), session_label.to_owned())).copied().unwrap_or(0)
     }
 
     fn record_next_steps(

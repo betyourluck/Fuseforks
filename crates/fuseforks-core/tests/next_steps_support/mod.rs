@@ -52,8 +52,15 @@ fn call(name: &str, args: Value) -> ToolCall {
     ToolCall { id: format!("c-{name}"), name: name.into(), args, extra: None }
 }
 
+/// 「マッテ」の依頼に答える前の待ち合わせ（答えを書いている最中に次を送る場面を作る）。
+pub struct Hold {
+    /// 待っているサーヴァントの数。
+    pub waiting: AtomicUsize,
+    pub gate: tokio::sync::Semaphore,
+}
+
 /// サーヴァントの側。最後の空でない発話の目印で進路を決める。
-struct Servant;
+struct Servant(Arc<Hold>);
 
 #[async_trait::async_trait]
 impl LlmBackend for Servant {
@@ -74,6 +81,10 @@ impl LlmBackend for Servant {
         if latest.contains("ミンナデ") && tool("plan").is_some() {
             let tasks = json!([{ "to": "b", "message": "タノム" }, { "to": "c", "message": "タノム" }]);
             return Ok(response(None, vec![call("plan", json!({ "tasks": tasks }))], 10));
+        }
+        if latest.contains("マッテ") {
+            self.0.waiting.fetch_add(1, Ordering::SeqCst);
+            self.0.gate.acquire().await.unwrap().forget();
         }
         if latest.contains("カラッポ") {
             return Ok(response(None, Vec::new(), 10));
@@ -113,6 +124,7 @@ impl LlmBackend for Generator {
 }
 
 struct Factory {
+    hold: Arc<Hold>,
     generator: Arc<Generator>,
     created: Arc<Mutex<Vec<ModelTemplate>>>,
 }
@@ -120,7 +132,7 @@ struct Factory {
 impl BackendFactory for Factory {
     fn create(&self, template: &ModelTemplate) -> Result<BackendResolution, LlmError> {
         if template.id.as_str() == "tpl" {
-            return Ok(BackendResolution::healthy(Arc::new(Servant)));
+            return Ok(BackendResolution::healthy(Arc::new(Servant(Arc::clone(&self.hold)))));
         }
         self.created.lock().unwrap().push(template.clone());
         Ok(BackendResolution::healthy(Arc::clone(&self.generator) as Arc<dyn LlmBackend>))
@@ -139,6 +151,7 @@ pub struct Village {
     pub dir: TempDir,
     pub orchestrator: Orchestrator,
     pub generator: Arc<Generator>,
+    pub hold: Arc<Hold>,
     pub created: Arc<Mutex<Vec<ModelTemplate>>>,
     pub events: tokio::sync::broadcast::Receiver<CoreEvent>,
 }
@@ -171,9 +184,10 @@ pub async fn village(tag: &str, setup: Setup) -> Village {
         reply: setup.reply,
     });
     let created = Arc::new(Mutex::new(Vec::new()));
+    let hold = Arc::new(Hold { waiting: AtomicUsize::new(0), gate: tokio::sync::Semaphore::new(0) });
     let orchestrator = Orchestrator::bootstrap(
         ConfigStore::new(&dir.0),
-        Arc::new(Factory { generator: Arc::clone(&generator), created: Arc::clone(&created) }),
+        Arc::new(Factory { hold: Arc::clone(&hold), generator: Arc::clone(&generator), created: Arc::clone(&created) }),
         Arc::new(InMemorySecretStore::new()),
         OrchestratorConfig {
             run_schedules: false,
@@ -203,7 +217,7 @@ pub async fn village(tag: &str, setup: Setup) -> Village {
         orchestrator.start_agent(&AgentId::from(id)).await.unwrap();
     }
     let events = orchestrator.subscribe();
-    Village { dir, orchestrator, generator, created, events }
+    Village { dir, orchestrator, generator, hold, created, events }
 }
 
 impl Village {

@@ -16,7 +16,7 @@ use fuseforks_core::plan::PlanTaskInput;
 use fuseforks_core::schedule::{Recurrence, ScheduleOptions};
 use fuseforks_core::stats::StatsScope;
 use fuseforks_core::world::Language;
-use next_steps_support::{Setup, offer, village};
+use next_steps_support::{Setup, offer, until, village};
 use serde_json::json;
 
 #[tokio::test]
@@ -195,6 +195,70 @@ async fn items_that_come_after_the_next_request_are_not_shown_but_are_counted() 
     let session_id = v.orchestrator.current_session();
     let report = v.orchestrator.session_stats(StatsScope::Session { session_id }).await.unwrap();
     assert_eq!(report.next_steps.total.turns, 2, "出さなかった分も払っている");
+}
+
+/// 答えを書いている最中に送った依頼は、記録の順では答えより**前**に並ぶ。取り込まれずに次のターンに
+/// なったら、利用者はもう次へ進んでいるので、前の答えの候補は出さない（2026-12-30 の実機）。
+#[tokio::test]
+async fn items_are_not_shown_when_a_request_sent_before_the_answer_runs_next() {
+    let mut v = village("leftover", Setup { held: true, ..Setup::default() }).await;
+    v.say("マッテ ひとつめ").await;
+    until(|| (v.hold.waiting.load(Ordering::SeqCst) >= 1).then_some(())).await;
+    v.say("ふたつめ").await;
+    v.hold.gate.add_permits(1);
+    v.called(2).await;
+    v.generator.gate.add_permits(2);
+    let events = v.offered().await;
+
+    let messages = v.orchestrator.message_log(Some(50)).await;
+    let at = |text: &str| messages.iter().position(|m| m.content == text).unwrap();
+    let first_answer = messages.iter().position(|m| m.to == Endpoint::User && m.content == "答えです").unwrap();
+    assert!(at("ふたつめ") < first_answer, "この場面では、次の依頼が記録の順で答えより前にある");
+
+    let last = messages.iter().rev().find(|m| m.to == Endpoint::User && m.content == "答えです").unwrap();
+    assert_ne!(messages[first_answer].id, last.id, "答えは 2 つ");
+    assert!(
+        matches!(&events[..], [CoreEvent::NextStepsOffered { message_id, .. }] if *message_id == last.id),
+        "出るのは新しい答えの候補だけ: {events:?}"
+    );
+}
+
+/// 捨てるのは**利用者の**次の依頼が走り出したときだけ。予定の発火が同じ個体で走っても、利用者は先へ進んでいない。
+#[tokio::test]
+async fn a_scheduled_turn_on_the_same_servant_does_not_drop_the_items() {
+    let mut v = village("keep", Setup { held: true, ..Setup::default() }).await;
+    v.say("ひとつめ").await;
+    v.called(1).await;
+    v.orchestrator
+        .create_schedule(
+            AgentId::from("a"),
+            "定時の頼み".into(),
+            Recurrence::Interval { every_minutes: 1 },
+            ScheduleOptions::default(),
+        )
+        .await
+        .unwrap();
+    v.orchestrator.run_schedule_tick(chrono::Local::now() + chrono::Duration::minutes(2)).await;
+    let answers = || async {
+        let messages = v.orchestrator.message_log(Some(50)).await;
+        messages.into_iter().filter(|m| m.to == Endpoint::User && m.content == "答えです").collect::<Vec<_>>()
+    };
+    let mut seen = answers().await;
+    for _ in 0..500 {
+        if seen.len() >= 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        seen = answers().await;
+    }
+    assert_eq!(seen.len(), 2, "予定のターンも答え終わっている");
+    v.generator.gate.add_permits(1);
+    assert_eq!(v.settled().await.outcome, NextStepsOutcome::Offered);
+    let events = v.offered().await;
+    assert!(
+        matches!(&events[..], [CoreEvent::NextStepsOffered { message_id, .. }] if *message_id == seen[0].id),
+        "{events:?}"
+    );
 }
 
 #[tokio::test]
