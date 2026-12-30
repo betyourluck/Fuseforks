@@ -4539,6 +4539,8 @@ entities:
          トークンは同じ) と、ターン開始直後 (未着手封筒の畳み)。どちらの点でも
          「呼び出しと結果の対」(failures.md #29)・「送信と保存の一致」(#45) は
          構造的に壊れない。JoinHandle::abort による強制中断は採らない
+         **→ Spec 91 (2026-12-30 P0) で覆す**: モデルの呼び出しの最中も切る (下の hard_stop が正。
+         実装は Spec 91 P1 から。abort を使わないことは変わらない)
       2. **出口は経路ごとに定める**:
          2a. 飛行中に中断されたターン: (a) 会話ログへ System の 1 行
              (割り込み要求から検知までの elapsed を含む — LLM 呼び出し中の
@@ -4590,6 +4592,86 @@ entities:
       自体が仕様)。**冪等** — 飛行中ターンが 1 つも無くても成功。進行役と
       ワーカーが親子で二重に切られても、出口の行は各ターンが検知時に 1 回
       書くだけなので重複しない (独自の重複排除は持たない)
+  # Spec 91 の契約。**2026-12-30 P0 で凍結** (未決 4 つは利用者が推しのとおりに裁定)。
+  # ■ で生成中の呼び出しを切る・「止めて送る」。実装は P1〜P2 で着地 (それまでは turn_interrupt と
+  # retry_contract の旧い決まりのまま動く)。
+  hard_stop:
+    overrides: |
+      turn_interrupt の不変条件 1 (検査点は周回境界とターン開始直後だけ) と、retry_contract の
+      「cancel は sleep だけを切る。HTTP 往復は切らない」の 2 つを覆す。**変えないもの** =
+      Spec 84 (ふつうの送信は切らない・取り込みは周の頭) / token_budget.precedence /
+      打ち切ったターンの後始末 (System 行・履歴の注記・settle_turn・依頼主への Reply) /
+      「打ち切りは失敗ではない」(turn_interrupt 4)
+    invariants: |
+      1. **chat_cancellable は HTTP の往復 (attempt) も token と競わせる。** 切れたら呼び出しの future を
+         落とす (接続が閉じる)。JoinHandle::abort は今も使わない — 落とすのは呼び出し 1 本で、ターンの
+         タスクは走り続けて finish_interrupted を通る
+      2. **往復の最中に切ったときだけ LlmError::CutInFlight を返す** (新 variant。is_transient = 偽・
+         usage() = None・再試行しない)。再試行の待ち・ローカルモデルの起動待ちで切れたときは、今までどおり
+         「いま受けた失敗」をそのまま返す。JPEG の送り直し・画像を外した送り直しは CutInFlight では起こさない
+      3. **切れた場所は 3 値で、型から決める** (失敗の本文は読まない):
+           llm       失敗が CutInFlight                           送った (応答は捨てた)
+           wait      token が立っていて、失敗がそれ以外            送っていないか、前の試行は失敗で返っている
+           boundary  呼び出しは Ok で返り、周の境目で token を見た  送って、応答も受け取った
+         打ち切りへ落とす判定は今の 2 箇所 (周回境界 / Err の腕) のまま。Err の腕は失敗より先に
+         is_cancelled() を見る (failures.md #121)
+      4. **切るのは turn.token が立ったときだけ。** 立てるのは interrupt_turn / interrupt_all / stop_agent と、
+         依頼元の打ち切り (child_token)。**予算切れ・RepeatGuard・周回の上限・承認待ちでは切らない**
+         (どれも周の境目で決まる)
+      5. **対象はターンの中の呼び出し全部** (周ごとの呼び出し・まとめ呼び出し・画像を外した送り直し。
+         どれも chat_cancellable を通る)。**対象外** = 次の候補 (Spec 90)・AI 下書き (Spec 63 / 89)・
+         接続テスト (Spec 68)・判断役の Jev・要約 (chat のまま)
+      6. **切った呼び出しの払いは見積もりで確定する** (未決 1 = A)。cut=llm のときだけ:
+           入力 = estimate_tokens(メッセージの本文 + 提示したツール定義の JSON の UTF-8 バイト数)
+           出力・思考・キャッシュの読み書き = 0 (分からないものを作らない)
+         この Usage 1 つから effective_milli を出して guard.commit へ渡し、**同じ Usage** を TurnSpend へ足す
+         (予算・カードの累計・統計・`turn:` 行が同じ数になる)。**ツール定義を数える** — 今の欠落時の見積もり
+         (normalized_usage の呼び手) はメッセージの本文だけを足しており、ツールを持つ個体では大きく欠ける。
+         **次の予約の実測 (last_call_milli) と、コンテキスト使用率の輪の分子 (last_prompt_tokens) には書かない**
+         (どちらも実測だけを持つ欄)。cut=wait は今までどおり予約を返す。cut=boundary は実測がある
+      7. **見積もりが入ったターンは印を持つ。** TurnRecord.estimatedCalls (u32・serde(default)・0 は省く =
+         旧い版でも会話が読める加算。Spec 80 と同じ形)。統計画面と System 行での見せ方は P1 で決める
+      8. **MCP のツール呼び出しも切る** (未決 2 = 切る)。execute_tool の 1 箇所で、MCP 由来のツールの
+         call を token と競わせる。切れたら結果を捨て、そのツールの結果は「打ち切りで結果を受け取って
+         いない」の文になる (run / fetch / image と同じ扱い = 次の周回境界で cut=boundary)。**サーバー側の
+         処理は走り続けうる**ので、止まったターンの注記 (unfinished_tail) は今の文のまま
+      9. **「止めて送る」はコアの口 1 本で、順は固定**:
+           (1) 送信の検査 (添付の大きさ・運べない種別・参照) と受信箱の枠の確保 (reserve_mailbox)
+           (2) 差し込み口を封じる (SteerSlot::seal — 新設。**まだ取り込まれていない発話を抜かない**)
+           (3) turn.token を立てる
+           (4) 発話を受信箱へ入れる
+         (1) に落ちたら何も止めずに断る。封じた後に残っている発話は agent_loop がターンの終わりに close で
+         回収し、残りとして先に走る (届いた順 = 先の発話 → 止めて送った発話)。止めて送った発話は差し込みに
+         入らず、止まったターンの次のターンになる (予算も図の根も新しい)。宛先が処理中でなければ、ふつうの
+         送信と同じ。宛先は 1 体。止める範囲は ■ と同じ = 宛先の個体の今のターンと、そこから頼まれた子
+      10. **転送で渡った仕事は、窓口の個体からは止めない** (未決 3 = 今回は入れない。止めるのは渡った先の
+          個体の ■ か「全ターン停止」)。**「止めて送る」を既定の送信にする設定は持たない** (未決 4)
+    instruments: |
+      turn interrupted: … の末尾に cut=llm|wait|boundary usage=estimated|measured|none
+        usage は**そのターンの払い全体**について — 見積もりの呼び出しが 1 つでもあれば estimated、
+        無くて実測の払いがあれば measured、払いが 1 つも無ければ none
+      elapsed_ms (割り込みの要求からの経過) は今のまま
+    measured: |
+      2026-12-30 P0。使い捨ての probe (数字を写して消した)。
+      (a) ループバックの HTTP/1.1 スタブ・5 回: 使い回しの接続に乗った要求の future を落とすと、スタブの側の
+          read が 0.3〜0.65 ms で EOF を返した。直後の要求は新しい接続で 5/5 通った
+      (b) 実物の 7 ワイヤ (Anthropic claude-sonnet-5-6 / Gemini gemini-4-neon / OpenAI Responses gpt-6.2-sol /
+          OpenAI 互換 gpt-6.1-terra / xAI grok-4.7 / Meta muse-ember-1.1 / Perplexity google/gemini-helium)。
+          長い答えを頼んだ要求を 2.5 秒で落とし、直後に別の要求 → **7/7 通った** (失敗 0)
+      (c) **切った要求の入力は接続先で処理されている。** 切った要求と同じ文書 (それまで 1 度も送っていない
+          英語 32,000 字) を 4 秒後に短い問いで送ると、cache_read が Anthropic 11,919 / 11,952・
+          OpenAI Responses 7,692 / 7,719・OpenAI 互換 7,692 / 7,719・xAI 8,704 / 8,795・Meta 7,156 / 7,249。
+          Gemini と Perplexity は 0 (この大きさでは完走した要求の後でも 0 か約 1,200 で、判定に使えない)。
+          **切った後に接続先が出力を作り続けたかは、こちらからは見えない**
+      (d) 入力の見積もり (本文のバイト ÷ 4) ÷ 実測。ツール定義なしの要求で 0.67〜1.17:
+            Anthropic 0.67 / 0.71・xAI 0.73 / 0.97・OpenAI 0.90 / 1.10・Gemini 1.01 / 1.05・
+            Perplexity 1.00 / 1.05・Meta 1.05 / 1.17 (日本語まじり 8,000 字 / 英語 32,000 字)
+          Anthropic は 3 割少なく出る。ツール定義を入れた要求では測っていない
+      (e) ツール呼び出しの所要 (fuseforks.log 2026-11-12〜12-30 の `tool:` 行の elapsed_ms)。MCP 由来 1,960 回:
+          中央値 0.36 秒・上位 10% 2.1 秒・上位 1% 4.7 秒・5 秒超 16 回 (0.8%)・30 秒超 3 回・最大 89 秒
+          (MCP_DOCKER の fetch)。MCP を切って縮むのは 100 回に 1 回足らず
+      (f) stop_agent は最初に interrupt_turn を呼び、interrupt_all は interrupt_turn の for 文。どちらも
+          同じ token を立てるので、不変条件 1 を入れれば同じだけ速くなる (コードの読み。runtime.rs)
   token_budget:
     spec: "11 (2026-08-02 rev2 LGTM → P0 凍結。実装は P1〜P3 で着地)"
     unit: |
@@ -8408,7 +8490,8 @@ llm_wire:
     打ち切り: `LlmBackend::chat_cancellable(req, cancel)`（**trait の既定メソッド** — 既定は
       token を読まず `chat` へ委ねる。上書きするのは HttpLlmBackend だけ。署名を変えると
       結合テストの 55 バックエンドが落ちるので加算にした = P2 で訂正）の cancel は
-      **sleep だけ**を切る。HTTP 往復は切らない（切るとプロバイダが払わせた usage が届かず、
+      **sleep だけ**を切る（**→ Spec 91（2026-12-30 P0）で覆す** — HTTP 往復も切り、払いは入力の
+      見積もりで確定する。hard_stop の 1・2・6 が正。実装は Spec 91 P1 から）。HTTP 往復は切らない（切るとプロバイダが払わせた usage が届かず、
       `turn:` 行にも予算にも出ない = failures.md #103 の形。sleep は捨てても 1 トークンも
       払わない）。切れたらいま受けた失敗をそのまま返す。**打ち切りへ落とす判定は turn.rs の
       2 箇所** — 周回境界（Ok の経路）と、LLM 呼び出しの Err の腕（払いを清算した直後）。
