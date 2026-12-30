@@ -7991,6 +7991,128 @@ conversation_termination:
       S89-11. 指針に村の事情を入れる: サーヴァントはスキルのフォルダへ書けない / 書き換える記録は作業フォルダの自分の
          フォルダに置き、スキルには -sample か -template の見本だけ / 読めるのは先頭 12,000 字 / append は末尾だけで途中は sd /
          scripts は run の許可が要る
+  goal_contract:
+    summary: |
+      Spec 92 (目標と 1 回きりの予定)。P0 で凍結 (2026-12-31)。実装は P1 以降。
+      目標 = 既にある予定を束ねる入れ物。目的の文・完了の検査・担当 1 体・累計のトークンの天井・期限・メモを持つ。
+      **目標を立てる・予定を書くのは人の操作だけ** (サーヴァントは提案とメモだけ)。**見回りのためにモデルを呼ばない**
+    overrides: |
+      覆す凍結は無い。足すもの = Recurrence の 4 つ目 (once) / ScheduledTask.goalId / schedules.json の 2 つ目の形 (下の 3)。
+      schedule (Spec 07) の「cron 式は採らない」「予定を書く口は GUI の IPC だけ」/ token_budget の pool
+      (因果内の全配送が同一の Arc) / 2026-08-29 の「Pull 型タスクキューは作らない」は変えない
+    files: |
+      {workspace}/goals.json        目標の一覧。所有者はメモリ・ファイルは投影 (schedules.json と同じ規律。読めないときは
+                                    書き込みを拒む)。bake では同居 (設計の欄は GUI・実行の欄 status / spent /
+                                    pendingProposal / proposalsReplaced は写し先を残す。merge_consumed と同じ組み方)
+      {workspace}/goals/<id>.md     進み具合のメモ。bake では実行 (写し先に無いときだけ seed)。作業フォルダには置かない
+      取り置き (reserved)           メモリだけ。ファイルに書かない
+    limits: |
+      目的 objective 2,000 字 / 題 title 80 字 / メモ 1 件 1,000 字・ファイル全体 20,000 字 /
+      依頼文に添えるメモ 4,000 字 (末尾から・件の境目で切る) / 提案の本文 2,000 字・5 分後〜30 日後 (43,200 分)。
+      字数は code point で数える (len() で数えない)
+    invariants: |
+      1. **Recurrence::Once { atMs }** (ワイヤ kind = "once"・UTC の epoch ミリ秒)。**済みかどうかは消化の記録で決める** —
+         lastConsumedDueMs == atMs なら済みで、二度と発火しない。**enabled は書き換えない** (Spec の rev4 までの
+         「発火したら enabled: false」を P0 で改めた。bake --update は設計の欄 enabled を GUI の値で置き換え、
+         消化の記録を写し先から残すので、enabled で済みを表すと作り直しのたびに再発火する)。
+         atMs を後ろへ直した予定は、記録と一致しなくなるのでもう一度発火する
+      2. **過ぎていた Once は 1 回だけ発火する** (Interval と同じ)。予定時刻から 5 分 (Daily / Weekly の猶予と同じ値) を
+         超えて遅れたときは、ログ `schedule once: schedule= late_by=<秒>` と、配送する会話の System 行 1 行で知らせる
+      3. **schedules.json の形は 2 つ。** 配列 (今までの形) と、オブジェクト {"schemaVersion": 2, "tasks": [...]}。
+         **読む側は両方を受ける。書く側は、Once の予定か goalId を持つ予定が 1 つでもあるときだけオブジェクトで書く**
+         (無ければ今までどおり配列 = 目標も 1 回きりも使わない村のファイルは 1 バイトも変わらない)。
+         理由 (P0 実測): v0.9.4 以前は配列の中の kind = "once" の行を 1 件落として起動し、次の保存 (予定の追加・編集・
+         発火の消化) でその行を消したファイルを書く。goalId は未知の欄として残るが、門も天井も通らずに発火する。
+         オブジェクトの形なら、古い版は「schedules.json が読めないため予定なしで起動」し、書き込みを
+         SCHEDULE_STORE_BLOCKED で拒む = 予定は動かないが 1 件も消えない
+      4. **Goal の欄**: id (UUID v4・コアが発行・再発行しない) / title / objective / owner (AgentId 1 体) /
+         status / tokenCeiling (Option・実効トークン) / spent (実効トークン) / deadlineMs (Option) /
+         doneCheck (Option<ScheduleProbe>。前判定と同じ型・同じ端末承認) / pendingProposal (目標ごとに高々 1 つ) /
+         proposalsReplaced / createdAtMs。ワイヤは camelCase。**未知の欄は保持して書き戻す** (UnknownFields。#112)
+      5. **status は閉じた 4 つ**: active / paused / achieved { by: check | user } / stopped { reason: budget | deadline | user }。
+         遷移を起こすのは、利用者の操作・ティッカーの tick (期限)・精算 (検査と天井) の 3 つだけ。
+         サーヴァントのツールからは遷移しない
+      6. **期限は tick ごとに見る** (時刻の比較だけ)。active / paused で deadlineMs を過ぎていたら stopped { deadline }。
+         発火を待たない
+      7. **目標に結び付けた予定の宛先は担当に限る。** 保存 (create_schedule / update_schedule) で検査して断る。
+         担当を変える操作は、結び付いた予定の宛先も同じ lock の下で書き換える。担当の個体が消えても owner は残し
+         (引けない id)、門で止める
+      8. **発火の前の門** (前判定より前。順に見る): 目標が引けない → goalId を無視して今までどおり発火し WARN を 1 行 /
+         担当が引けない → 止める (owner_missing) / status が active でない → 止める (inactive) /
+         残り (tokenCeiling − spent − reserved) が 0 以下で reserved > 0 → 止めて**消化しない** (reserved)。
+         止めたとき、繰り返しの予定は消化し、Once は消化しない (reserved のときはどちらも消化しない)。
+         **予定の enabled には触らない** (achieved / stopped / paused のどれでも)
+      9. **その発火の天井**: 村の tokenBudget (v) と目標の残り (g = tokenCeiling − spent − reserved) から
+           Some(v), Some(g) → min(v, g) / None, Some(g) → g / Some(v), None → v / None, None → 天井なし
+         **目標に結び付いた発火は、天井が無くても必ず財布を作る** (BudgetPool::new(u64::MAX)。数えるだけ)。
+         P0 実測: 財布なし・u64::MAX・1,000,000 の 3 通りで、モデルへ送る要求 (ChatRequest) は 2 ターンとも同じ。
+         決めた天井の分を reserved に足す (天井なしのときは 0 を足す)
+      10. **精算は、その発火の財布を誰も持たなくなったとき** (最後の参照が落ちたとき)。根のターンの終わりではない。
+          P0 実測 (下の measured) で、5 経路とも因果の最後の行から 0〜4 ms で落ちた。
+          **精算の順は固定**: spent に spent_effective() を足す → 完了の検査 (あれば) → 一致なら achieved { by: check } /
+          それ以外で spent >= tokenCeiling なら stopped { budget } → reserved を返す → 保存。
+          検査の結末は前判定と同じ 5 値で、一致 (match) だけが遷移を起こす (error / timeout / unapproved は記録だけ)
+      11. **続きの根も同じ目標に数える。** 承認の続行 (settings.rs の new_root_budget) と計画の承認
+          (mod.rs の dispatch_plan_wave の new_root_budget) は新しい財布を作る (P0 実測: 計画を提示したターンの財布は
+          提示の 2 ms 後に落ち、承認で別の財布ができる)。控えの置き場は Spec 80 と同じ 2 つ —
+          Shared.approval_stopped の値と Shared.plan_sessions の値 (どちらも今は TurnLink を持つ)。ここへ goalId を足し、
+          続きの財布も 9 の表と reserved で作って 10 で精算する。封筒が goalId を運ぶ (budget と同じ経路)。
+          **目標に数えない根** = 利用者の発話 / 差し込みの残り (steer leftover) / 外部の依頼。
+          残る漏れは、発火の途中でプロセスが落ちた分だけ
+      12. **依頼文**: 発火のとき、由来の前置きと同じ場所に目的とメモを添える (システムプロンプトは変えない)。
+          メモを切ったときは「全 N 件のうち新しい M 件。全部は goal の status で読める」と書く
+      13. **ツール goal** は AgentTool (enabledTools の外・spec_for が提示を決める・wants_reason = 偽)。
+          提示するのは active か paused の目標の担当だけ。op は status / note / propose_next の閉じた 3 つ。
+          goal_id を省いたとき: 担当が 1 つならその目標 / 2 つ以上なら status は一覧を返し、note と propose_next は
+          一覧を添えて断る。**目的・完了の検査・天井・期限・状態を書き換える op は持たない**
+      14. **note**: active と paused で書ける。日時はコアが付ける。上限 (20,000 字) を超える追記は断り、OS の通知を 1 回
+          (利用者がメモを直すまで同じ目標では出さない)。まとめ直す op は持たない
+      15. **propose_next**: active のときだけ。after_minutes (整数) か at (オフセットつきの RFC 3339 だけ。オフセットの無い
+          日時は断る) のどちらか一方。前の提案が残っていれば置き換え、proposalsReplaced を 1 増やし、メモにコアが 1 行書く
+          (メモが上限ならその 1 行だけ飛ばす)。**予定になるのは利用者が承認した後だけ**。自動で通す設定は持たない。
+          承認で作る予定 = Once・宛先は担当・本文は提案の message・goalId つき・sessionMode fresh・
+          autoApprovePlans 偽・summarizeAfter 偽・前判定と後判定なし
+      16. **目標を消す** と、結び付いた予定は enabled: false にして goalId を外す (予定は残す)。メモのファイルはごみ箱へ
+      17. **完了の検査の承認**は前判定と同じ鍵 (village_id を salt にした SHA-256)。端末承認の生存集合 (retain_for) に
+          目標の doneCheck を数える。掃除を通す口に、目標の作成・編集・削除を足す
+      18. **目標を 1 つも持たない村は、モデルへ送るものもログも変わらない。** goal ツールは提示されず、
+          schedules.json は配列のまま
+    instruments: |
+      schedule once: schedule= late_by=<秒>
+      goal fire: goal= schedule= remaining= reserved= ceiling=
+      goal gate: goal= schedule= reason=inactive|reserved|owner_missing kept=yes|no
+      goal settle: goal= spent= total= via=schedule|resume|plan_approval
+      goal check: goal= outcome=match|no_match|error|timeout|unapproved
+      goal stop: goal= reason=budget|deadline|user
+      goal achieved: goal= by=check|user
+      goal note: goal= agent= chars= outcome=ok|full
+      goal propose: goal= agent= after_minutes= chars= replaced=yes|no
+      goal proposal: goal= decision=approved|rejected
+      天井の無い目標では ceiling= と remaining= を - と書く (u64::MAX をそのまま出さない)。
+      目的・メモ・提案の本文は書かない
+    measured: |
+      2026-12-31。コアは v0.9.4 と同じ (git diff v0.9.4 HEAD -- crates apps が空)。
+      (1) 古い版の読み込み: 配列の中の once の行 → 「読めない予定を 1 件落としました: unknown variant `once`」で
+          残りを読んで起動 → 予定を 1 つ足すと、once の行が消えたファイルを書く (goalId は残る)。
+          オブジェクトの形 → load が「invalid type: map, expected a sequence」で失敗 → 予定なしで起動 →
+          create_schedule は SCHEDULE_STORE_BLOCKED → ファイルは元のまま
+      (2) 財布が落ちる時点 (Drop に一時的な印を入れて既存の結合テストで測った。因果の最後の行からの時間):
+          波 + 転送 (根が終わった後に転送先が走る) 2 ms / 後判定の再依頼 2 回 0 ms (最後の acceptance: の直後) /
+          検証役つきの波 3 ms / 計画の承認 (提示 2 ms・承認後の束ねのターンの後 4 ms) / 承認の続行 2 ms。
+          波の配送は deliver_and_wait で、ask と同じ経路。**測っていない経路** = 打ち切り・失敗で終わったターン・判断役の撒き
+      (3) 根を作る箇所は 6 つ (new_root_budget の呼び出し): 利用者の発話 / 外部の依頼 / 予定の発火 / 承認の続行 /
+          計画の承認 / 差し込みの残り
+      (4) 依頼 1 件 (図の根) あたりの実効トークン (fuseforks.log と .old・630 件・v0.7.6 以降): 中央 46,205 /
+          上位 25% 91,638 / 上位 10% 217,137 / 上位 1% 890,868 / 最大 2,096,061。出力は total − prompt で近似。
+          村の予定は 6 つとも無効で、予定の発火そのものの標本はほぼ無い (from=system のターンは 5 本)
+      (5) goal ツールの大きさ (草案): 説明文 274 字 + schema 536 字 = 1,370 バイト
+      (8) 財布の有無と要求: 上の 9 のとおり同じ
+    decisions_at_p0: |
+      - 累計の数え方は「財布の最後の参照が落ちたとき」で確定 (裁定 6 の乗り換えの条件に当たる経路は出なかった)。
+        P2 で、転送・ask・波・後判定の再依頼・打ち切り・失敗の 6 経路を結合テストで留める
+      - 画面の天井の初期値は 2,000,000 (上位 25% の依頼 × 20 回ぶん。空にすると天井なし)
+      - Once の済みは消化の記録で表す (1) / schedules.json の 2 つ目の形 (3) — どちらも P0 の実測から足した
+
   next_steps_contract: |
     次の候補 = 利用者が頼んだ相手の答えの下に、次の頼み方を 0〜3 個出す部品 (Spec 90 rev2、2026-12-28 P0 で凍結)。
     **本節は実装より先に凍結した契約で、着地は P1〜P3。設定していない村は挙動もワイヤもバイト等価。**
