@@ -136,6 +136,20 @@ fn render_tree(nodes: &[HeadingNode], depth: usize, out: &mut String) {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// 見出しを解析した回数（テストが「読まなくてよいファイルを解析していない」ことを数える）。
+    static PARSED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// 見出しの解析の入口。**走査の時間のほとんどはここ**（2026-12-30 実測 — 1,173 ファイル・32 MB で、
+/// 読み込み 0.12 秒に対し解析 0.40 秒。最適化なしのビルドでは 17.7 秒）なので、要らないファイルでは呼ばない。
+fn headings_of(text: &str) -> Vec<crate::doc_index::HeadingFlat> {
+    #[cfg(test)]
+    PARSED.with(|n| n.set(n.get() + 1));
+    parse_headings(text)
+}
+
 /// 1 ファイルの outline ブロックを作る。読めない・大きすぎるときは 1 行の注記。
 fn outline_block(root: &Path, file: &Path) -> String {
     let display = rel_display(root, file);
@@ -146,7 +160,7 @@ fn outline_block(root: &Path, file: &Path) -> String {
     let Ok(text) = std::fs::read_to_string(file) else {
         return format!("## {display}\n（読めませんでした）\n");
     };
-    let tree = build_tree(parse_headings(&text));
+    let tree = build_tree(headings_of(&text));
     if tree.is_empty() {
         return format!("## {display}\n（見出しがありません）\n");
     }
@@ -173,6 +187,8 @@ fn run_outline(roots: &CheckedRoots, path: Option<&str>, stop: &AtomicBool) -> S
     let mut shown = 0usize;
     let mut skipped = 0usize;
     let mut walk_truncated = false;
+    // 上限に達したら立てる。以後のファイルは**読まず・解析せず、数だけ数える**。
+    let mut full = false;
 
     for (root, target) in targets {
         let files: Vec<PathBuf> = if target.is_file() {
@@ -185,16 +201,28 @@ fn run_outline(roots: &CheckedRoots, path: Option<&str>, stop: &AtomicBool) -> S
         if files.is_empty() {
             continue;
         }
+        if full {
+            skipped += files.len();
+            continue;
+        }
         out.push_str(&format!("# {}\n", root.display()));
         for file in files {
             // 打ち切られたらファイルの境界でやめる（結果は捨てられる。Spec 91 P4）。
             if stop.load(Ordering::Relaxed) {
                 break;
             }
+            if full {
+                skipped += 1;
+                continue;
+            }
             let block = outline_block(&root, &file);
             // ファイルの境界でだけ止める。半分だけの見出し木は出さない。
-            if out.chars().count() + block.chars().count() > MAX_OUTPUT_CHARS {
+            let size = block.chars().count();
+            if out.chars().count() + size > MAX_OUTPUT_CHARS {
                 skipped += 1;
+                // 1 つだけで上限を超える見出し木は、そのファイルだけを飛ばす（後ろを隠さない）。
+                // それ以外で入らなかったら出力は埋まったので、残りは解析しない。
+                full = size <= MAX_OUTPUT_CHARS;
                 continue;
             }
             out.push_str(&block);
@@ -248,6 +276,8 @@ fn run_search(roots: &CheckedRoots, pattern: &str, path: Option<&str>, case_inse
     let mut total = 0usize;
     let mut dropped = 0usize;
     let mut walk_truncated = false;
+    // 1 行でも入らなかったら立てる。以後の一致は数えるだけで、行も節の経路も作らない。
+    let mut full = false;
 
     for (root, target) in targets {
         let files: Vec<PathBuf> = if target.is_file() {
@@ -265,14 +295,22 @@ fn run_search(roots: &CheckedRoots, pattern: &str, path: Option<&str>, case_inse
                 continue;
             }
             let Ok(text) = std::fs::read_to_string(&file) else { continue };
-            let flat = parse_headings(&text);
+            // 見出しは「一致行がどの節か」を書くためだけに要る。**最初の一致で初めて解析する** —
+            // 一致の無いファイル（ふつうは大半）では解析しない。
+            let mut flat: Option<Vec<crate::doc_index::HeadingFlat>> = None;
             let display = rel_display(&root, &file);
             for (idx, line) in text.lines().enumerate() {
                 if !regex.is_match(line) {
                     continue;
                 }
                 total += 1;
-                let section = section_path_for_line(&flat, idx + 1);
+                // 上限に達した後は数えるだけ（節の経路は出す行にしか要らないので、見出しも解析しない）。
+                if full {
+                    dropped += 1;
+                    continue;
+                }
+                let flat = flat.get_or_insert_with(|| headings_of(&text));
+                let section = section_path_for_line(flat, idx + 1);
                 let section_note = if section.is_empty() {
                     String::new()
                 } else {
@@ -283,6 +321,7 @@ fn run_search(roots: &CheckedRoots, pattern: &str, path: Option<&str>, case_inse
                 // 打ち切り文に真の総数を書くため（grep の件数修復 #55 と同じ規律)。
                 if out.chars().count() + entry.chars().count() > MAX_OUTPUT_CHARS {
                     dropped += 1;
+                    full = true;
                     continue;
                 }
                 out.push_str(&entry);
@@ -663,6 +702,90 @@ mod tests {
             assert!(out.contains("打ち切"), "打ち切られたことを書く（{args}）: {out}");
             assert!(!out.contains("契約"), "走査の結果は返さない（{args}）: {out}");
         }
+    }
+
+    fn parsed_during<T>(work: impl FnOnce() -> T) -> (T, usize) {
+        PARSED.with(|n| n.set(0));
+        let out = work();
+        (out, PARSED.with(std::cell::Cell::get))
+    }
+
+    /// **検索は、一致のあったファイルだけ見出しを解析する**（2026-12-30 実測）。
+    ///
+    /// 見出しは「一致行がどの節に属するか」を書くためだけに要る。一致の無いファイルまで解析すると、
+    /// 1,173 ファイルの資料フォルダで走査の時間のほとんどがそこに消える。
+    #[test]
+    fn search_parses_headings_only_in_files_that_match() {
+        let docs = TempDocs::new("lazy_search");
+        docs.write("hit.md", DOC);
+        for i in 0..5 {
+            docs.write(&format!("miss{i}.md"), "# 別の文書\n\n関係のない本文です。\n");
+        }
+        let roots = check_roots(std::slice::from_ref(&docs.dir));
+        let stop = AtomicBool::new(false);
+
+        let (out, parsed) = parsed_during(|| run_search(&roots, "凍結の本文", None, false, &stop));
+        assert!(out.contains("hit.md") && out.contains("節: 仕様 > 契約 > 凍結"), "結果は変わらない: {out}");
+        assert_eq!(parsed, 1, "解析するのは一致のあった 1 ファイルだけ");
+
+        let (out, parsed) = parsed_during(|| run_search(&roots, "どこにも無い語", None, false, &stop));
+        assert!(out.contains("一致はありませんでした"));
+        assert_eq!(parsed, 0, "一致が無ければ 1 つも解析しない");
+    }
+
+    /// **検索も、上限に達した後は見出しを解析しない**（一致の数は数え続ける）。
+    ///
+    /// 節の経路は出す行にしか要らない。実物の資料フォルダ（1,173 ファイル）で `Spec` を検索すると、
+    /// 上限の後も一致のある 460 ファイルを解析していた。
+    #[test]
+    fn search_stops_parsing_once_the_output_is_full() {
+        let docs = TempDocs::new("full_search");
+        let line = "一致する行です。この行は上限まで埋めるために少し長く書いてあります。".repeat(3);
+        for i in 0..30 {
+            let body: String = (0..20).map(|_| format!("{line}\n\n")).collect();
+            docs.write(&format!("doc{i:02}.md"), &format!("# 文書{i:02}\n\n{body}"));
+        }
+        let roots = check_roots(std::slice::from_ref(&docs.dir));
+        let stop = AtomicBool::new(false);
+
+        let (out, parsed) = parsed_during(|| run_search(&roots, "一致する行", None, false, &stop));
+        let shown = out.lines().filter(|l| l.contains(".md:")).count();
+        assert!(out.contains(&format!("全 600 件のうち {} 件は", 600 - shown)), "真の総数と落とした数を書く: {}", &out[out.len().saturating_sub(200)..]);
+        let files_shown = (0..30).filter(|i| out.contains(&format!("doc{i:02}.md:"))).count();
+        assert!(files_shown < 30, "途中で上限に達する大きさであること");
+        assert_eq!(parsed, files_shown, "解析するのは、行を出したファイルだけ");
+    }
+
+    /// **見出しの一覧は、上限に達したら残りのファイルを解析しない**（数だけ数える）。
+    #[test]
+    fn outline_stops_parsing_once_the_output_is_full() {
+        let docs = TempDocs::new("full_outline");
+        // 1 ファイルの見出し木がおよそ 1,000 字 → 12 個ほどで上限 12,000 字に達する。
+        let body: String = (0..40).map(|h| format!("## 見出し{h:02}の長い名前をここに書いておく\n\n本文。\n\n")).collect();
+        for i in 0..40 {
+            docs.write(&format!("doc{i:02}.md"), &format!("# 文書{i:02}\n\n{body}"));
+        }
+        let roots = check_roots(std::slice::from_ref(&docs.dir));
+        let stop = AtomicBool::new(false);
+
+        let (out, parsed) = parsed_during(|| run_outline(&roots, None, &stop));
+        let shown = out.matches("\n## ").count();
+        assert!((5..40).contains(&shown), "途中で上限に達する大きさであること: {shown}");
+        assert!(out.contains(&format!("残り {} ファイル", 40 - shown)), "入らなかった数は正しく書く: {}", &out[out.len().saturating_sub(300)..]);
+        assert_eq!(parsed, shown + 1, "解析するのは、出した分と上限を超えた 1 つだけ");
+    }
+
+    /// 1 つだけで上限を超える見出し木は、そのファイルだけを飛ばす（後ろのファイルを隠さない）。
+    #[test]
+    fn a_single_oversized_outline_does_not_hide_the_files_after_it() {
+        let docs = TempDocs::new("giant_outline");
+        let giant: String = (0..800).map(|h| format!("## とても長い見出しの名前その{h:04}番目\n\n")).collect();
+        docs.write("a_giant.md", &giant);
+        docs.write("b_small.md", DOC);
+        let roots = check_roots(std::slice::from_ref(&docs.dir));
+        let out = run_outline(&roots, None, &AtomicBool::new(false));
+        assert!(out.contains("b_small.md") && out.contains("凍結"), "後ろの小さなファイルは出る: {out}");
+        assert!(out.contains("残り 1 ファイル"), "{out}");
     }
 
     /// 打ち切りの印が立ったら、走査はファイルの境界でやめる（裏で走り続けない）。
