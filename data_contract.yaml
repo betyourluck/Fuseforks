@@ -4682,6 +4682,15 @@ entities:
           (ボタンを出す条件 = 送れる下書きがあり宛先が処理中 / Mod+Enter = 処理中なら止めて送る・でなければ送信)。
           Enter と同じ順で IME の変換 → 補完の候補 → 送信
       (e) 計器 `stop and send: agent= stopped=yes|no session=` (本文は書かない)
+    p4_decisions: |
+      2026-12-30 P4 (実機)。「止めて送る」を押した時点で同梱の rag が走っていて、走査が終わるまで 14.5 秒
+      止まらなかった (tool: name=rag elapsed_ms=27050)。
+      (a) **rag は打ち切りを自分で見る** (run / fetch / image と同じ形。cut_on_interrupt は立てない)。
+          走査は spawn_blocking の専用スレッドで走らせ、ToolContext.cancel と競わせる。打ち切られたら
+          結果を待たずに「走査を途中でやめました」を返し、印 (AtomicBool) を立てて走査の側もファイルの
+          境界でやめる。それまでは同期のファイル読みを async fn の中で直に呼んでいた
+      (b) fetch は Spec 78 から自分で見ている (Failure::Interrupted)。変えていない
+      (c) 書き込む同梱ツール (file / sd / yq / blackboard / remember) は対象にしない — 走り終える
     measured: |
       2026-12-30 P0。使い捨ての probe (数字を写して消した)。
       (a) ループバックの HTTP/1.1 スタブ・5 回: 使い回しの接続に乗った要求の future を落とすと、スタブの側の

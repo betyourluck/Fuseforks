@@ -4269,7 +4269,7 @@ async fn execute_tool(
         agent_names,
         uses_blackboard,
         language,
-        // ターンのトークンを渡す。自分で見るのは `run` / `fetch` / `image`（後始末をしてから返す）。
+        // ターンのトークンを渡す。自分で見るのは `run` / `fetch` / `rag` / `image`（後始末をしてから返す）。
         // MCP 由来のツールは下の `cut_on_interrupt` で呼び出しごと落とす（Spec 91）。
         cancel: Some(cancel.clone()),
         run_approval: shared.run_approval(),

@@ -14,6 +14,8 @@
 //! 書き込みの経路は無い — このツールは `std::fs::read_to_string` しか呼ばない。
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use async_trait::async_trait;
 use serde_json::Value;
@@ -157,7 +159,7 @@ fn outline_block(root: &Path, file: &Path) -> String {
 ///
 /// 打ち切りは**ファイルの境界**（rag_tool_contract）— 見出し木が途中で終わると、
 /// モデルは無い節を「無い」と読む。
-fn run_outline(roots: &CheckedRoots, path: Option<&str>) -> String {
+fn run_outline(roots: &CheckedRoots, path: Option<&str>, stop: &AtomicBool) -> String {
     // path があればそこへ絞る（ファイルなら 1 本、フォルダなら配下）。
     let targets: Vec<(PathBuf, PathBuf)> = match path {
         Some(p) => match resolve_in_roots(&roots.valid, p) {
@@ -185,6 +187,10 @@ fn run_outline(roots: &CheckedRoots, path: Option<&str>) -> String {
         }
         out.push_str(&format!("# {}\n", root.display()));
         for file in files {
+            // 打ち切られたらファイルの境界でやめる（結果は捨てられる。Spec 91 P4）。
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
             let block = outline_block(&root, &file);
             // ファイルの境界でだけ止める。半分だけの見出し木は出さない。
             if out.chars().count() + block.chars().count() > MAX_OUTPUT_CHARS {
@@ -217,7 +223,7 @@ fn run_outline(roots: &CheckedRoots, path: Option<&str>) -> String {
 /// 打ち切りは**一致行の境界**（grep と同じ）。`run_grep` は共有しない —
 /// あちらは「`grep` の 1 回の問い」という単位で `grep include:` の計器を持ち、
 /// 借りると rag の呼び出しが grep の計器に混ざる（Spec 18 D8）。
-fn run_search(roots: &CheckedRoots, pattern: &str, path: Option<&str>, case_insensitive: bool) -> String {
+fn run_search(roots: &CheckedRoots, pattern: &str, path: Option<&str>, case_insensitive: bool, stop: &AtomicBool) -> String {
     let regex = match regex::RegexBuilder::new(pattern)
         .case_insensitive(case_insensitive)
         // `grep` と同じ上限。片方だけ緩めない。
@@ -252,6 +258,9 @@ fn run_search(roots: &CheckedRoots, pattern: &str, path: Option<&str>, case_inse
             all.into_iter().filter(|f| is_markdown(f)).collect()
         };
         for file in files {
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
             if std::fs::metadata(&file).map(|m| m.len() > MAX_FILE_BYTES).unwrap_or(true) {
                 continue;
             }
@@ -511,28 +520,61 @@ impl AgentTool for RagTool {
             ));
         }
 
-        let op = args.get("op").and_then(Value::as_str).unwrap_or_default();
-        // 空の `path` / `section` は「指定なし」。省略できる欄を空の値で埋めて呼ぶモデルがあり（`failures.md` #170）、
-        // 空のまま通すと「複数に一致して曖昧」で断り続ける。
-        let given = |key: &str| args.get(key).and_then(Value::as_str).filter(|text| !text.trim().is_empty());
-        let path = given("path");
-        Ok(match op {
-            "outline" => run_outline(&roots, path),
-            "search" => {
-                let Some(pattern) = args.get("pattern").and_then(Value::as_str) else {
-                    return Ok("`search` には `pattern`（正規表現）が必要です。".to_owned());
-                };
-                let ci = args.get("case_insensitive").and_then(Value::as_bool).unwrap_or(false);
-                run_search(&roots, pattern, path, ci)
+        // 走査は同期のファイル読みなので、専用のスレッドで走らせる。大きな資料フォルダでは数十秒かかる
+        // （2026-12-30 の実機で 27 秒）。**打ち切られたら待たずに返す**（Spec 91・`hard_stop` 8）—
+        // 読むだけなので、途中でやめても半端な状態は残らない。印を立てて、走査の側もファイルの境界でやめる。
+        let stop = Arc::new(AtomicBool::new(false));
+        let scan = tokio::task::spawn_blocking({
+            let stop = Arc::clone(&stop);
+            let args = args.clone();
+            move || scan(&roots, &args, &stop)
+        });
+        let done = match ctx.cancel.as_ref() {
+            Some(token) => tokio::select! {
+                biased;
+                () = token.cancelled() => None,
+                joined = scan => Some(joined),
+            },
+            None => Some(scan.await),
+        };
+        Ok(match done {
+            Some(Ok(text)) => text,
+            Some(Err(_)) => "資料の走査が途中で失敗しました。範囲を `path` で絞って、もう一度試してください。".to_owned(),
+            None => {
+                stop.store(true, Ordering::Relaxed);
+                INTERRUPTED.to_owned()
             }
-            "read" => {
-                let Some(path) = path else {
-                    return Ok("`read` には `path` が必要です。`outline` でファイルを確かめてください。".to_owned());
-                };
-                run_read(&roots, path, given("section"))
-            }
-            other => format!("`op` は outline / search / read のいずれかです（指定値: `{other}`）。"),
         })
+    }
+}
+
+/// 打ち切りで走査をやめたときの本文。モデルが読むことはほぼ無い（ターンは次の周の境目で閉じる）が、
+/// 会話ペインのツール行には出る。
+const INTERRUPTED: &str = "打ち切られたため、資料の走査を途中でやめました。結果はありません。";
+
+/// 1 回の呼び出しの走査（同期）。`stop` が立ったらファイルの境界でやめる。
+fn scan(roots: &CheckedRoots, args: &Value, stop: &AtomicBool) -> String {
+    let op = args.get("op").and_then(Value::as_str).unwrap_or_default();
+    // 空の `path` / `section` は「指定なし」。省略できる欄を空の値で埋めて呼ぶモデルがあり（`failures.md` #170）、
+    // 空のまま通すと「複数に一致して曖昧」で断り続ける。
+    let given = |key: &str| args.get(key).and_then(Value::as_str).filter(|text| !text.trim().is_empty());
+    let path = given("path");
+    match op {
+        "outline" => run_outline(roots, path, stop),
+        "search" => {
+            let Some(pattern) = args.get("pattern").and_then(Value::as_str) else {
+                return "`search` には `pattern`（正規表現）が必要です。".to_owned();
+            };
+            let ci = args.get("case_insensitive").and_then(Value::as_bool).unwrap_or(false);
+            run_search(roots, pattern, path, ci, stop)
+        }
+        "read" => {
+            let Some(path) = path else {
+                return "`read` には `path` が必要です。`outline` でファイルを確かめてください。".to_owned();
+            };
+            run_read(roots, path, given("section"))
+        }
+        other => format!("`op` は outline / search / read のいずれかです（指定値: `{other}`）。"),
     }
 }
 
@@ -598,6 +640,46 @@ mod tests {
     }
 
     const DOC: &str = "# 仕様\n\n## 契約\n\n契約の本文です。\n\n### 凍結\n\n凍結の本文です。\n\n## 実装\n\n実装の本文です。\n";
+
+    /// **打ち切られたターンでは、走査を待たずに返す**（Spec 91 P4。2026-12-30 の実機）。
+    ///
+    /// 「止めて送る」を押した時点で `rag` が走っていて、27 秒かかる走査が終わるまでターンが止まらなかった。
+    /// 読むだけの道具なので、途中でやめても作業フォルダにも資料フォルダにも半端な状態は残らない。
+    #[tokio::test]
+    async fn an_interrupted_turn_does_not_wait_for_the_scan() {
+        let docs = TempDocs::new("interrupted");
+        docs.write("x.md", DOC);
+        let token = tokio_util::sync::CancellationToken::new();
+        token.cancel();
+        let mut ctx = ctx_with(vec![docs.dir.clone()]);
+        ctx.cancel = Some(token);
+
+        for args in [
+            serde_json::json!({ "op": "outline" }),
+            serde_json::json!({ "op": "search", "pattern": "契約" }),
+            serde_json::json!({ "op": "read", "path": "x.md" }),
+        ] {
+            let out = call(&RagTool, &ctx, args.clone()).await;
+            assert!(out.contains("打ち切"), "打ち切られたことを書く（{args}）: {out}");
+            assert!(!out.contains("契約"), "走査の結果は返さない（{args}）: {out}");
+        }
+    }
+
+    /// 打ち切りの印が立ったら、走査はファイルの境界でやめる（裏で走り続けない）。
+    #[test]
+    fn a_raised_stop_flag_ends_the_scan_at_a_file_boundary() {
+        let docs = TempDocs::new("stop_flag");
+        docs.write("a.md", DOC);
+        docs.write("b.md", DOC);
+        let roots = check_roots(std::slice::from_ref(&docs.dir));
+        let raised = AtomicBool::new(true);
+        let lowered = AtomicBool::new(false);
+
+        assert!(!run_search(&roots, "契約", None, false, &raised).contains("a.md"));
+        assert!(!run_outline(&roots, None, &raised).contains("a.md"));
+        assert!(run_search(&roots, "契約", None, false, &lowered).contains("a.md"));
+        assert!(run_outline(&roots, None, &lowered).contains("b.md"));
+    }
 
     /// 省略できる欄を空の値で埋めて呼ぶモデルがある（`failures.md` #170）。空の `section` と `path` は「指定なし」。
     #[tokio::test]
