@@ -282,6 +282,8 @@ pub fn judge(result: Result<ChatResponse, LlmError>, elapsed_ms: u64) -> Templat
             },
         ),
         LlmError::NoStructuredOutput => failed(ProbeFailure::UnexpectedShape, None, None, payload(err)),
+        // 接続テストは token を渡さない（`chat_once`）ので到達しない。形は「応答を受け取らなかった」。
+        LlmError::CutInFlight => failed(ProbeFailure::Network, None, None, payload(err)),
     }
 }
 

@@ -1579,6 +1579,7 @@
     "LLM_NO_STRUCTURED_OUTPUT": "未生成结构化输出",
     "LLM_PARSE": "无法解析模型响应",
     "LLM_LOCAL_MODEL": "无法使用本地模型",
+    "LLM_CUT_IN_FLIGHT": "因中断而未等待响应，放弃了本次调用",
     "IPC_FAILED": "IPC 调用失败",
     "EXTERNAL_RECEPTION_UNSET": "未设置接待人",
     "EXTERNAL_BUSY": "另一个外部请求正在处理中",

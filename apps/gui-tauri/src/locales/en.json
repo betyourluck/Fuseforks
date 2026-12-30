@@ -1579,6 +1579,7 @@
     "LLM_NO_STRUCTURED_OUTPUT": "No structured output was produced",
     "LLM_PARSE": "Failed to parse the model response",
     "LLM_LOCAL_MODEL": "The local model is unavailable",
+    "LLM_CUT_IN_FLIGHT": "The call was abandoned without waiting for a response because the turn was interrupted",
     "IPC_FAILED": "The IPC call failed",
     "EXTERNAL_RECEPTION_UNSET": "Reception is not set",
     "EXTERNAL_BUSY": "Another external request is in progress",

@@ -10,9 +10,13 @@
 //!
 //! # 何を確かめるか
 //!
-//! 上限 1 周の個体に、ツールを呼ぶ応答を返す。その 1 周目の LLM 呼び出しの最中に打ち切る。
-//! 呼び出しは完走させ（飛行中の呼び出しは止めない）、ツールも実行される。その後にまとめの
-//! 2 回目が呼ばれず、ターンが打ち切りとして閉じることを見る。
+//! 上限 1 周の個体に、ツールを呼ぶ応答を返す。その 1 周目の**ツールの実行の最中**に打ち切る。
+//! 同梱ふうのツールは走り終える（落とさない）。その後にまとめの 2 回目が呼ばれず、ターンが
+//! 打ち切りとして閉じることを見る。
+//!
+//! 2026-12-30（Spec 91）まではこのテストは 1 周目の LLM 呼び出しの最中に打ち切っていた。いまは
+//! 呼び出しの最中の打ち切りは呼び出しごと落とす（`tests/hard_stop.rs`）ので、まとめの直前の検査点を
+//! 通るのは、ツールの実行の最中に届いた打ち切りになる。
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -51,8 +55,11 @@ impl Drop for TempDir {
     }
 }
 
-/// 即答ツール。最終周で実際に 1 本実行させるための燃料。
-struct BusyTool;
+/// 門が開くまで返らないツール。最終周で実際に 1 本実行させ、その最中に打ち切るための燃料。
+struct BusyTool {
+    started: tokio::sync::mpsc::UnboundedSender<u32>,
+    gate: Arc<tokio::sync::Semaphore>,
+}
 
 #[async_trait::async_trait]
 impl AgentTool for BusyTool {
@@ -66,16 +73,16 @@ impl AgentTool for BusyTool {
         serde_json::json!({ "type": "object" })
     }
     async fn call(&self, _ctx: &ToolContext, _args: &serde_json::Value) -> fuseforks_core::CoreResult<String> {
+        let _ = self.started.send(1);
+        self.gate.acquire().await.expect("gate は閉じない").forget();
         Ok("ok".into())
     }
 }
 
-/// ツールを呼ぶ応答だけを返す（本文は空）。テストが許可するまで応答を返さない — 打ち切りが
-/// 飛行中の呼び出しの最中に届くことを壁時計に依存させない。
+/// ツールを呼ぶ応答だけを返す（本文は空）。すぐ返す — 待つのはツールの側（打ち切りが
+/// ツールの実行の最中に届くことを壁時計に依存させない）。
 struct GatedToolBackend {
     calls: AtomicU32,
-    started: tokio::sync::mpsc::UnboundedSender<u32>,
-    gate: Arc<tokio::sync::Semaphore>,
 }
 
 #[async_trait::async_trait]
@@ -86,8 +93,6 @@ impl LlmBackend for GatedToolBackend {
 
     async fn chat(&self, _req: ChatRequest) -> Result<ChatResponse, LlmError> {
         let n = self.calls.fetch_add(1, Ordering::SeqCst) + 1;
-        let _ = self.started.send(n);
-        self.gate.acquire().await.expect("gate は閉じない").forget();
         Ok(ChatResponse {
             text: Some(String::new()),
             tool_calls: vec![ToolCall {
@@ -121,8 +126,6 @@ async fn an_interrupt_during_the_last_round_skips_the_summary_call() {
     let gate = Arc::new(tokio::sync::Semaphore::new(0));
     let backend = Arc::new(GatedToolBackend {
         calls: AtomicU32::new(0),
-        started: tx,
-        gate: Arc::clone(&gate),
     });
     let orchestrator = Orchestrator::bootstrap(
         ConfigStore::new(&dir.0),
@@ -135,7 +138,9 @@ async fn an_interrupt_during_the_last_round_skips_the_summary_call() {
     )
     .await
     .expect("bootstrap できること");
-    orchestrator.register_tool(Arc::new(BusyTool)).await;
+    orchestrator
+        .register_tool(Arc::new(BusyTool { started: tx, gate: Arc::clone(&gate) }))
+        .await;
     orchestrator
         .upsert_template(ModelTemplate::new("tpl", "default", "mock-model"))
         .await
@@ -149,10 +154,9 @@ async fn an_interrupt_during_the_last_round_skips_the_summary_call() {
 
     let mut rx = orchestrator.subscribe();
     orchestrator.send_user_message(&id, "keep researching").await.unwrap();
-    started.recv().await.expect("最終周の呼び出しが始まること");
+    started.recv().await.expect("最終周のツールの実行が始まること");
     orchestrator.interrupt_turn(&id).await;
-    // 飛行中の呼び出しは完走させる。許可を多めに出すのは、まとめの呼び出しが走ってしまったときに
-    // テストが止まらず「2 回呼ばれた」で赤くなるため。
+    // 走っているツールは走り終える。門を開けると最終周が閉じ、まとめの直前の検査点に来る。
     gate.add_permits(5);
     let events = collect_until_quiet(&mut rx, Duration::from_millis(400)).await;
 

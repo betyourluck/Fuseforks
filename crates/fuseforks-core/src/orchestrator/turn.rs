@@ -219,6 +219,9 @@ struct TurnSpend {
     /// 大きい値が出たターンは、`RepeatGuard` が止めなかった = 結果は毎回
     /// 違っていた、ということなので、**空転とは限らない**。
     repeat_max: u32,
+    /// **払いを見積もった呼び出しの数**（Spec 91・`hard_stop` 7）。打ち切りで往復の最中に落とした呼び出しは
+    /// 応答が無いので、入力を見積もって足す（[`Self::absorb_estimate`]）。清算で `TurnRecord.estimated_calls` へ。
+    estimated_calls: u32,
 }
 
 impl TurnSpend {
@@ -236,6 +239,80 @@ impl TurnSpend {
         // 代入（Spec 49）。払ったと分かる失敗（`LlmError::usage()`）も同じ入口を
         // 通るので、`OutputTruncated` の周の入力もここで記録される。
         self.last_prompt = Some(usage.prompt);
+    }
+
+    /// **打ち切りで落とした呼び出し**の見積もりを台帳へ足す（Spec 91・`hard_stop` 6）。
+    ///
+    /// [`Self::absorb`] との違いは 2 つ — 見積もりの数を数える / **`last_prompt` に書かない**
+    /// （コンテキスト使用率の輪の分子は実測だけを持つ欄。見積もりを入れると、応答を受け取っていない
+    /// 呼び出しの数字が輪に出る）。
+    fn absorb_estimate(&mut self, usage: &crate::llm::Usage) {
+        self.tokens += usage.total();
+        self.prompt += usage.prompt;
+        self.estimated_calls += 1;
+    }
+
+    /// `turn interrupted:` 行の `usage=`（`hard_stop` の計器）。**そのターンの払い全体**について —
+    /// 見積もりの呼び出しが 1 つでもあれば `estimated`、無くて実測の払いがあれば `measured`、
+    /// 払いが 1 つも無ければ `none`。
+    fn usage_label(&self) -> &'static str {
+        if self.estimated_calls > 0 {
+            "estimated"
+        } else if self.tokens > 0 {
+            "measured"
+        } else {
+            "none"
+        }
+    }
+}
+
+/// 打ち切りが効いた場所（Spec 91・`hard_stop` 3）。**型から決める** — 失敗の本文は読まない。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Cut {
+    /// 往復の最中に呼び出しを落とした（失敗が [`crate::llm::LlmError::CutInFlight`]）。送ったが、応答は捨てた。
+    Llm,
+    /// token が立っていて、失敗がそれ以外（再試行の待ち・ローカルモデルの起動待ち）。送っていないか、
+    /// 前の試行は失敗で返っている。
+    Wait,
+    /// 呼び出しは `Ok` で返り、周の境目で token を見た。
+    Boundary,
+}
+
+impl Cut {
+    /// `Err` の腕での分類。
+    fn of(err: &crate::llm::LlmError) -> Self {
+        if matches!(err, crate::llm::LlmError::CutInFlight) {
+            Self::Llm
+        } else {
+            Self::Wait
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Llm => "llm",
+            Self::Wait => "wait",
+            Self::Boundary => "boundary",
+        }
+    }
+}
+
+/// **打ち切りで落とした呼び出し**を、見積もりで台帳と財布へ入れる（Spec 91・`hard_stop` 6）。
+///
+/// 周ごとの呼び出しとまとめ呼び出しの 2 箇所が同じ規則を通る — 同じ `Usage` 1 つから、台帳
+/// （[`TurnSpend::absorb_estimate`]）と予算（`guard.commit`）の両方を出す。**次の予約の実測
+/// （`last_call_milli`）には書かない** — あれは実測だけを持つ欄で、見積もりを入れると次の呼び出しの
+/// 予約が実際の 1 呼び出しと離れる。
+fn settle_cut_call(
+    spend: &mut TurnSpend,
+    reservation: Option<crate::budget::ReservationGuard>,
+    messages: &[ChatMessage],
+    tools: &[crate::llm::ToolSpec],
+) {
+    let usage = crate::budget::cut_call_usage(crate::budget::request_utf8_len(messages, tools));
+    spend.absorb_estimate(&usage);
+    if let Some(guard) = reservation {
+        guard.commit(crate::budget::effective_milli(&usage));
     }
 }
 
@@ -394,6 +471,7 @@ async fn settle_turn(
         tools_dropped,
         steered: std::mem::take(&mut *ctx.steered.lock().unwrap_or_else(std::sync::PoisonError::into_inner)),
         handed_to: std::mem::take(&mut *ctx.handed_to.lock().unwrap_or_else(std::sync::PoisonError::into_inner)),
+        estimated_calls: spend.estimated_calls,
     };
     let own_line = matches!(
         record.stop,
@@ -510,7 +588,7 @@ struct TurnProduct {
 /// 割り込みで打ち切られたターンの出口（Spec 10 — 契約の出口 2a）。
 ///
 /// 3 点セット: (a) 会話ログへ System の 1 行（要求から検知までの elapsed を
-/// 含む — LLM 呼び出し中の切断を別 Spec で入れるかの判断材料）
+/// 含む — この数字が Spec 91 で LLM 呼び出し中の切断を入れる材料になった）
 /// (b) 履歴へ [`record_interrupted_turn`] の注記 (c) 依頼主が居れば
 /// `Reply { kind: Interrupted }`。まとめの LLM 呼び出しは**しない**
 /// （打ち切りの直後にもう 1 回課金しない — RepeatGuard の打ち切りと同じ判断）。
@@ -528,6 +606,8 @@ async fn finish_interrupted(
     sent_user_turn: &str,
     spend: TurnSpend,
     waves: u32,
+    // 打ち切りが効いた場所（Spec 91）。`turn interrupted:` 行の `cut=` に出すだけで、後始末は変えない。
+    cut: Cut,
 ) -> CoreResult<()> {
     // None = 自分への interrupt_turn ではなく、依頼元の打ち切りが子トークン
     // 経由で連鎖した（Phase 2）。そのとき「要求から 0.0 秒」と書くと、
@@ -606,9 +686,10 @@ async fn finish_interrupted(
     // 接頭辞と既存の欄の並びは変えず、末尾に `model=` だけ足す（Spec 39 D2）。
     // ここの `elapsed_ms` は**割り込み要求からの経過**で、Record::Turn の
     // `elapsedMs`（ターン開始からの経過）とは別の量 — 欄名が同じでも取り違えない。
+    // `cut=` / `usage=` は Spec 91 で末尾へ足した（既存の grep は壊れない）。
     note!(
         "turn interrupted: agent={agent_id} seq={} hop={} rounds={} elapsed_ms={} \
-         prompt={} cached={} total={} model={}",
+         prompt={} cached={} total={} model={} cut={} usage={}",
         turn.seq,
         spend.hop,
         spend.rounds,
@@ -618,6 +699,8 @@ async fn finish_interrupted(
         settled.cached,
         spend.tokens,
         settled.model,
+        cut.label(),
+        spend.usage_label(),
     );
     Ok(())
 }
@@ -1828,9 +1911,12 @@ async fn run_turn_inner(
     for iteration in 0..max_tool_iterations {
         // 割り込みの検査点（Spec 10 — 契約の不変条件 1）。周回境界 =
         // 次の LLM 呼び出しを組み立てる前。ここなら呼び出しと結果の対（#29）が
-        // 必ず揃っており、送信と保存の一致（#45）も壊れない。飛行中の
-        // LLM 呼び出し・実行中のツールは完走させる（rev1 の判断 — 検知の
-        // 遅さは System 行の elapsed で測り、Notes 2 の判断材料にする）。
+        // 必ず揃っており、送信と保存の一致（#45）も壊れない。
+        //
+        // **飛行中の LLM 呼び出しは、ここまで待たずに切る**（Spec 91・`hard_stop`。下の `Err` の腕が
+        // `CutInFlight` を受けて同じ出口へ落とす）。この検査点に来るのは、呼び出しが返った後・同梱ツールが
+        // 走り終えた後に token を見る場合（`cut=boundary`）。Spec 10 の rev1 は「完走させて検知の遅さを
+        // 測る」だった — 測った結果（中央値 5 秒・最大 195 秒）が Spec 91 の起点。
         if turn.token.is_cancelled() {
             return finish_interrupted(
                 shared,
@@ -1841,6 +1927,7 @@ async fn run_turn_inner(
                 &sent_user_turn,
                 *spend,
                 plan_wave,
+                Cut::Boundary,
             )
             .await.map(|()| None);
         }
@@ -1944,8 +2031,8 @@ async fn run_turn_inner(
             cacheable_prefix_len: stable_len,
         };
 
-        // Spec 52 D4: token は再試行の待ちだけを切る。HTTP 往復は完走させる
-        // （切ると払いの記録を失う）。打ち切りの分類は周回境界（上の `is_cancelled`）。
+        // token は往復も再試行の待ちも切る（Spec 91・`hard_stop` 1。Spec 52 D4 は待ちだけだった）。
+        // 往復で切れたら `CutInFlight` が返り、下の `Err` の腕が入力を見積もって清算する。
         //
         // ツール結果の画像を含む要求が 400 なら、画像を外して 1 回だけ送り直す（Spec 70 D5）。
         let mut response = match chat_with_tool_image_fallback(
@@ -1970,6 +2057,8 @@ async fn run_turn_inner(
                 // 払いが分からない失敗（400 / DNS / タイムアウト）は `usage()` が
                 // `None` なので、これまでどおり Drop の全額返金へ落ちる — ここで
                 // 見積もりを捏造して引くと、払っていない 400 の連発が予算を食う。
+                // 打ち切りが効いた場所（Spec 91・`hard_stop` 3）。型から決める。
+                let cut = Cut::of(&err);
                 if let Some(usage) = err.usage() {
                     spend.rounds += 1;
                     spend.absorb(usage);
@@ -1978,6 +2067,18 @@ async fn run_turn_inner(
                         last_call_milli.store(actual, std::sync::atomic::Ordering::Relaxed);
                         guard.commit(actual);
                     }
+                } else if cut == Cut::Llm {
+                    // **往復の最中に落とした呼び出しは、入力を見積もって清算する**（`hard_stop` 6）。
+                    // 送った要求は接続先が処理している（P0 の実測 — 5 ワイヤで入力がキャッシュに載っていた）ので、
+                    // Drop の全額返金へ落とすと「払ったのにどこにも出ない」（#103 の形）になる。
+                    // 待ちで切れた（`Cut::Wait`）ときは見積もらない — 送り直していない。
+                    spend.rounds += 1;
+                    settle_cut_call(
+                        spend,
+                        reservation,
+                        &messages,
+                        if use_tools { &specs } else { &[] },
+                    );
                 }
                 // **打ち切りは失敗より先**（`token_budget.precedence`: cancel が最優先）。
                 // Spec 52 D4 で再試行の待ちが token で切れるようになり、切れた
@@ -1998,6 +2099,7 @@ async fn run_turn_inner(
                         &sent_user_turn,
                         *spend,
                         plan_wave,
+                        cut,
                     )
                     .await
                     .map(|()| None);
@@ -2033,7 +2135,11 @@ async fn run_turn_inner(
             let settled = if response.usage.total() > 0 {
                 response.usage
             } else {
-                let sent: usize = messages.iter().map(|m| m.content.len()).sum();
+                // 送ったバイト数は本文 + ツール定義（`hard_stop` 6 — 2026-12-30 までは本文だけだった）。
+                let sent = crate::budget::request_utf8_len(
+                    &messages,
+                    if use_tools { &specs } else { &[] },
+                );
                 let received: usize = response.text.as_deref().map_or(0, str::len)
                     + response
                         .tool_calls
@@ -2231,6 +2337,7 @@ async fn run_turn_inner(
                     &sent_user_turn,
                     *spend,
                     plan_wave,
+                    Cut::Boundary,
                 )
                 .await
                 .map(|()| None);
@@ -2312,6 +2419,7 @@ async fn run_turn_inner(
                 &sent_user_turn,
                 *spend,
                 plan_wave,
+                Cut::Boundary,
             )
             .await.map(|()| None);
         }
@@ -2416,7 +2524,10 @@ async fn run_turn_inner(
                     let settled = if response.usage.total() > 0 {
                         response.usage
                     } else {
-                        let sent: usize = messages.iter().map(|m| m.content.len()).sum();
+                        let sent = crate::budget::request_utf8_len(
+                            &messages,
+                            if use_tools { &specs } else { &[] },
+                        );
                         let received: usize =
                             response.text.as_deref().map_or(0, str::len);
                         crate::budget::normalized_usage(&response.usage, sent, received)
@@ -2455,6 +2566,7 @@ async fn run_turn_inner(
                 // まとめの呼び出しが**払ったうえで**失敗した場合も台帳と財布へ入れる
                 // （#103 と同じ穴がここにもあった — 出力上限で切れたまとめは
                 // 課金されているのに、`summary_error` の文言にしかならなかった）。
+                let cut = Cut::of(&err);
                 if let Some(usage) = err.usage() {
                     spend.absorb(usage);
                     if let Some(guard) = summary_reservation {
@@ -2462,6 +2574,33 @@ async fn run_turn_inner(
                         last_call_milli.store(actual, std::sync::atomic::Ordering::Relaxed);
                         guard.commit(actual);
                     }
+                } else if cut == Cut::Llm {
+                    // まとめ呼び出しを往復の最中に落とした。周ごとの呼び出しと同じ見積もりで清算する
+                    // （`hard_stop` 5・6。周回数は進めない — まとめ呼び出しは周に数えない）。
+                    settle_cut_call(
+                        spend,
+                        summary_reservation,
+                        &messages,
+                        if use_tools { &specs } else { &[] },
+                    );
+                }
+                // **打ち切りは失敗より先**（周ごとの呼び出しの `Err` の腕と同じ — #121）。ここで見ないと、
+                // まとめ呼び出しの最中に止めたターンが「本文が返りませんでした」の返事で閉じ、打ち切りの
+                // System 行も `TurnInterrupted` も出ない。
+                if turn.token.is_cancelled() {
+                    return finish_interrupted(
+                        shared,
+                        agent_id,
+                        reply_to.take(),
+                        turn,
+                        ctx,
+                        &sent_user_turn,
+                        *spend,
+                        plan_wave,
+                        cut,
+                    )
+                    .await
+                    .map(|()| None);
                 }
                 summary_error = Some(err.to_string());
             }
@@ -4130,10 +4269,8 @@ async fn execute_tool(
         agent_names,
         uses_blackboard,
         language,
-        // ターンのトークンを渡す。**見るのは `run` だけ**（外部プロセスを
-        // 起動するツールは、周回境界まで待つと最長 1 時間走り続ける）。
-        // Spec 10 の不変条件 1（検査点は周回境界だけ）はターンループの話で、
-        // 葉で 1 箇所見ることはその構造を変えない。
+        // ターンのトークンを渡す。自分で見るのは `run` / `fetch` / `image`（後始末をしてから返す）。
+        // MCP 由来のツールは下の `cut_on_interrupt` で呼び出しごと落とす（Spec 91）。
         cancel: Some(cancel.clone()),
         run_approval: shared.run_approval(),
         // 判断役のファイルの囲い（Spec 62）。
@@ -4143,7 +4280,36 @@ async fn execute_tool(
     };
     // 本文と画像（Spec 70 D7）。画像を返すのは `McpTool` と `image`（Spec 76）で、ほかの
     // 同梱ツールは既定実装が `call` の本文を包むだけ。
-    tool.call_with_media(&ctx, &call.args).await
+    //
+    // **「切ってよい」と申告したツール（MCP 由来）は、打ち切りで呼び出しを落とす**（Spec 91・`hard_stop` 8）。
+    // 外のサーバーの返事を待っているだけなので、落としてもこの端末に半端な状態は残らない。結果は捨て、
+    // 受け取っていないことを本文に書く（ターンは次の周の境目で打ち切りとして閉じる）。申告していない
+    // ツールは走り終える — ファイルを書いている最中の future を落とさない。
+    if tool.cut_on_interrupt() {
+        tokio::select! {
+            biased;
+            output = tool.call_with_media(&ctx, &call.args) => output,
+            () = cancel.cancelled() => Ok(crate::tool::ToolOutput {
+                failed: true,
+                ..crate::tool::ToolOutput::text(cut_tool_text(language))
+            }),
+        }
+    } else {
+        tool.call_with_media(&ctx, &call.args).await
+    }
+}
+
+/// 打ち切りで落としたツール呼び出しの本文（Spec 91・`hard_stop` 8）。モデルが読むことはほぼ無い
+/// （ターンは次の周の境目で閉じる）が、会話ペインのツール行には出る。
+fn cut_tool_text(language: crate::world::Language) -> &'static str {
+    match language {
+        crate::world::Language::Ja => {
+            "打ち切られたため、このツールの結果を受け取っていません（接続先では処理が続いていることがあります）。"
+        }
+        crate::world::Language::En => {
+            "The turn was interrupted, so this tool's result was not received (the server may still be processing it)."
+        }
+    }
 }
 
 /// ツール結果の画像（Spec 70）について、ターンの層が持つもの。

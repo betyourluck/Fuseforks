@@ -327,6 +327,20 @@ pub struct TurnRecord {
     /// `#[serde(default)]` の加算で、空なら書かない — 転送しなかったターンの記録は 1 バイトも変わらない。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub handed_to: Vec<String>,
+    /// このターンのうち、**払いを見積もった呼び出しの数**（Spec 91・`hard_stop` 7）。
+    ///
+    /// 打ち切り（■）で往復の最中に落とした呼び出しは応答が無いので、入力を送ったバイト数から見積もって
+    /// `prompt` に足してある（出力は 0）。この欄が 1 以上のターンの `prompt` は、そのぶん実測ではない。
+    ///
+    /// `#[serde(default)]` の加算で、0 なら書かない — 途中で止めなかったターンの記録は 1 バイトも変わらない。
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub estimated_calls: u32,
+}
+
+/// 0 の欄を書かない（`TurnRecord.estimated_calls`）。
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde の `skip_serializing_if` は `&T` を渡す。
+fn is_zero_u32(value: &u32) -> bool {
+    *value == 0
 }
 
 /// AI 下書き補助の LLM 呼び出し 1 回ぶんの使用量（Spec 63 D10・`Record::Assist` の中身）。
@@ -1774,6 +1788,7 @@ mod tests {
             tools_dropped: 0,
             steered: Vec::new(),
             handed_to: Vec::new(),
+            estimated_calls: 0,
         }
     }
 

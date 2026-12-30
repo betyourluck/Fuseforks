@@ -672,10 +672,14 @@ impl HttpLlmBackend {
     /// 待って再送（`llm retry:`）。最後の試行の失敗はそのまま返す（行は出ない —
     /// 「M 回試行 = M − 1 行」）。
     ///
-    /// `cancel` があれば **sleep だけ**を `select!` で競わせる（D4）。切れたら `LlmError` の
-    /// 新しい variant は作らず、いま受けた失敗をそのまま返す — ターンループが周回境界で
-    /// `is_cancelled()` を見て `interrupted` へ落とすので、再試行の中で切られたことに
-    /// 固有の名前は要らない（打ち切りの分類は `turn.rs` の 1 箇所）。
+    /// `cancel` があれば、**往復（`attempt`）と再試行の待ち（sleep）の両方**を `select!` で競わせる
+    /// （Spec 91・`hard_stop` 1。Spec 52 D4 は待ちだけだった）。返し方は切れた場所で分ける:
+    ///
+    /// - **往復の最中** → [`LlmError::CutInFlight`]（送ったが応答は捨てた。ターンの層が入力を見積もる）
+    /// - **待ちの最中** → いま受けた失敗をそのまま返す（送り直していない。見積もる対象が無い）
+    ///
+    /// どちらもターンループが `is_cancelled()` を見て `interrupted` へ落とす（打ち切りの分類は
+    /// `turn.rs` の 1 箇所。ここは場所を型で渡すだけ）。
     async fn chat_with_backoff(
         &self,
         req: &ChatRequest,
@@ -687,7 +691,18 @@ impl HttpLlmBackend {
         let mut last_error: Option<LlmError> = None;
 
         for attempt in 0..attempts {
-            let err = match self.attempt(req).await {
+            // 呼び出しを先に poll する（`biased`）— 1 度は進めてから切る。応答が同時に届いていれば返す。
+            let attempted = match cancel {
+                Some(token) => {
+                    tokio::select! {
+                        biased;
+                        result = self.attempt(req) => result,
+                        () = token.cancelled() => return Err(LlmError::CutInFlight),
+                    }
+                }
+                None => self.attempt(req).await,
+            };
+            let err = match attempted {
                 Ok(resp) => return Ok(resp),
                 Err(err) => err,
             };
@@ -952,7 +967,8 @@ impl LlmBackend for HttpLlmBackend {
         self.attempt(&req).await
     }
 
-    /// 打ち切りの token つき（Spec 52 D4）。ターンループはこちらを呼ぶ。
+    /// 打ち切りの token つき（Spec 52 D4 → Spec 91）。ターンループはこちらを呼ぶ。往復も待ちも切れる
+    /// （返し分けは [`Self::chat_with_backoff`]）。
     async fn chat_cancellable(
         &self,
         req: ChatRequest,

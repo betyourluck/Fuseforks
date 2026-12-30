@@ -58,22 +58,35 @@ pub trait LlmBackend: Send + Sync {
     /// 1 往復。再試行の要否は実装が判断する。
     async fn chat(&self, req: ChatRequest) -> Result<ChatResponse, LlmError>;
 
-    /// 打ち切りの token を添えた 1 往復（Spec 52 D4）。
+    /// 打ち切りの token を添えた 1 往復（Spec 52 D4 → Spec 91）。ターンループはこちらを呼ぶ。
     ///
-    /// **切れるのは再試行の待ち（sleep）だけ**で、HTTP 往復は切らない — 切ると
-    /// プロバイダが払わせた usage が届かず、`turn:` 行にも予算にも出ない
-    /// （`failures.md` #103 の形）。sleep は捨てても 1 トークンも払わない。
+    /// **token が立ったら、往復の最中でも呼び出しを落とす**（Spec 91・`hard_stop` 1）。落とした呼び出しは
+    /// [`LlmError::CutInFlight`] で返る。応答が届かないので実測の usage は無く、ターンの層が入力を
+    /// 見積もって予算と台帳へ入れる（黙って消さない — `failures.md` #103 の形を作らない）。Spec 52 D4 は
+    /// 「切るのは再試行の待ちだけ」だったが、■ を押してから止まるまでが呼び出し 1 回ぶん（実測で最大
+    /// 195 秒）遅れるので覆した。
     ///
-    /// 既定の実装は token を読まずに [`Self::chat`] へ委ねる。待ちを持たない実装
-    /// （`EchoBackend` / 結合テストの 50 余りのバックエンド）は上書きしなくてよい —
-    /// trait の署名を変えると全実装が落ちるので、加算的な既定メソッドにした。
+    /// 既定の実装は [`Self::chat`] の 1 回を token と競わせる。再試行の待ちを持たない実装
+    /// （`EchoBackend` / 結合テストのバックエンド）は上書きしなくてよい。待ちを持つ [`HttpLlmBackend`] は
+    /// 上書きして、往復で切れたか（`CutInFlight`）待ちで切れたか（いま受けた失敗）を返し分ける。
+    ///
+    /// `biased` で**呼び出しを先に** poll する — token が既に立っていても、呼び出しを 1 度は進めてから
+    /// 切る（「送った」と数える前提を崩さない。応答が同時に届いていれば、それを返す）。
     async fn chat_cancellable(
         &self,
         req: ChatRequest,
         cancel: Option<tokio_util::sync::CancellationToken>,
     ) -> Result<ChatResponse, LlmError> {
-        let _ = cancel;
-        self.chat(req).await
+        match cancel {
+            Some(token) => {
+                tokio::select! {
+                    biased;
+                    result = self.chat(req) => result,
+                    () = token.cancelled() => Err(LlmError::CutInFlight),
+                }
+            }
+            None => self.chat(req).await,
+        }
     }
 
     /// **再試行の輪を通らない** 1 往復（Spec 68 D5。モデルテンプレートの接続テストが使う）。

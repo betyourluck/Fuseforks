@@ -3741,6 +3741,7 @@ entities:
       - LLM_OUTPUT_TRUNCATED
       - LLM_BLOCKED
       - LLM_LOCAL_MODEL             # Spec 86 P1。ローカルのモデルを使えない (理由は ErrorPayload.localModel)。非一過性
+      - LLM_CUT_IN_FLIGHT           # Spec 91 P1。打ち切りで往復の最中に呼び出しを落とした。非一過性。ターンの層が打ち切りへ落とすので、画面に出るのは token なしで受けたときだけ (通常は到達しない)
       - LLM_NO_STRUCTURED_OUTPUT
       - LLM_PARSE
       - IPC_FAILED                  # TS 側のみ（Tauri ブリッジ自体の失敗）
@@ -4651,6 +4652,24 @@ entities:
         usage は**そのターンの払い全体**について — 見積もりの呼び出しが 1 つでもあれば estimated、
         無くて実測の払いがあれば measured、払いが 1 つも無ければ none
       elapsed_ms (割り込みの要求からの経過) は今のまま
+    p1_decisions: |
+      2026-12-30 P1 (コア) で決まったこと。
+      (a) **既定の LlmBackend::chat_cancellable が chat の 1 回を token と競わせる** (biased で呼び出しを先に poll)。
+          HttpLlmBackend は上書きして、往復 (attempt) で切れたら CutInFlight・再試行の待ちで切れたら受けた失敗を返す。
+          token を渡さない呼び出し (chat / chat_once) は今までどおり完走する
+      (b) 見積もりの分母は budget::request_utf8_len = メッセージの本文 + ツール定義 (名前 + 説明 + 引数の JSON の
+          文字列) の UTF-8 バイト数。添付 (画像・PDF) は数えない。**usage が欠けた応答の見積もり (Spec 11 の
+          usage_fallback) も同じ関数へ寄せた** — 2026-12-30 までは本文だけだった
+      (c) 清算は turn.rs の settle_cut_call の 1 実装。周ごとの呼び出しとまとめ呼び出しの Err の腕が呼ぶ。
+          周ごとの呼び出しは rounds を 1 進め、まとめ呼び出しは進めない
+      (d) **まとめ呼び出しの Err の腕も、失敗より先に is_cancelled() を見る** (#121 と同じ規則)。それまでは、
+          まとめ呼び出しの再試行の待ちで切れたターンが「本文が返りませんでした」の返事で閉じていた
+      (e) ツールの申告は AgentTool::cut_on_interrupt (既定は偽。真は McpTool だけ)。落とした呼び出しの結果は
+          ToolOutput.failed = 真 + 村の言語の 1 文 (`tool:` 行は ok=false)
+      (f) エラーコード LLM_CUT_IN_FLIGHT (辞書 3 言語)。ターンの層が打ち切りへ落とすので、通常は画面に出ない
+      (g) **見せ方**: 打ち切りの System 行は変えない。統計画面は、合計の下に「うち N 回の呼び出しは入力の見積もり
+          (途中で止めた呼び出し)」を、N が 1 以上のときだけ出す。集計の欄 (StatsReport.estimatedCalls) と画面は
+          P2 で入れる — P1 が持つのは記録の欄 (TurnRecord.estimatedCalls) まで
     measured: |
       2026-12-30 P0。使い捨ての probe (数字を写して消した)。
       (a) ループバックの HTTP/1.1 スタブ・5 回: 使い回しの接続に乗った要求の future を落とすと、スタブの側の

@@ -77,6 +77,29 @@ pub fn estimate_tokens(utf8_len: usize) -> u64 {
     (utf8_len as u64).div_ceil(4)
 }
 
+/// 要求 1 つで送る本文の UTF-8 バイト数 — **メッセージの本文 + 提示したツール定義**（名前・説明・引数の JSON）。
+///
+/// 見積もりの分母（[`estimate_tokens`]）に渡す。**ツール定義を数える**（Spec 91・`hard_stop` 6）— 2026-12-30 までは
+/// メッセージの本文だけを足しており、ツールを持つ個体（同梱 9 本 + MCP で数千〜数万トークン）では入力が大きく
+/// 欠けていた。添付（画像・PDF）は数えない（base64 の長さはトークン数と比例しない）。
+pub fn request_utf8_len(messages: &[crate::llm::ChatMessage], tools: &[crate::llm::ToolSpec]) -> usize {
+    let body: usize = messages.iter().map(|m| m.content.len()).sum();
+    let specs: usize = tools
+        .iter()
+        .map(|tool| tool.name.len() + tool.description.len() + tool.parameters.to_string().len())
+        .sum();
+    body + specs
+}
+
+/// **打ち切りで落とした呼び出し**の払いの見積もり（Spec 91・`hard_stop` 6）。
+///
+/// 入力 = 送ったバイト数 ÷ 4（切り上げ）。**出力・思考・キャッシュの読み書きは 0** — 応答を受け取って
+/// いないので、分からないものを作らない（接続先が出力を作り続けたかは、こちらからは見えない）。
+/// 予算へ引く量（[`effective_milli`]）と台帳へ足す量は、この `Usage` 1 つから出す。
+pub fn cut_call_usage(sent_utf8_len: usize) -> Usage {
+    normalized_usage(&Usage::default(), sent_utf8_len, 0)
+}
+
 /// usage が報告されなかった応答を、見積もりで埋めた usage へ正規化する。
 ///
 /// 「欠落」の判定は `total() == 0`（canonical の [`Usage`] は adapter が値を

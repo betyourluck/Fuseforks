@@ -138,6 +138,18 @@ pub enum LlmError {
         reason: String,
     },
 
+    /// **往復の最中に、打ち切り（■）で呼び出しを落とした**（Spec 91・`hard_stop` 2）。
+    ///
+    /// 要求は送り始めていて、応答は受け取っていない。返すのは `chat_cancellable` だけで、token が
+    /// 立ったときに限る。**再試行の待ちで切れたときはこの variant にならない** — あちらは
+    /// 「いま受けた失敗」をそのまま返す（送り直していないので、払いを見積もる対象が無い）。
+    ///
+    /// 非一過性（再試行しない・JPEG の送り直しも画像を外した送り直しも起こさない）。`usage()` は `None` —
+    /// 応答が無いので実測は無く、入力の見積もりは村の予算を知っているターンの層が作る。ターンの層は
+    /// この variant を見て、打ち切りの場所を `cut=llm` と数える（失敗の本文は読まない）。
+    #[error("打ち切りにより、応答を待たずに呼び出しをやめました")]
+    CutInFlight,
+
     /// ツール呼び出しを強制したのに、tool_call も JSON 本文も得られなかった。
     #[error("構造化出力が得られませんでした (tool_call 不在かつ本文も JSON ではない)")]
     NoStructuredOutput,
@@ -202,6 +214,7 @@ impl LlmError {
             Self::NoStructuredOutput => "LLM_NO_STRUCTURED_OUTPUT",
             Self::Parse { .. } => "LLM_PARSE",
             Self::LocalModel { .. } => "LLM_LOCAL_MODEL",
+            Self::CutInFlight => "LLM_CUT_IN_FLIGHT",
         }
     }
 

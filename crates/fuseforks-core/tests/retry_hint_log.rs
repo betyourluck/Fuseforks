@@ -306,8 +306,9 @@ async fn retries_wait_for_the_hint_and_stop_on_billing_or_a_too_long_hint() {
     assert_eq!((status, class), (429, RetryClass::RateLimit));
     assert_eq!(retry_after, Some(Duration::from_secs(30)));
 
-    // 9. HTTP 往復の最中に打ち切り — **切れない**（D4 の境界。払いの記録を失わないため）。
-    //    600 ms 黙るスタブへ 100 ms で cancel しても、応答は届く。
+    // 9. HTTP 往復の最中に打ち切り — **切れる**（Spec 91・`hard_stop` 1。Spec 52 D4 の「往復は切らない」を
+    //    覆した）。600 ms 黙るスタブへ 100 ms で cancel すると、応答を待たずに `CutInFlight` で返る。
+    //    待ちで切れた場面 8 とは返る型が違う（あちらは受けた 429）— 払いを見積もるかはこの型で決まる。
     let (url, hits) = spawn_stub(Policy::SlowOk).await;
     let token = CancellationToken::new();
     let canceller = token.clone();
@@ -316,11 +317,20 @@ async fn retries_wait_for_the_hint_and_stop_on_billing_or_a_too_long_hint() {
         canceller.cancel();
     });
     let started = Instant::now();
-    let response = backend(&url, Provider::OpenAiCompat)
+    let err = backend(&url, Provider::OpenAiCompat)
         .chat_cancellable(request(), Some(token))
         .await
+        .expect_err("往復の最中に切れる");
+    assert!(matches!(err, LlmError::CutInFlight), "往復で切れたら CutInFlight: {err}");
+    assert!(started.elapsed() < Duration::from_millis(500), "応答（600 ms 後）を待たない: {:?}", started.elapsed());
+    assert_eq!(*hits.lock().unwrap(), 1, "要求は送っている（送り直してはいない）");
+
+    // 9'. token を渡さない呼び出し（`chat`）は今までどおり完走する — 切るのはターンの呼び出しだけ。
+    let (url, hits) = spawn_stub(Policy::SlowOk).await;
+    let response = backend(&url, Provider::OpenAiCompat)
+        .chat(request())
+        .await
         .expect("往復は完走する");
-    assert!(started.elapsed() >= Duration::from_millis(600), "HTTP は切らない");
     assert_eq!(response.text.as_deref(), Some("late"));
     assert_eq!(*hits.lock().unwrap(), 1);
 

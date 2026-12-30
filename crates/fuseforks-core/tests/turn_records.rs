@@ -271,7 +271,8 @@ async fn a_failed_turn_writes_a_turn_record_with_the_error_code() {
     assert_eq!(r["backend"], "truncated");
 }
 
-/// 割り込み: `stop = interrupted`。周回境界で切られた 1 周ぶんの払いが入る。
+/// 割り込み: `stop = interrupted`。飛行中の呼び出しは落とされ、入力の見積もりが入る（Spec 91。
+/// 数の一致は `tests/hard_stop.rs` が見る）。
 #[tokio::test]
 async fn an_interrupted_turn_writes_a_turn_record() {
     let dir = TempDir::new("interrupted");
@@ -299,10 +300,12 @@ async fn an_interrupted_turn_writes_a_turn_record() {
     assert_eq!(records.len(), 1, "割り込みのターンも Turn を 1 件書く: {records:#?}");
     let r = &records[0];
     assert_eq!(stop_kind(r), "interrupted");
-    assert_eq!(r["rounds"], 1, "飛行中の 1 呼び出しは完走させてから切る");
-    assert_eq!(r["prompt"], 7);
-    assert_eq!(r["completion"], 2);
+    assert_eq!(r["rounds"], 1, "送った呼び出しは 1 周に数える");
+    assert!(r["prompt"].as_u64().unwrap_or(0) > 0, "入力は見積もり: {r}");
+    assert_eq!(r["completion"], 0, "応答を受け取っていないので出力は 0");
+    assert_eq!(r["estimatedCalls"], 1, "見積もりの印");
     assert_eq!(r["backend"], "looping");
+    assert_eq!(backend.calls.load(Ordering::SeqCst), 1, "2 周目を始めていない");
 }
 
 /// 予算切れ（残額 0）: `stop = budget_exhausted`。

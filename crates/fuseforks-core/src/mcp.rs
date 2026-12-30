@@ -663,6 +663,12 @@ impl AgentTool for McpTool {
         false
     }
 
+    /// 打ち切りで呼び出しを落としてよい（Spec 91・`hard_stop` 8）。外のサーバーの返事を待っているだけで、
+    /// 落としてもこの端末に半端な状態は残らない。サーバー側の処理は走り続けうる。
+    fn cut_on_interrupt(&self) -> bool {
+        true
+    }
+
     /// 接続先が返す本文は圧縮の対象（Spec 59 / `tool_prune_contract`）。
     ///
     /// **実測でツール出力の字数の約半分が MCP 由来**（`fuseforks.log` 2026-08-09〜09-22）。

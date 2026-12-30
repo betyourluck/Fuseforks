@@ -1579,6 +1579,7 @@
     "LLM_NO_STRUCTURED_OUTPUT": "構造化出力が得られませんでした",
     "LLM_PARSE": "モデル応答の解析に失敗しました",
     "LLM_LOCAL_MODEL": "ローカルのモデルを使えません",
+    "LLM_CUT_IN_FLIGHT": "打ち切りにより、応答を待たずに呼び出しをやめました",
     "IPC_FAILED": "IPC 呼び出しに失敗しました",
     "EXTERNAL_RECEPTION_UNSET": "窓口が未設定です",
     "EXTERNAL_BUSY": "別の外部依頼を処理中です",

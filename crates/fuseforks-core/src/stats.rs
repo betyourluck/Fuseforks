@@ -653,6 +653,7 @@ mod tests {
             tools_dropped: 0,
             steered: Vec::new(),
             handed_to: Vec::new(),
+            estimated_calls: 0,
         }
     }
 
