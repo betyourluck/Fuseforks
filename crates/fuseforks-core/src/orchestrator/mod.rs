@@ -576,6 +576,12 @@ struct ScheduleRuntime {
     /// だから（`in_flight` が `AgentId` 単位なのは、外す契機に使える信号
     /// `AgentTyping` がエージェント単位でしか来ないため — 事情が逆）。
     probing: Mutex<std::collections::HashSet<String>>,
+    /// 宛先が停止中で保留した 1 回きりの予定のうち、**知らせの行を書いたもの**（Spec 92）。
+    ///
+    /// 保留は消化しないので、何も覚えないと tick のたびに同じ行が会話へ出る。
+    /// 鍵は（予定 ID, 予定時刻）— 時刻を直した予定は別の保留として 1 回知らせる。
+    /// プロセスの寿命で、保存しない（再起動の後に 1 行出るのは、まだ保留中だという事実）。
+    held_notified: Mutex<std::collections::HashSet<(String, u64)>>,
     /// 根のターンの完了を待っている要約（Spec 28 の `summarizeAfter`）。
     ///
     /// キーは**発火の宛先**（因果の根）。`AgentTyping { active: false }` を

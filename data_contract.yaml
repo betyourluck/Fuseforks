@@ -3844,7 +3844,8 @@ entities:
         AgentMessage に欄を足さず本文へ書くのは、契約を変えずに済み、
         会話ペインにも出るので利用者側の可読性も上がるから
       - **宛先が Running でなければ撒かない** (消化して飛ばす)。停止中へ投げると
-        NotRunning が毎 tick 積まれるだけ。消化するのでログも 1 回だけになる
+        NotRunning が毎 tick 積まれるだけ。消化するのでログも 1 回だけになる。
+        **例外は 1 回きりの予定 (Spec 92・goal_contract の不変条件 2)** — 消化せず保留する
       - **飛ばした理由で行き先を分ける**: 停止中で飛ばしたら会話ログへ 1 行、
         猶予超過で飛ばしたら debug ログのみ。停止中は利用者が直せる状態
         (起動すれば動く) だが、猶予超過は「閉じていた」の事後報告で直す手が無く、
@@ -3941,7 +3942,7 @@ entities:
       「(全 65,536 字以上)」— **知らない総数を確定値として書かない**。
     invariants: |
       - **probe は Tick::Fire の後段・配送の直前。発火規則 (decide) は不変。**
-        判定列は上から: 宛先停止中 (消化 + System 行) → 宛先飛行中 (スキップ) →
+        判定列は上から: 宛先停止中 (消化 + System 行。1 回きりの予定は消化せず保留 = Spec 92) → 宛先飛行中 (スキップ) →
         **同じ予定の probe が走行中 (スキップ)** → 承認が無い (unapproved・消化) →
         実行 (error/timeout・no_match は消化 / match は配送候補へ)
       - **1 つの due に判定は 1 回。** 不一致・失敗・未承認も lastConsumedDueMs を
@@ -8012,17 +8013,36 @@ conversation_termination:
       字数は code point で数える (len() で数えない)
     invariants: |
       1. **Recurrence::Once { atMs }** (ワイヤ kind = "once"・UTC の epoch ミリ秒)。**済みかどうかは消化の記録で決める** —
-         lastConsumedDueMs == atMs なら済みで、二度と発火しない。**enabled は書き換えない** (Spec の rev4 までの
+         lastConsumedDueMs >= atMs なら済みで、二度と発火しない (ScheduledTask::is_done。decide の「消化済み」と同じ比較)。**enabled は書き換えない** (Spec の rev4 までの
          「発火したら enabled: false」を P0 で改めた。bake --update は設計の欄 enabled を GUI の値で置き換え、
          消化の記録を写し先から残すので、enabled で済みを表すと作り直しのたびに再発火する)。
-         atMs を後ろへ直した予定は、記録と一致しなくなるのでもう一度発火する
+         atMs を後ろへ直した予定は、記録が届かなくなるのでもう一度発火する。
+         bake は済みの記録を落とさない (初回は繰り返しの予定の記録だけ捨てる / 作り直しは GUI と写し先の大きいほう)。
+         現地時刻の解釈を持たないので is_wall_clock = 偽 (猶予の対象外・時刻帯の警告 TIMEZONE_MISMATCH の対象外)。
+         ラベルは「1 回きり」/ one-time (時刻は書かない — ラベルの関数は時刻帯を受け取らない)
       2. **過ぎていた Once は 1 回だけ発火する** (Interval と同じ)。予定時刻から 5 分 (Daily / Weekly の猶予と同じ値) を
-         超えて遅れたときは、ログ `schedule once: schedule= late_by=<秒>` と、配送する会話の System 行 1 行で知らせる
+         超えて遅れたときは、ログ `schedule once: schedule= late_by=<秒>` (配送できたときに 1 行) と、**依頼文の前置き**で
+         知らせる — 【定期実行: 1 回きり（予定から 2 時間 5 分遅れ）】/ 【Scheduled run: one-time (2 h 5 min late)】。
+         遅れは大きい単位 2 つまで (schedule::late_label)。遅れていない発火と繰り返しの予定の前置きは変えない。
+         P1 で「System 行 1 行」から改めた — 利用者宛ての System 行は入退室の節として全個体のプロンプトへ入る
+         (failures.md #89 の経路)。前置きなら、受け取った個体と会話ペインの利用者だけが読む。
+         遅れ (秒) は tick の判定から運ぶ (配送の時点で実時計から引き直さない)。
+         **宛先が停止中の Once は消化しない (保留)。** 繰り返しの予定は「飛ばして消化」のままだが、Once には次の回が
+         無く、消化すると走らないまま済みになる (2026-12-31 利用者裁定)。受信箱ができた後の tick が、過ぎていた Once と
+         同じ経路で 1 回発火する (5 分を超えていれば遅れの前置きとログ)。会話への知らせは
+         「{id}（{名前}）への予定「1 回きり」を保留しました（停止中。起動すると実行します）」/
+         Holding the schedule "one-time" for {id} ({name}) — the agent is stopped; it runs once the agent starts
+         を、(予定 ID, 予定時刻) ごとに 1 行だけ (ScheduleRuntime.held_notified・メモリだけ。再起動の後にまだ保留なら
+         もう 1 行出る)。保留の間 lastConsumedDueMs は動かない。前判定つきの Once も同じ (停止中は前判定に届かない)。
+         宛先の個体が削除された Once は保留のまま一覧に残る (消すのは利用者)
       3. **schedules.json の形は 2 つ。** 配列 (今までの形) と、オブジェクト {"schemaVersion": 2, "tasks": [...]}。
          **読む側は両方を受ける。書く側は、Once の予定か goalId を持つ予定が 1 つでもあるときだけオブジェクトで書く**
+         (判定は ScheduledTask::needs_wrapped_file・組むのは config_store::schedules_file_text の 1 実装で、保存と bake が
+         共有する。P1 は Once だけを見る。goalId は欄が入る P2 で足す)。
+         **知らない版 (schemaVersion が 2 でない)・版の無いオブジェクト・tasks の無いオブジェクトは読まない** (書き込みを拒む側へ落ちる)
          (無ければ今までどおり配列 = 目標も 1 回きりも使わない村のファイルは 1 バイトも変わらない)。
          理由 (P0 実測): v0.9.4 以前は配列の中の kind = "once" の行を 1 件落として起動し、次の保存 (予定の追加・編集・
-         発火の消化) でその行を消したファイルを書く。goalId は未知の欄として残るが、門も天井も通らずに発火する。
+         発火の消化) でその行を消したファイルを書く。goalId は読み捨てられて次の保存で消え (ScheduledTask は未知の欄を保持しない)、その予定は門も天井も通らずに発火する。
          オブジェクトの形なら、古い版は「schedules.json が読めないため予定なしで起動」し、書き込みを
          SCHEDULE_STORE_BLOCKED で拒む = 予定は動かないが 1 件も消えない
       4. **Goal の欄**: id (UUID v4・コアが発行・再発行しない) / title / objective / owner (AgentId 1 体) /
@@ -8093,7 +8113,8 @@ conversation_termination:
     measured: |
       2026-12-31。コアは v0.9.4 と同じ (git diff v0.9.4 HEAD -- crates apps が空)。
       (1) 古い版の読み込み: 配列の中の once の行 → 「読めない予定を 1 件落としました: unknown variant `once`」で
-          残りを読んで起動 → 予定を 1 つ足すと、once の行が消えたファイルを書く (goalId は残る)。
+          残りを読んで起動 → 予定を 1 つ足すと、once の行が消えたファイルを書く。goalId は型に欄が無いので読み捨てられ、同じ保存で消える
+          (初版は「残る」と書いたが、測定の判定が依頼文の中の文字に当たっていた。実装の読みで訂正)。
           オブジェクトの形 → load が「invalid type: map, expected a sequence」で失敗 → 予定なしで起動 →
           create_schedule は SCHEDULE_STORE_BLOCKED → ファイルは元のまま
       (2) 財布が落ちる時点 (Drop に一時的な印を入れて既存の結合テストで測った。因果の最後の行からの時間):

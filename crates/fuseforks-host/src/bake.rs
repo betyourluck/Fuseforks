@@ -428,15 +428,26 @@ pub async fn bake(req: &BakeRequest, secrets: &dyn SecretStore) -> Result<BakeRe
             .tasks;
         merge_consumed(&mut tasks, &target_tasks, &mut report);
     } else {
+        // 初回は消化の記録を捨てる（コンテナで刻みを始め直す）。**済みの 1 回きりの記録だけは残す** —
+        // 捨てると、GUI で走り終えた予定がコンテナで遅れてもう一度発火する（Spec 92）。
         for task in &mut tasks {
-            task.last_consumed_due_ms = None;
+            if !task.is_done() {
+                task.last_consumed_due_ms = None;
+            }
         }
     }
 
     let mut plan: Plan = BTreeMap::new();
     let ws_rel = Path::new(crate::paths::WORKSPACE_DIR);
     put(&mut plan, ws_rel.join(WORLD_FILE), json_bytes(&world));
-    put(&mut plan, ws_rel.join(SCHEDULES_FILE), json_bytes(&tasks));
+    // 形（配列かオブジェクトか）はコアの 1 実装が決める（Spec 92・`goal_contract` 3）。
+    put(
+        &mut plan,
+        ws_rel.join(SCHEDULES_FILE),
+        fuseforks_core::config_store::schedules_file_text(&tasks)
+            .expect("村の型は必ず直列化できる")
+            .into_bytes(),
+    );
     for name in WORKSPACE_DESIGN {
         mirror(&mut plan, &source_ws.join(name), ws_rel.join(name))?;
     }
@@ -1018,7 +1029,14 @@ fn merge_consumed(tasks: &mut [ScheduledTask], target: &[ScheduledTask], report:
         .collect();
     let live: BTreeSet<String> = tasks.iter().map(|t| t.id.clone()).collect();
     for task in tasks.iter_mut() {
-        task.last_consumed_due_ms = kept.get(task.id.as_str()).copied().flatten();
+        // 繰り返しの予定は写し先の記録を残す。1 回きりは、GUI とコンテナのどちらかで済んでいれば済み
+        // （記録の大きいほう）— GUI で走り終えた予定をコンテナでもう一度発火させない。
+        let target = kept.get(task.id.as_str()).copied().flatten();
+        task.last_consumed_due_ms = if task.is_done() {
+            task.last_consumed_due_ms.max(target)
+        } else {
+            target
+        };
     }
     for old in target.iter().filter(|t| !live.contains(&t.id)) {
         if old.last_consumed_due_ms.is_some() {

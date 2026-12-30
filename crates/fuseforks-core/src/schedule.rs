@@ -132,6 +132,16 @@ pub enum Recurrence {
         /// 分（0〜59）。
         minute: u8,
     },
+    /// 1 回きり（Spec 92）。決めた時刻に 1 回だけ発火する。
+    ///
+    /// **済みかどうかは消化の記録で決める**（[`ScheduledTask::is_done`]）。`enabled` は書き換えない —
+    /// `bake --update` は `enabled` を GUI の値で置き換え、消化の記録は写し先のものを残すので、
+    /// `enabled` で済みを表すとコンテナを作り直すたびに再発火する（`goal_contract` 1）。
+    #[serde(rename_all = "camelCase")]
+    Once {
+        /// 発火する時刻（UTC の epoch ミリ秒）。現地時刻の解釈を持たない。
+        at_ms: u64,
+    },
 }
 
 /// 再現規則として受け付けられない値。
@@ -149,6 +159,9 @@ pub enum InvalidRecurrence {
     /// `minute` が 60 以上。
     #[error("minute は 0〜59 である必要があります（受け取った値: {0}）")]
     MinuteOutOfRange(u8),
+    /// `atMs` が日時として扱えない（i64 のミリ秒に収まらない）。
+    #[error("atMs が日時として扱える範囲を超えています（受け取った値: {0}）")]
+    AtOutOfRange(u64),
 }
 
 impl Recurrence {
@@ -166,6 +179,12 @@ impl Recurrence {
                 }
                 if *minute > 59 {
                     return Err(InvalidRecurrence::MinuteOutOfRange(*minute));
+                }
+            }
+            Self::Once { at_ms } => {
+                // 範囲の外の値は `due` が `None` を返し続け、一度も発火しないのに一覧には残る。
+                if i64::try_from(*at_ms).is_err() {
+                    return Err(InvalidRecurrence::AtOutOfRange(*at_ms));
                 }
             }
         }
@@ -192,6 +211,9 @@ impl Recurrence {
                 hour,
                 minute,
             } => format!("毎週 {} {hour:02}:{minute:02}", weekday.label_ja()),
+            // 時刻は書かない — この関数は時刻帯を受け取らない（epoch を現地時刻へ直すと、
+            // 実行機の設定で文字列が変わる）。一覧の時刻は画面が自分の時刻帯で出す。
+            Self::Once { .. } => "1 回きり".to_owned(),
         }
     }
 
@@ -207,13 +229,14 @@ impl Recurrence {
                 hour,
                 minute,
             } => format!("every {} at {hour:02}:{minute:02}", weekday.label_en()),
+            Self::Once { .. } => "one-time".to_owned(),
         }
     }
 
     /// この規則の時刻部分を [`NaiveTime`] として取り出す（壁時計系のみ）。
     fn naive_time(&self) -> Option<NaiveTime> {
         match self {
-            Self::Interval { .. } => None,
+            Self::Interval { .. } | Self::Once { .. } => None,
             Self::Daily { hour, minute } | Self::Weekly { hour, minute, .. } => {
                 NaiveTime::from_hms_opt(u32::from(*hour), u32::from(*minute), 0)
             }
@@ -241,7 +264,7 @@ pub fn due_wall_clock<Tz: TimeZone>(
     let time = recurrence.naive_time()?;
 
     let base_date = match recurrence {
-        Recurrence::Interval { .. } => return None,
+        Recurrence::Interval { .. } | Recurrence::Once { .. } => return None,
         Recurrence::Daily { .. } => now.date_naive(),
         Recurrence::Weekly { weekday, .. } => {
             // 直近の（今日を含む）当該曜日まで戻る。
@@ -490,6 +513,39 @@ impl ScheduledTask {
         Ok(())
     }
 
+    /// 1 回きりの予定が済んだか（Spec 92・`goal_contract` 1）。
+    ///
+    /// 消化の記録が予定の時刻に届いていれば済み。[`Self::decide`] の「消化済み」と同じ比較なので、
+    /// 済みの予定は二度と発火しない。時刻を後ろへ直すと記録が届かなくなり、もう一度発火する。
+    /// 繰り返しの予定は、記録があっても済みにならない。
+    pub fn is_done(&self) -> bool {
+        match self.recurrence {
+            Recurrence::Once { at_ms } => self.last_consumed_due_ms.is_some_and(|last| last >= at_ms),
+            Recurrence::Interval { .. } | Recurrence::Daily { .. } | Recurrence::Weekly { .. } => false,
+        }
+    }
+
+    /// 1 回きりの予定が、予定の時刻から猶予（[`GRACE_MINUTES`]）を超えて遅れているときの遅れ（秒）。
+    ///
+    /// tick の間隔ぶんの遅れ（30 秒）を「遅れた」と書かないための門。繰り返しの予定は `None` —
+    /// 間隔系は再開したときの 1 回が普通の動きで、壁時計系は猶予を超えたら発火しない。
+    pub fn late_by_secs<Tz: TimeZone>(&self, now: &DateTime<Tz>) -> Option<u64> {
+        let Recurrence::Once { at_ms } = self.recurrence else {
+            return None;
+        };
+        let now_ms = u64::try_from(now.timestamp_millis()).ok()?;
+        let late_secs = now_ms.checked_sub(at_ms)? / 1000;
+        (late_secs > GRACE_MINUTES.unsigned_abs() * 60).then_some(late_secs)
+    }
+
+    /// `schedules.json` をオブジェクトの形で書く必要があるか（`goal_contract` 3）。
+    ///
+    /// 古い版（v0.9.4 以前）が読むと害になる予定かどうか。1 回きりの予定は、配列の中にあると
+    /// 古い版がその 1 件だけを落として起動し、次の保存で消す。
+    pub fn needs_wrapped_file(&self) -> bool {
+        matches!(self.recurrence, Recurrence::Once { .. })
+    }
+
     /// 間隔系の起点（消化済みがあればそれ、無ければ作成時刻）。
     pub fn anchor_ms(&self) -> u64 {
         self.last_consumed_due_ms.unwrap_or(self.created_at_ms)
@@ -502,7 +558,10 @@ impl ScheduledTask {
                 let anchor = millis_to_datetime(now, self.anchor_ms())?;
                 due_interval(&anchor, every_minutes, now)
             }
-            _ => due_wall_clock(&self.recurrence, now),
+            // 1 回きり: 決めた時刻が来ていれば、その時刻そのもの。どれだけ過ぎていても同じ点を返す —
+            // 「過ぎていたら 1 回だけ発火する」は、済みの判定（消化の記録）と組んで成り立つ。
+            Recurrence::Once { at_ms } => millis_to_datetime(now, at_ms).filter(|at| at <= now),
+            Recurrence::Daily { .. } | Recurrence::Weekly { .. } => due_wall_clock(&self.recurrence, now),
         }
     }
 
@@ -522,7 +581,14 @@ impl ScheduledTask {
                 let steps = (elapsed.num_minutes() / every).max(0) + 1;
                 anchor.checked_add_signed(TimeDelta::try_minutes(every.checked_mul(steps)?)?)
             }
-            _ => {
+            // 1 回きり: まだ来ていない・済みでもないときだけ、その時刻。過ぎた後に「次」は無い。
+            Recurrence::Once { at_ms } => {
+                if self.is_done() {
+                    return None;
+                }
+                millis_to_datetime(now, at_ms).filter(|at| at > now)
+            }
+            Recurrence::Daily { .. } | Recurrence::Weekly { .. } => {
                 let time = self.recurrence.naive_time()?;
                 let step = if matches!(self.recurrence, Recurrence::Weekly { .. }) {
                     7
@@ -590,6 +656,36 @@ impl ScheduledTask {
         }
 
         Tick::Fire { due_ms }
+    }
+}
+
+/// 遅れを人が読む形にする（Spec 92・`goal_contract` 2）。発火の前置きに添える。
+///
+/// 大きい単位 2 つまで（3 日 1 時間 / 2 時間 5 分 / 5 分）。秒は書かない — 門が 5 分なので 1 分未満にならない。
+pub fn late_label(secs: u64, language: crate::world::Language) -> String {
+    let minutes = secs / 60;
+    let (days, hours, mins) = (minutes / 1440, (minutes / 60) % 24, minutes % 60);
+    match language {
+        crate::world::Language::Ja => {
+            let span = if days > 0 {
+                format!("{days} 日 {hours} 時間")
+            } else if hours > 0 {
+                format!("{hours} 時間 {mins} 分")
+            } else {
+                format!("{mins} 分")
+            };
+            format!("予定から {span}遅れ")
+        }
+        crate::world::Language::En => {
+            let span = if days > 0 {
+                format!("{days} d {hours} h")
+            } else if hours > 0 {
+                format!("{hours} h {mins} min")
+            } else {
+                format!("{mins} min")
+            };
+            format!("{span} late")
+        }
     }
 }
 
@@ -1071,5 +1167,173 @@ mod tests {
             let due = due_interval(&anchor, 60, &now).expect("刻みが取れる");
             assert_eq!(due, anchor + TimeDelta::minutes(120));
         }
+    }
+}
+
+#[cfg(test)]
+mod once_tests {
+    //! 1 回きりの予定（Spec 92 P1）の発火規則。
+
+    use super::*;
+    use chrono::FixedOffset;
+
+    fn jst() -> FixedOffset {
+        FixedOffset::east_opt(9 * 3600).expect("JST は妥当なオフセット")
+    }
+
+    fn at(y: i32, m: u32, d: u32, h: u32, min: u32, s: u32) -> DateTime<FixedOffset> {
+        jst().with_ymd_and_hms(y, m, d, h, min, s).single().expect("一意に決まる")
+    }
+
+    fn ms(t: DateTime<FixedOffset>) -> u64 {
+        t.timestamp_millis() as u64
+    }
+
+    fn once(when: DateTime<FixedOffset>) -> ScheduledTask {
+        ScheduledTask {
+            id: "task_once".to_owned(),
+            to: AgentId::from("agent_01"),
+            message: "続きを進めて".to_owned(),
+            recurrence: Recurrence::Once { at_ms: ms(when) },
+            created_at_ms: ms(at(2027, 1, 4, 8, 0, 0)),
+            last_consumed_due_ms: None,
+            enabled: true,
+            probe: None,
+            session_mode: SessionMode::Continue,
+            summarize_after: false,
+            acceptance: None,
+            auto_approve_plans: false,
+        }
+    }
+
+    #[test]
+    fn it_waits_until_its_time_then_fires_exactly_once() {
+        let when = at(2027, 1, 5, 9, 0, 0);
+        let mut t = once(when);
+
+        assert_eq!(t.decide(&at(2027, 1, 5, 8, 59, 59)), Tick::Idle, "時刻の前は何もしない");
+        assert!(!t.is_done());
+
+        let fire = Tick::Fire { due_ms: ms(when) };
+        assert_eq!(t.decide(&at(2027, 1, 5, 9, 0, 0)), fire, "ちょうどの時刻で発火する");
+        assert_eq!(t.decide(&at(2027, 1, 5, 9, 0, 29)), fire, "tick が 29 秒遅れても同じ予定時刻で発火する");
+
+        // 消化した後は、どれだけ時間が経っても二度と発火しない。
+        t.last_consumed_due_ms = Some(ms(when));
+        assert!(t.is_done(), "消化の記録が予定時刻に届いていれば済み");
+        assert_eq!(t.decide(&at(2027, 1, 5, 9, 1, 0)), Tick::Idle);
+        assert_eq!(t.decide(&at(2028, 6, 1, 0, 0, 0)), Tick::Idle);
+        assert!(t.enabled, "済みを enabled で表さない（bake --update で再発火しないため）");
+    }
+
+    /// 過ぎていた 1 回きりは飛ばさない（Daily / Weekly は 5 分を超えると発火せずに消化する）。
+    #[test]
+    fn an_overdue_one_still_fires_once_instead_of_being_consumed() {
+        let when = at(2027, 1, 5, 9, 0, 0);
+        let t = once(when);
+        let three_days_later = at(2027, 1, 8, 12, 30, 0);
+
+        assert_eq!(t.decide(&three_days_later), Tick::Fire { due_ms: ms(when) });
+
+        // 対照: 同じ遅れの毎日の予定は発火せずに消化する。
+        let mut daily = once(when);
+        daily.recurrence = Recurrence::Daily { hour: 9, minute: 0 };
+        assert!(matches!(daily.decide(&at(2027, 1, 8, 12, 30, 0)), Tick::Consume { .. }));
+    }
+
+    #[test]
+    fn lateness_is_reported_only_past_the_grace() {
+        let when = at(2027, 1, 5, 9, 0, 0);
+        let t = once(when);
+
+        assert_eq!(t.late_by_secs(&at(2027, 1, 5, 9, 0, 29)), None, "tick の遅れは遅れに数えない");
+        assert_eq!(t.late_by_secs(&at(2027, 1, 5, 9, 5, 0)), None, "猶予ちょうどは遅れに数えない");
+        assert_eq!(t.late_by_secs(&at(2027, 1, 5, 9, 5, 1)), Some(301));
+        assert_eq!(t.late_by_secs(&at(2027, 1, 5, 11, 5, 0)), Some(2 * 3600 + 5 * 60));
+        assert_eq!(t.late_by_secs(&at(2027, 1, 5, 8, 0, 0)), None, "時刻の前");
+
+        // 繰り返しの予定には遅れの概念を出さない。
+        let mut interval = once(when);
+        interval.recurrence = Recurrence::Interval { every_minutes: 10 };
+        assert_eq!(interval.late_by_secs(&at(2027, 1, 9, 0, 0, 0)), None);
+    }
+
+    /// 時刻を後ろへ直した予定は、記録が予定時刻に届かなくなるので、もう一度発火する。
+    #[test]
+    fn moving_the_time_later_arms_it_again() {
+        let first = at(2027, 1, 5, 9, 0, 0);
+        let second = at(2027, 1, 6, 9, 0, 0);
+        let mut t = once(first);
+        t.last_consumed_due_ms = Some(ms(first));
+        assert!(t.is_done());
+
+        t.recurrence = Recurrence::Once { at_ms: ms(second) };
+        assert!(!t.is_done());
+        assert_eq!(t.decide(&at(2027, 1, 6, 8, 0, 0)), Tick::Idle);
+        assert_eq!(t.decide(&at(2027, 1, 6, 9, 0, 1)), Tick::Fire { due_ms: ms(second) });
+    }
+
+    #[test]
+    fn a_paused_one_neither_fires_nor_gets_consumed() {
+        let when = at(2027, 1, 5, 9, 0, 0);
+        let mut t = once(when);
+        t.enabled = false;
+        assert_eq!(t.decide(&at(2027, 1, 5, 10, 0, 0)), Tick::Idle);
+        // 再開すれば、過ぎていても 1 回だけ発火する。
+        t.enabled = true;
+        assert_eq!(t.decide(&at(2027, 1, 5, 10, 0, 0)), Tick::Fire { due_ms: ms(when) });
+    }
+
+    #[test]
+    fn next_due_is_its_time_until_it_passes() {
+        let when = at(2027, 1, 5, 9, 0, 0);
+        let mut t = once(when);
+        assert_eq!(t.next_due(&at(2027, 1, 5, 8, 0, 0)), Some(when));
+        assert_eq!(t.next_due(&at(2027, 1, 5, 9, 0, 0)), None, "過ぎた後に「次」は無い");
+        t.last_consumed_due_ms = Some(ms(when));
+        assert_eq!(t.next_due(&at(2027, 1, 5, 8, 0, 0)), None, "済みの予定に「次」は無い");
+    }
+
+    /// 繰り返しの予定は、消化の記録があっても「済み」にならない。
+    #[test]
+    fn only_one_time_schedules_can_be_done() {
+        let mut t = once(at(2027, 1, 5, 9, 0, 0));
+        t.recurrence = Recurrence::Interval { every_minutes: 10 };
+        t.last_consumed_due_ms = Some(u64::MAX);
+        assert!(!t.is_done());
+    }
+
+    #[test]
+    fn the_wire_form_is_kind_once_with_at_ms() {
+        let rec = Recurrence::Once { at_ms: 1_800_000_000_000 };
+        let json = serde_json::to_value(rec).unwrap();
+        assert_eq!(json, serde_json::json!({ "kind": "once", "atMs": 1_800_000_000_000u64 }));
+        assert_eq!(serde_json::from_value::<Recurrence>(json).unwrap(), rec);
+        assert!(!rec.is_wall_clock(), "現地時刻の解釈を持たない（猶予の対象にしない）");
+        assert_eq!(rec.label_ja(), "1 回きり");
+        assert_eq!(rec.label_en(), "one-time");
+        assert_eq!(
+            Recurrence::Once { at_ms: u64::MAX }.validate(),
+            Err(InvalidRecurrence::AtOutOfRange(u64::MAX)),
+        );
+    }
+
+    /// オブジェクトの形で書くのは、1 回きりの予定があるときだけ（`goal_contract` 3）。
+    #[test]
+    fn only_a_one_time_schedule_asks_for_the_wrapped_file() {
+        let mut t = once(at(2027, 1, 5, 9, 0, 0));
+        assert!(t.needs_wrapped_file());
+        t.recurrence = Recurrence::Daily { hour: 9, minute: 0 };
+        assert!(!t.needs_wrapped_file());
+    }
+
+    #[test]
+    fn the_late_label_reads_in_hours_and_minutes() {
+        assert_eq!(late_label(301, crate::world::Language::Ja), "予定から 5 分遅れ");
+        assert_eq!(late_label(7_500, crate::world::Language::Ja), "予定から 2 時間 5 分遅れ");
+        assert_eq!(late_label(3 * 86_400 + 3_600, crate::world::Language::Ja), "予定から 3 日 1 時間遅れ");
+        assert_eq!(late_label(301, crate::world::Language::En), "5 min late");
+        assert_eq!(late_label(7_500, crate::world::Language::En), "2 h 5 min late");
+        assert_eq!(late_label(3 * 86_400 + 3_600, crate::world::Language::En), "3 d 1 h late");
     }
 }

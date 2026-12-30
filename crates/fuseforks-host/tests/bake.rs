@@ -724,3 +724,63 @@ async fn skills_are_mirrored_whole_and_follow_the_source_on_update() {
     assert!(!copied.join("pdf/references/a.md").exists(), "元で消したものは写しからも消える");
     assert!(copied.join("csv/SKILL.md").is_file());
 }
+
+/// 1 回きりの予定（Spec 92）: 写しのファイルはオブジェクトの形で書き、済みの記録を落とさない。
+///
+/// 初回の bake は繰り返しの予定の消化の記録を捨てる（コンテナで刻みを始め直す）が、済みの 1 回きりの
+/// 記録まで捨てると、GUI で走り終えた予定がコンテナで遅れてもう一度発火する。
+#[tokio::test]
+async fn one_time_schedules_stay_done_across_bakes() {
+    let src = TempDir::new("once-src");
+    make_source(&src.0).await;
+    let src_store = ConfigStore::new(HostPaths::new(&src.0).workspace());
+    let mut tasks = src_store.load_schedules().await.unwrap().tasks;
+    let once = |task_id: &str, at_ms: u64, consumed: Option<u64>| {
+        let mut t = task(task_id, None);
+        t.recurrence = Recurrence::Once { at_ms };
+        t.last_consumed_due_ms = consumed;
+        t.probe = None;
+        t.acceptance = None;
+        t
+    };
+    tasks.push(once("t-once-done", 5_000, Some(5_000)));
+    tasks.push(once("t-once-waiting", 9_000_000_000_000, None));
+    src_store.save_schedules(&tasks).await.unwrap();
+
+    let out_dir = TempDir::new("once-out");
+    let out = out_dir.0.join("copy");
+    bake(&request(&src.0, &out, maps(), false), &InMemorySecretStore::new()).await.unwrap();
+
+    let out_ws = HostPaths::new(&out).workspace();
+    let raw = std::fs::read_to_string(out_ws.join("schedules.json")).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(json["schemaVersion"], 2, "1 回きりの予定がある写しはオブジェクトの形: {raw}");
+
+    let out_store = ConfigStore::new(&out_ws);
+    let baked = out_store.load_schedules().await.unwrap().tasks;
+    let by = |list: &[ScheduledTask], task_id: &str| list.iter().find(|t| t.id == task_id).cloned().unwrap();
+    assert!(by(&baked, "t-once-done").is_done(), "GUI で済んだ 1 回きりは、写しでも済みのまま");
+    assert_eq!(by(&baked, "t-once-waiting").last_consumed_due_ms, None);
+    assert_eq!(by(&baked, "t-plain").last_consumed_due_ms, None, "繰り返しの予定は今までどおり記録を捨てる");
+
+    // コンテナの側で、待っていた 1 回きりが発火した。
+    let mut grown = baked.clone();
+    for t in &mut grown {
+        if t.id == "t-once-waiting" {
+            t.last_consumed_due_ms = Some(9_000_000_000_000);
+        }
+    }
+    // 写し先の記録が欠けていても（Spec 92 より前に作った写し）、GUI で済んだ予定は済みのまま。
+    for t in &mut grown {
+        if t.id == "t-once-done" {
+            t.last_consumed_due_ms = None;
+        }
+    }
+    out_store.save_schedules(&grown).await.unwrap();
+
+    bake(&request(&src.0, &out, Vec::new(), true), &InMemorySecretStore::new()).await.unwrap();
+    let rebaked = out_store.load_schedules().await.unwrap().tasks;
+    assert!(by(&rebaked, "t-once-waiting").is_done(), "コンテナで済んだ記録は作り直しでも残る");
+    assert!(by(&rebaked, "t-once-done").is_done(), "GUI で済んだ記録も残る");
+    assert!(by(&rebaked, "t-once-waiting").enabled, "enabled は GUI の値のまま");
+}

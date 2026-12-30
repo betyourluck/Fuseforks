@@ -1161,7 +1161,7 @@ impl ConfigStore {
             Err(err) => return Err(Self::io_err(&path, err)),
         };
 
-        let rows: Vec<serde_json::Value> = serde_json::from_str(&text)?;
+        let rows = schedule_rows(serde_json::from_str(&text)?)?;
 
         let mut loaded = LoadedSchedules::default();
         for row in rows {
@@ -1181,9 +1181,14 @@ impl ConfigStore {
     /// 予定を保存する。`save_world` と同じく一時ファイル + rename。
     ///
     /// 電源断で壊れると**全予定が消える**ので、原子性は世界と同格に扱う。
+    ///
+    /// **形は 2 つ**（Spec 92・`goal_contract` 3）。1 回きりの予定が 1 つでもあれば
+    /// `{"schemaVersion": 2, "tasks": [...]}` で書き、無ければ今までどおり配列で書く。
+    /// v0.9.4 以前は配列の中の 1 回きりの行だけを落として起動し、次の保存でその行を消す。
+    /// オブジェクトの形なら、古い版はファイルを読めずに予定なしで起動し、書き込みを拒む
+    /// （予定は動かないが、1 件も消えない）。
     pub async fn save_schedules(&self, tasks: &[ScheduledTask]) -> CoreResult<()> {
-        self.write_atomic(SCHEDULES_FILE, &serde_json::to_string_pretty(tasks)?)
-            .await
+        self.write_atomic(SCHEDULES_FILE, &schedules_file_text(tasks)?).await
     }
 
     /// 一時ファイルへ書いてから rename する共通経路。
@@ -1201,6 +1206,51 @@ impl ConfigStore {
         tokio::fs::rename(&temp_path, &final_path)
             .await
             .map_err(|e| Self::io_err(&final_path, e))
+    }
+}
+
+/// オブジェクトの形の `schedules.json` の版（`goal_contract` 3）。
+pub const SCHEDULES_SCHEMA_VERSION: u64 = 2;
+
+/// `schedules.json` に書く文字列を組む。**形を決めるのはここだけ**（保存と `bake` の写しが共有する —
+/// 2 箇所で組むと、片方だけが古い版に読める配列を書く）。
+///
+/// # Errors
+/// 直列化に失敗した場合。
+pub fn schedules_file_text(tasks: &[ScheduledTask]) -> serde_json::Result<String> {
+    if tasks.iter().any(ScheduledTask::needs_wrapped_file) {
+        serde_json::to_string_pretty(&serde_json::json!({
+            "schemaVersion": SCHEDULES_SCHEMA_VERSION,
+            "tasks": tasks,
+        }))
+    } else {
+        serde_json::to_string_pretty(tasks)
+    }
+}
+
+/// `schedules.json` の中身から、予定の行の並びを取り出す。
+///
+/// 配列（今までの形）と `{"schemaVersion": 2, "tasks": [...]}` の両方を受ける。
+/// **知らない版・版の無いオブジェクト・`tasks` の無いオブジェクトは読まない** — 読めたつもりで
+/// 起動すると、次の保存が知らない欄を落とす（この版が古い版になったときに同じ害を出さない）。
+fn schedule_rows(value: serde_json::Value) -> CoreResult<Vec<serde_json::Value>> {
+    use serde::de::Error as _;
+    match value {
+        serde_json::Value::Array(rows) => Ok(rows),
+        serde_json::Value::Object(mut map) => {
+            let version = map.get("schemaVersion").and_then(serde_json::Value::as_u64);
+            if version != Some(SCHEDULES_SCHEMA_VERSION) {
+                return Err(serde_json::Error::custom(format!(
+                    "schedules.json の schemaVersion が {SCHEDULES_SCHEMA_VERSION} ではありません"
+                ))
+                .into());
+            }
+            match map.remove("tasks") {
+                Some(serde_json::Value::Array(rows)) => Ok(rows),
+                _ => Err(serde_json::Error::custom("schedules.json に tasks の配列がありません").into()),
+            }
+        }
+        _ => Err(serde_json::Error::custom("schedules.json は配列かオブジェクトである必要があります").into()),
     }
 }
 
@@ -1641,5 +1691,125 @@ mod tests {
             prompt.contains("代筆") || prompt.contains("代弁"),
             "他人の発言を書かない規則が入ること: {prompt}"
         );
+    }
+}
+
+#[cfg(test)]
+mod schedule_file_form_tests {
+    //! `schedules.json` の 2 つの形（Spec 92 P1・`goal_contract` 3）。
+
+    use super::*;
+    use crate::model::AgentId;
+    use crate::schedule::{Recurrence, ScheduledTask};
+    use crate::schedule_probe::SessionMode;
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new(tag: &str) -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "fuseforks-schedule-form-{tag}-{}-{}",
+                std::process::id(),
+                std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+            ));
+            std::fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn task(id: &str, recurrence: Recurrence) -> ScheduledTask {
+        ScheduledTask {
+            id: id.to_owned(),
+            to: AgentId::from("agent_01"),
+            message: "見回って".to_owned(),
+            recurrence,
+            created_at_ms: 1,
+            last_consumed_due_ms: None,
+            enabled: true,
+            probe: None,
+            session_mode: SessionMode::Continue,
+            summarize_after: false,
+            acceptance: None,
+            auto_approve_plans: false,
+        }
+    }
+
+    fn raw(dir: &TempDir) -> String {
+        std::fs::read_to_string(dir.0.join(SCHEDULES_FILE)).unwrap()
+    }
+
+    /// 1 回きりの予定を持たない村のファイルは、今までの配列のまま。
+    #[tokio::test]
+    async fn a_village_without_one_time_schedules_keeps_the_array() {
+        let dir = TempDir::new("array");
+        let store = ConfigStore::new(&dir.0);
+        let tasks = vec![task("a", Recurrence::Daily { hour: 9, minute: 0 })];
+        store.save_schedules(&tasks).await.unwrap();
+
+        assert_eq!(raw(&dir), serde_json::to_string_pretty(&tasks).unwrap(), "書式まで今までと同じ");
+        assert_eq!(store.load_schedules().await.unwrap().tasks, tasks);
+    }
+
+    /// 1 回きりの予定が 1 つでもあれば、オブジェクトの形で書く。古い版はこれを配列として読めない。
+    #[tokio::test]
+    async fn a_one_time_schedule_switches_the_file_to_the_wrapped_form() {
+        let dir = TempDir::new("wrapped");
+        let store = ConfigStore::new(&dir.0);
+        let tasks = vec![
+            task("a", Recurrence::Daily { hour: 9, minute: 0 }),
+            task("b", Recurrence::Once { at_ms: 1_800_000_000_000 }),
+        ];
+        store.save_schedules(&tasks).await.unwrap();
+
+        let json: serde_json::Value = serde_json::from_str(&raw(&dir)).unwrap();
+        assert_eq!(json["schemaVersion"], 2);
+        assert_eq!(json["tasks"].as_array().map(Vec::len), Some(2));
+        assert!(
+            serde_json::from_str::<Vec<serde_json::Value>>(&raw(&dir)).is_err(),
+            "古い版の読み方（配列）では読めないこと — 読めると 1 回きりの行だけ落として保存で消す"
+        );
+
+        let loaded = store.load_schedules().await.unwrap();
+        assert_eq!(loaded.tasks, tasks, "この版は同じ予定を読み戻す");
+        assert!(loaded.dropped.is_empty());
+
+        // 1 回きりの予定が無くなれば、配列へ戻る。
+        store.save_schedules(&tasks[..1]).await.unwrap();
+        assert!(serde_json::from_str::<Vec<serde_json::Value>>(&raw(&dir)).is_ok());
+    }
+
+    /// 知らない版の形は読まない（読めたつもりで保存すると、知らない欄を落とす）。
+    #[tokio::test]
+    async fn an_unknown_schema_version_is_refused() {
+        let dir = TempDir::new("future");
+        let store = ConfigStore::new(&dir.0);
+        std::fs::write(dir.0.join(SCHEDULES_FILE), r#"{ "schemaVersion": 3, "tasks": [] }"#).unwrap();
+        assert!(store.load_schedules().await.is_err());
+
+        std::fs::write(dir.0.join(SCHEDULES_FILE), r#"{ "tasks": [] }"#).unwrap();
+        assert!(store.load_schedules().await.is_err(), "版の無いオブジェクトも読まない");
+
+        std::fs::write(dir.0.join(SCHEDULES_FILE), r#"{ "schemaVersion": 2 }"#).unwrap();
+        assert!(store.load_schedules().await.is_err(), "tasks の無いオブジェクトも読まない");
+    }
+
+    /// 壊れた 1 件だけを落として残りを開く規律は、オブジェクトの形でも同じ。
+    #[tokio::test]
+    async fn a_broken_row_is_dropped_in_the_wrapped_form_too() {
+        let dir = TempDir::new("broken-row");
+        let store = ConfigStore::new(&dir.0);
+        let good = serde_json::to_value(task("b", Recurrence::Once { at_ms: 5 })).unwrap();
+        let file = serde_json::json!({ "schemaVersion": 2, "tasks": [good, { "id": "x" }] });
+        std::fs::write(dir.0.join(SCHEDULES_FILE), file.to_string()).unwrap();
+
+        let loaded = store.load_schedules().await.unwrap();
+        assert_eq!(loaded.tasks.len(), 1);
+        assert_eq!(loaded.dropped.len(), 1);
     }
 }

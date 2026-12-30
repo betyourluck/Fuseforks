@@ -181,7 +181,7 @@ pub(super) async fn schedule_tick<Tz: chrono::TimeZone>(
     // **消化する予定時刻は判定から運ぶ。** 配送の時点で引き直すと、
     // 判定に使った時刻と消化に書く時刻が別物になる（tick の `now` は
     // 引数で受け取っており、実時計とは限らない）。
-    let mut candidates: Vec<(ScheduledTask, u64)> = Vec::new();
+    let mut candidates: Vec<(ScheduledTask, u64, Option<u64>)> = Vec::new();
 
     for task in tasks {
         match task.decide(&now) {
@@ -199,8 +199,21 @@ pub(super) async fn schedule_tick<Tz: chrono::TimeZone>(
             Tick::Fire { due_ms } => {
                 let running = shared.mailboxes.read().await.contains_key(&task.to);
                 if !running {
-                    // 停止中へは撒かない。消化して、会話ログへ 1 行だけ残す
-                    // （消化するのでログも 1 回だけになる）。
+                    // 停止中へは撒かない。
+                    // - 繰り返しの予定: 消化して、会話ログへ 1 行だけ残す（消化するのでログも 1 回だけ）
+                    // - 1 回きりの予定（Spec 92）: **消化しない**。次の回が無いので、消化すると
+                    //   走らないまま済みになる。起動した後の tick が遅れて発火する。
+                    //   知らせは予定時刻ごとに 1 行だけ（`held_notified`。プロセスの寿命）
+                    let hold = matches!(task.recurrence, crate::schedule::Recurrence::Once { .. });
+                    if hold
+                        && !runtime
+                            .held_notified
+                            .lock()
+                            .await
+                            .insert((task.id.clone(), due_ms))
+                    {
+                        continue;
+                    }
                     let name = {
                         let world = shared.world.read().await;
                         world
@@ -216,14 +229,25 @@ pub(super) async fn schedule_tick<Tz: chrono::TimeZone>(
                         .await
                         .language()
                         .unwrap_or(crate::world::Language::Ja);
-                    let text = match language {
-                        crate::world::Language::Ja => format!(
+                    let text = match (language, hold) {
+                        (crate::world::Language::Ja, false) => format!(
                             "{}（{name}）への予定「{}」を飛ばしました（停止中）",
                             task.to,
                             task.recurrence.label_ja()
                         ),
-                        crate::world::Language::En => format!(
+                        (crate::world::Language::En, false) => format!(
                             "Skipped the schedule \"{}\" for {} ({name}) — the agent is stopped",
+                            task.recurrence.label_en(),
+                            task.to,
+                        ),
+                        (crate::world::Language::Ja, true) => format!(
+                            "{}（{name}）への予定「{}」を保留しました（停止中。起動すると実行します）",
+                            task.to,
+                            task.recurrence.label_ja()
+                        ),
+                        (crate::world::Language::En, true) => format!(
+                            "Holding the schedule \"{}\" for {} ({name}) — the agent is stopped; \
+                             it runs once the agent starts",
                             task.recurrence.label_en(),
                             task.to,
                         ),
@@ -232,7 +256,9 @@ pub(super) async fn schedule_tick<Tz: chrono::TimeZone>(
                     shared
                         .record_open(AgentMessage::new(Endpoint::System, Endpoint::User, text, 0))
                         .await;
-                    consumed.push((task.id.clone(), due_ms));
+                    if !hold {
+                        consumed.push((task.id.clone(), due_ms));
+                    }
                     continue;
                 }
 
@@ -250,9 +276,12 @@ pub(super) async fn schedule_tick<Tz: chrono::TimeZone>(
                     continue;
                 }
 
+                // 1 回きりの予定が猶予を超えて遅れていたら、その遅れ（秒）。**判定から運ぶ** —
+                // 配送の時点で実時計から引き直すと、tick の `now` と別の値になる（消化の時刻と同じ理由）。
+                let late = task.late_by_secs(&now);
                 match task.probe {
                     // 前判定なし。従来どおり束ねる側へ回す。
-                    None => candidates.push((task, due_ms)),
+                    None => candidates.push((task, due_ms, late)),
                     // 前判定あり。**結末を待たずに消化して**切り離す
                     // （どの結末でも消化するので、待つ理由が無い）。
                     Some(_) => {
@@ -261,7 +290,7 @@ pub(super) async fn schedule_tick<Tz: chrono::TimeZone>(
                         let shared = Arc::clone(shared);
                         let runtime = Arc::clone(runtime);
                         tokio::spawn(async move {
-                            probe_and_deliver(&shared, &runtime, task).await;
+                            probe_and_deliver(&shared, &runtime, task, late).await;
                         });
                     }
                 }
@@ -302,7 +331,7 @@ pub(super) async fn schedule_tick<Tz: chrono::TimeZone>(
 async fn deliver_batch(
     shared: &Arc<Shared>,
     runtime: &ScheduleRuntime,
-    candidates: Vec<(ScheduledTask, u64)>,
+    candidates: Vec<(ScheduledTask, u64, Option<u64>)>,
     consumed: &mut Vec<(String, u64)>,
 ) {
     if candidates.is_empty() {
@@ -310,10 +339,10 @@ async fn deliver_batch(
     }
     // `fresh` で村全体を切り替えない（Spec 75 凍結 14）。会話は `deliver_scheduled` が
     // 予定ごとに決める — `fresh` は予定ごとに新しい会話・`continue` は開いている会話。
-    for (task, due_ms) in candidates {
+    for (task, due_ms, late) in candidates {
         // **消化するのは配送できたときだけ**（従来の規律を維持）。
         // 背圧で見送った回は消化せず、次の tick が拾い直す。
-        if deliver_scheduled(shared, runtime, &task, String::new()).await {
+        if deliver_scheduled(shared, runtime, &task, String::new(), late).await {
             consumed.push((task.id.clone(), due_ms));
         }
     }
@@ -338,6 +367,8 @@ async fn deliver_scheduled(
     runtime: &ScheduleRuntime,
     task: &ScheduledTask,
     appendix: String,
+    // 1 回きりの予定が猶予を超えて遅れて発火するときの遅れ（秒）。繰り返しの予定では常に `None`。
+    late_by_secs: Option<u64>,
 ) -> bool {
     // 参加者を数えるのは `summarizeAfter` の予定だけ（Spec 28 D7）。
     // **数えない因果では `None` を運ぶ** — 使わない集合を全因果で作ると、
@@ -354,16 +385,24 @@ async fn deliver_scheduled(
         .await
         .language()
         .unwrap_or(crate::world::Language::Ja);
+    // 遅れた 1 回きりの予定は、前置きに遅れを書く（Spec 92・`goal_contract` 2）。受け取った個体も、
+    // 会話ペインを見る利用者も、予定の時刻どおりではないと分かる。遅れていない発火と繰り返しの予定の
+    // 前置きは 1 バイトも変わらない。
+    let late_note = |language| {
+        late_by_secs.map(|secs| crate::schedule::late_label(secs, language))
+    };
     let base = match language {
         crate::world::Language::Ja => format!(
-            "【定期実行: {}】\n{}",
+            "【定期実行: {}{}】\n{}",
             task.recurrence.label_ja(),
+            late_note(language).map(|note| format!("（{note}）")).unwrap_or_default(),
             task.message
         ),
         // 【】は封筒と同じく両言語で共通（構造の印。Spec 35 D5 と同じ判断）。
         crate::world::Language::En => format!(
-            "【Scheduled run: {}】\n{}",
+            "【Scheduled run: {}{}】\n{}",
             task.recurrence.label_en(),
+            late_note(language).map(|note| format!(" ({note})")).unwrap_or_default(),
             task.message
         ),
     };
@@ -460,6 +499,9 @@ async fn deliver_scheduled(
     {
         Ok(()) => {
             shared.record(message, &session).await;
+            if let Some(secs) = late_by_secs {
+                note!("schedule once: schedule={} late_by={secs}", task.id);
+            }
             true
         }
         Err(err) => {
@@ -559,6 +601,7 @@ async fn probe_and_deliver(
     shared: &Arc<Shared>,
     runtime: &Arc<ScheduleRuntime>,
     task: ScheduledTask,
+    late_by_secs: Option<u64>,
 ) {
     let Some(probe) = task.probe.clone() else {
         return;
@@ -570,7 +613,7 @@ async fn probe_and_deliver(
         return;
     }
     // `fresh` の会話は `deliver_scheduled` が予定ごとに作る（Spec 75 凍結 14）。
-    deliver_scheduled(shared, runtime, &task, appendix).await;
+    deliver_scheduled(shared, runtime, &task, appendix, late_by_secs).await;
 }
 
 /// 前判定 1 本を走らせて結末と付記を返す。

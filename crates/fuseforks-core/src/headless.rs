@@ -26,7 +26,7 @@ use serde::Serialize;
 use crate::command::RunApproval;
 use crate::mcp::mcp_secret_key;
 use crate::model::{AgentId, CredentialSource};
-use crate::schedule::{Recurrence, ScheduledTask};
+use crate::schedule::ScheduledTask;
 use crate::schedule_probe::ScheduleProbe;
 use crate::secret::env_secret_name;
 use crate::world::{Language, World};
@@ -859,7 +859,7 @@ pub fn headless_preflight(
     //     予定が GUI で決めた時刻と違う時刻に発火する。bake.json が無い村では比べる相手が無いので出さない。
     let wall_clock = schedules
         .iter()
-        .any(|t| t.enabled && !matches!(t.recurrence, Recurrence::Interval { .. }));
+        .any(|t| t.enabled && t.recurrence.is_wall_clock());
     if view.mode == HeadlessMode::Serve
         && wall_clock
         && let Some(baked) = view.baked_time_zone
@@ -1663,7 +1663,10 @@ mod tests {
         paused.enabled = false;
         let mut interval = task("t3", "b");
         interval.recurrence = Recurrence::Interval { every_minutes: 5 };
-        assert!(headless_preflight(&world, &[paused, interval], &view).is_empty());
+        // 1 回きりの予定は UTC の時刻で持つので、時刻帯が違っても発火の時刻は変わらない（Spec 92）。
+        let mut once = task("t4", "b");
+        once.recurrence = Recurrence::Once { at_ms: 1_800_000_000_000 };
+        assert!(headless_preflight(&world, &[paused, interval, once], &view).is_empty());
         let mut ask = base.view(HeadlessMode::Ask, &yes_secret, &yes_probe);
         ask.process_time_zone = ProcessTimeZone::Named("Etc/UTC");
         ask.baked_time_zone = Some("Asia/Tokyo");
