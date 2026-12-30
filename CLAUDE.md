@@ -1000,7 +1000,8 @@ repos/betyourluck/winget-pkgs/git/refs/heads/master -f sha=<本家の先頭> -F 
 0.9.0 = PR #515305（2026-12-23 13:14 UTC 提出 = publish の 45 秒後。wingetcreate で通った。2026-12-23 14:19 UTC マージ = publish の 1 時間 6 分後。2026-12-24 に `winget search` が 0.9.0 を返すことを確認）/
 0.9.1 = PR #517867（2026-12-26 08:21 UTC 提出 = publish の 51 秒後。wingetcreate で通った。2026-12-26 15:55 UTC マージ = publish の 7 時間 35 分後）/
 0.9.2 = PR #518161（2026-12-26 16:47:58 UTC 提出 = publish の 37 秒後。wingetcreate で通った。2026-12-26 17:42 UTC マージ = publish の 55 分後。2026-12-27 に `winget search` が 0.9.2 を返すことを確認）/
-0.9.3 = PR #520230（2026-12-29 00:26:44 UTC 提出 = publish の 42 秒後。wingetcreate で通った。2026-12-29 01:21 UTC マージ = publish の 55 分後。同日 `winget search` が 0.9.3 を返し、開発機にも 0.9.3 が入っていることを確認）。** 所要を測れた update PR
+0.9.3 = PR #520230（2026-12-29 00:26:44 UTC 提出 = publish の 42 秒後。wingetcreate で通った。2026-12-29 01:21 UTC マージ = publish の 55 分後。同日 `winget search` が 0.9.3 を返し、開発機にも 0.9.3 が入っていることを確認）/
+0.9.4 = PR #522099（2026-12-30 14:39:57 UTC 提出 = publish の 50 秒後。wingetcreate で通った。マージ待ち）。** 所要を測れた update PR
 （0.1.12 / 0.2.0〜0.2.5 / 0.3.2〜0.3.7 / 0.4.0 / 0.5.0 / 0.6.0〜0.6.9 / 0.7.0〜0.7.9 / 0.8.0〜0.8.4 / 0.9.0〜0.9.3）は、**0.3.4 と 0.8.4 を除く全部が 46 分〜7 時間 35 分・
 中央値 1 時間前後、0.8.4 は 12 時間 1 分、0.3.4 だけ 29 時間**。自動検証は毎回 1 時間以内に終わり、幅を作っているのは人の承認の待ち。
 **古い版は壊れずに止まる**（エラーが出ないので気づく契機が無い）ので、
@@ -3348,6 +3349,10 @@ D5 の検査でボタンが死ぬ」と指摘したが、**承認待ちが出る
 テストも 3 通り書く理由が無い**（確かめられない項目を書かない = #68 の系譜）。
 
 ## 現在地（2026-12-30 更新）
+
+**同日 `v0.9.4` = `c923b92` を 4 経路で配った**（Spec 91 と、下の 12-30 の修正がすべて入った。タグ履歴が正。publish 14:39:07 UTC / winget PR #522099 / tap `8bd184b`）。
+**次の一手**: winget 0.9.4（PR #522099）のマージ確認 → タグ履歴と winget の節へ書き戻し / ランディングページに「止めて送る」を足すか（未決）/
+途中でやめた `rag` のツール行が `ok=true` と出る（未修正）/ 下の節の残り（6 欄のうち `sd` 以外の実機・2027-01-01 以降の `gemini-3.8-flash` の単価）。
 
 **次の依頼を処理している最中に、前の答えの「次の候補」が出るのを直した**（`failures.md` #169。次の版から。**同日、開発ビルドの実機で確認** —
 04:21 に `steer leftover:` の 4.6 秒後の `next steps: … outcome=stale count=3`）。
@@ -5997,6 +6002,16 @@ P4 は D12 どおり単独コミット = revert 単位が撤去に一致）。
   **タグは利用者、publish・winget・tap は Neo** — winget 0.7.3 = PR #491181（`gh repo sync` → `wingetcreate update … --out` で生成して確かめてから
   `wingetcreate submit --token`。`InstallerLocale` 無し・ProductCode は `{6A5AC8BF-…}`・`InstallerSha256` は Release の digest と一致。13:47:51 UTC 提出 =
   publish の 52 秒後。14:39:51 UTC マージ = publish の 53 分後）/ tap `e0ea261`（sha256 は Release API の `digest`）/ LP は `releases/latest` なので触らない
+- **`v0.9.4` = `c923b92`（2026-12-30 JST タグ。17 コミット・うちコードは 8 本 — [Spec 91](specs/91_hard-stop.md)（■ で生成中の呼び出しを切る・「止めて送る」）の P1・P2 /
+  次の依頼の処理中に前の答えの候補が出る件（#169・`95930d2`）/ 同梱ツールの省略できる欄の空の値（#170・`dc64867` / `b199d00`）/ `rag` の走査を ■ でやめる（`0e8fb7e`）/
+  `rag` が見出しを解析しなくてよいファイルで解析しない（`c923b92`））**。3 OS 緑（1 度目で通った）・アセット 7 件・publish 2026-12-30 14:39:07 UTC。
+  **タグの前に、手元の GUI 以外の全テスト（109 本の実行ファイル・1,951 本）と `test.yml`（3 OS）を回して緑を確かめた。** Docker の Linux では回していない（`test.yml` の Ubuntu が通った）。
+  ノートは英・中・日の 3 部（`extra/release/v0.9.4.md`。gitignore 済み）で、「利用者が負う条件」は、途中で止めた呼び出しの入力は見積もりで数える（出力は 0・提供元が生成を続けて課金しても見えない）/
+  「止めて送る」は転送で渡した仕事を止めない / 書き込む同梱ツールは走り終える / `rag` の結果が少し短くなることがある / 村は v0.9.3 でも開ける /
+  手で確かめたのは Windows で Claude と Gemini のモデルだけ。**今回はタグも Neo が打った**（利用者の指示「テストが緑ならタグ v0.9.4 を打って」）。ノート・publish・winget・tap も Neo —
+  winget 0.9.4 = PR #522099（`gh repo sync` → `wingetcreate update … --out` で生成して確かめてから `wingetcreate submit --token`。`InstallerLocale` 無し・ProductCode は `{DD4750E9-…}`・
+  `InstallerSha256` は Release の digest と一致。14:39:57 UTC 提出 = publish の 50 秒後）/ tap `8bd184b`（sha256 は Release API の `digest`）/ LP は `releases/latest` なので直接取得のリンクは触らない
+  （「止めて送る」をカードに足すかは未決）
 - **`v0.9.3` = `f29d249`（2026-12-29 JST タグ。35 コミット・うちコードは 13 本 — [Spec 89](specs/89_skill-multi-file-draft.md)（スキルを複数ファイルでまとめて作る）/
   [Spec 90](specs/90_next-step-suggestions.md)（次の候補）/ 日本語の太字の閉じ方（`b0e123a` / `88238d7`））**。3 OS 緑（1 度目で通った）・アセット 7 件・publish 2026-12-29 00:26:02 UTC。
   **タグの前に `test.yml`（3 OS）と Docker の Linux（1,928 本）を回して緑を確かめた。** ノートは英・中・日の 3 部（`extra/release/v0.9.3.md`。gitignore 済み）で、
