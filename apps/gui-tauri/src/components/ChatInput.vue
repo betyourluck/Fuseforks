@@ -88,6 +88,7 @@ import {
   type SlashTrigger,
 } from "../lib/skills";
 import { contextArc, contextPercent, contextRatio, contextTone } from "../lib/contextUsage";
+import { modEnterMode, offersStopAndSend } from "../lib/stopAndSend";
 import type { AgentId, Attachment } from "../types";
 
 const props = defineProps<{
@@ -122,6 +123,11 @@ const props = defineProps<{
   /** 宛先の直近の呼び出しの入力（`AgentSnapshot.lastPromptTokens`。輪の分子）。 */
   lastPromptTokens?: number | null;
   /**
+   * 宛先がいまターンを処理中か（Spec 91 D3）。真のときだけ「止めて送る」を出す。
+   * 判定は会話ペインの側（`state.typing`）— 入力欄は IPC を呼ばない。
+   */
+  targetBusy?: boolean;
+  /**
    * 送信の実体。**成否を返す**（Spec 58 D3）。
    *
    * イベント（`emit`）ではなく関数で受けるのは、入力欄が結果を知る必要があるから —
@@ -139,6 +145,8 @@ const props = defineProps<{
      * （残りがスキルの本文の `$ARGUMENTS` へ入る）。
      */
     skill: string | null,
+    /** 「止めて送る」（Spec 91 D3）。真なら、宛先の今のターンを止めてから次のターンとして送る。 */
+    stopFirst: boolean,
   ) => Promise<boolean>;
 }>();
 
@@ -207,6 +215,11 @@ const canSend = computed(
     !props.disabled &&
     !converting.value &&
     attachmentsOver.value === null,
+);
+
+/** 「止めて送る」を出すか（Spec 91 D3）。規則は `lib/stopAndSend.ts` の 1 実装。 */
+const offersStop = computed(() =>
+  offersStopAndSend({ canSend: canSend.value, targetBusy: props.targetBusy ?? false }),
 );
 
 /** チップに出すサイズ表記。 */
@@ -637,7 +650,7 @@ function autoGrow(): void {
  * コアが参照を拒む経路（`INVALID_QUOTE`）ができたので、拒まれたときに書いた依頼文ごと
  * 失わせない。待っている間に打たれたものは上書きしない。
  */
-async function send(): Promise<void> {
+async function send(stopFirst = false): Promise<void> {
   if (!canSend.value) return;
   const failed = { text: text.value, attachments: attachments.value, quotes: quotes.value };
   text.value = "";
@@ -659,6 +672,7 @@ async function send(): Promise<void> {
     failed.quotes.map((chip) => chip.id),
     refIds,
     invoked?.skill ?? null,
+    stopFirst,
   );
   if (ok) {
     // 送れた発話のサムネイルは要らない。待っている間に足したチップの分は残す（Spec 77 #20b）。
@@ -705,6 +719,21 @@ function onEnter(event: KeyboardEvent): void {
   }
   event.preventDefault();
   void send();
+}
+
+/**
+ * Mod+Enter（Spec 91 D3 —「止めて送る」）。**順は Enter と同じ**: IME の変換 → 補完の候補 → 送信。
+ * 宛先が処理中でなければ、ふつうの送信と同じ（`modEnterMode`）。
+ */
+function onModEnter(event: KeyboardEvent): void {
+  if (event.isComposing) return;
+  if (popupCaptures.value) {
+    event.preventDefault();
+    confirmSelected();
+    return;
+  }
+  event.preventDefault();
+  void send(modEnterMode(props.targetBusy ?? false) === "stopAndSend");
 }
 
 /** 失敗の種別 → 辞書キー。生の例外文字列は画面に出さない。 */
@@ -1205,12 +1234,18 @@ defineExpose({ fill, addAttachmentRef, hasDraft });
         data-chat-input
 
         class="selectable block w-full resize-none bg-transparent py-2.5 pr-12 pl-11 text-[12px] leading-relaxed text-ink outline-none placeholder:text-ink-dim disabled:cursor-not-allowed"
-        :style="{ maxHeight: `${MAX_HEIGHT_PX}px`, overflowY: 'auto' }"
+        :style="{
+          maxHeight: `${MAX_HEIGHT_PX}px`,
+          overflowY: 'auto',
+          paddingRight: offersStop ? '5.25rem' : undefined,
+        }"
         @input="autoGrow(); refreshTrigger()"
         @click="refreshTrigger"
         @keyup="refreshTrigger"
         @blur="closeCompletion"
         @keydown.enter.exact="onEnter"
+        @keydown.enter.ctrl.exact="onModEnter"
+        @keydown.enter.meta.exact="onModEnter"
         @keydown.down.exact="moveSelection(1, $event)"
         @keydown.up.exact="moveSelection(-1, $event)"
         @keydown.esc="onEscape"
@@ -1262,6 +1297,34 @@ defineExpose({ fill, addAttachmentRef, hasDraft });
 
            複数行へ伸びたときは下端に寄る — 伸びる方向は下なので、
            **書いている行の隣にボタンが残る**（中央に置くと文章の途中を指す）。 -->
+      <!-- 止めて送る（Spec 91 D3）。宛先が処理中で、送れる下書きがあるときだけ、送信の左に出す。
+           今のターンを止めてから、この文を次のターンとして送る。色は警告の側 — 走っている仕事を捨てる操作。 -->
+      <button
+        v-if="offersStop"
+        type="button"
+        data-stop-and-send
+        :aria-label="$t('chatInput.stopAndSend')"
+        :title="$t('chatInput.stopAndSendTitle')"
+        class="absolute right-11 bottom-1 grid size-8 place-items-center rounded-lg text-warn ring-1 ring-warn/50 transition hover:bg-warn/15"
+        @click="send(true)"
+      >
+        <!-- ■ と ↵ -->
+        <svg
+          viewBox="0 0 24 24"
+          class="size-4"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <rect x="3" y="4" width="7" height="7" rx="1" fill="currentColor" stroke="none" />
+          <path d="M12 14 8 18l4 4" />
+          <path d="M21 5v9a4 4 0 0 1-4 4H8" />
+        </svg>
+      </button>
+
       <button
         v-show="text.trim() || attachments.length || quotes.length"
         type="button"
@@ -1269,7 +1332,7 @@ defineExpose({ fill, addAttachmentRef, hasDraft });
         :aria-label="$t('chatInput.send')"
         :title="canSend ? $t('chatInput.sendEnter') : (blockedReason ?? $t('chatInput.cannotSend'))"
         class="absolute right-2 bottom-1 grid size-8 place-items-center rounded-lg bg-accent text-surface-0 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
-        @click="send"
+        @click="send()"
       >
         <!-- ↵ -->
         <svg

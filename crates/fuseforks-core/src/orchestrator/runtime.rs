@@ -163,7 +163,14 @@ impl Orchestrator {
             turns.get(id).map(Arc::clone)
         };
         let Some(handle) = handle else { return };
+        Self::cancel_turn(id, &handle);
+    }
 
+    /// ターン 1 本のトークンを立てる（[`Self::interrupt_turn`] と「止めて送る」が共有する 1 実装）。
+    ///
+    /// **ハンドルを受け取る** — 個体の id から引き直すと、引くまでの間にターンが入れ替わっていたとき
+    /// 別のターンを止める（「止めて送る」は差し込み口を封じたのと同じターンを止める必要がある）。
+    fn cancel_turn(id: &AgentId, handle: &super::TurnHandle) {
         // 計測の起点は最初の要求。連打で上書きすると「要求から N 秒」が縮んで、
         // 検知の遅さ（Notes 2 の判断材料）が実際より小さく記録される。
         {
@@ -389,6 +396,52 @@ impl Orchestrator {
         attachment_refs: &[String],
         skill: Option<&str>,
     ) -> CoreResult<()> {
+        self.send_user_message_inner(to, content, co_recipients, uploads, quote_ids, attachment_refs, skill, false)
+            .await
+    }
+
+    /// **止めて送る**（Spec 91 D3・`hard_stop` 9）。宛先が処理中なら今のターンを止め、発話を**次のターン**として送る。
+    ///
+    /// 引数と検査は [`Self::send_user_message_with_skill`] と同じ（同じ本体を通る）。違いは記録の後の 1 段だけ:
+    ///
+    /// 1. 送信の検査と受信箱の枠の確保（ここまでで断ったら、**何も止めない** — 送れなかったのにターンだけ失わない）
+    /// 2. 今のターンの差し込み口を封じる（[`super::steer::SteerSlot::seal`]。先にふつうに送って待っている発話は
+    ///    抜かない — ターンの終わりに `agent_loop` が回収し、残りとして先に走る）
+    /// 3. トークンを立てる（■ と同じ範囲 = 宛先の今のターンと、そこから頼まれた子・承認済みの波）
+    /// 4. 発話を受信箱へ入れる（差し込みには入らない。止まったターンの次のターンになり、予算も図の根も新しい）
+    ///
+    /// 宛先が処理中でなければ、ふつうの送信と同じ。
+    ///
+    /// # Errors
+    /// [`Self::send_user_message_with_skill`] と同じ。
+    #[allow(clippy::too_many_arguments)]
+    pub async fn stop_and_send_user_message(
+        &self,
+        to: &AgentId,
+        content: &str,
+        co_recipients: &[AgentId],
+        uploads: Vec<AttachmentUpload>,
+        quote_ids: &[String],
+        attachment_refs: &[String],
+        skill: Option<&str>,
+    ) -> CoreResult<()> {
+        self.send_user_message_inner(to, content, co_recipients, uploads, quote_ids, attachment_refs, skill, true)
+            .await
+    }
+
+    /// 送信の本体。`stop_first` が真なら「止めて送る」。
+    #[allow(clippy::too_many_arguments)]
+    async fn send_user_message_inner(
+        &self,
+        to: &AgentId,
+        content: &str,
+        co_recipients: &[AgentId],
+        uploads: Vec<AttachmentUpload>,
+        quote_ids: &[String],
+        attachment_refs: &[String],
+        skill: Option<&str>,
+        stop_first: bool,
+    ) -> CoreResult<()> {
         use crate::attachment::{ATTACHMENT_MAX_MESSAGE_BYTES, ATTACHMENT_MAX_PER_MESSAGE};
 
         // **参照が無ければリングを 1 回も読まない** — 使わない村の経路を変えない。
@@ -505,7 +558,32 @@ impl Orchestrator {
         // （Spec 84・`steering_contract` 凍結 2）。**記録の後・受信箱へ送る前の 1 回だけ判定する** —
         // 会話は記録に使ったのと同じ `session`。入れば受信箱へは送らず、取った枠は落とす（枠は戻る）。
         // 新しい根（予算・因果）も作らない — 払うのは今のターンの財布。
-        let steered = {
+        //
+        // **「止めて送る」は差し込まない**（Spec 91・`hard_stop` 9）。口を封じてからトークンを立てる —
+        // 封じるのと止めるのは同じハンドル（同じターン）に対して行う。ここまで来たら検査は全部通っている。
+        let steered = if stop_first {
+            let handle = self.shared.turns.lock().await.get(to).map(Arc::clone);
+            let stopped = handle.is_some();
+            if let Some(handle) = handle {
+                if let Some(slot) = &handle.steer {
+                    slot.seal();
+                }
+                Self::cancel_turn(to, &handle);
+            }
+            // この個体を進行役とする承認済みの波の実行者も切る（■ と同じ範囲。Spec 43 凍結 5）。
+            for (agent, token) in self.shared.wave_runs.lock().await.values() {
+                if agent == to {
+                    token.cancel();
+                }
+            }
+            // 本文は書かない。ふつうの送信では 1 行も出ない。
+            note!(
+                "stop and send: agent={to} stopped={} session={}",
+                if stopped { "yes" } else { "no" },
+                session.label(),
+            );
+            false
+        } else {
             let turns = self.shared.turns.lock().await;
             turns
                 .get(to)

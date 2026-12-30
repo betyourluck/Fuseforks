@@ -248,6 +248,13 @@ pub struct StatsReport {
     /// 呼び出し側が [`aggregate_next_steps`] で埋める。
     #[serde(default)]
     pub next_steps: AssistStatsReport,
+    /// スコープの中で、**払いを見積もった呼び出しの数**（Spec 91・`hard_stop` 7。`TurnRecord.estimated_calls` の和）。
+    ///
+    /// 打ち切り（■）で往復の最中に落とした呼び出しは応答が無いので、入力を見積もって `totals` に入れてある
+    /// （出力は 0）。1 以上なら、`totals` の入力はそのぶん実測ではない — 画面は合計の下に 1 行で知らせる。
+    /// 期間で落としたターンは数えない（`totals` と同じ範囲）。
+    #[serde(default)]
+    pub estimated_calls: u64,
 }
 
 /// ターンではない呼び出し（AI 下書き補助・次の候補）の 1 行（テンプレートのモデル別）。`slice.turns` は **LLM 呼び出しの回数**。
@@ -575,6 +582,7 @@ pub fn aggregate(
         cost: None,
         assist: AssistStatsReport::default(),
         next_steps: AssistStatsReport::default(),
+        estimated_calls: ordered.iter().map(|(_, t)| u64::from(t.estimated_calls)).sum(),
     }
 }
 
@@ -677,6 +685,30 @@ mod tests {
         StatsScope::Session {
             session_id: "s1".into(),
         }
+    }
+
+    /// 見積もりの呼び出しは、スコープの中のターンの和（Spec 91）。期間で落としたターンは数えない。
+    #[test]
+    fn estimated_calls_are_summed_over_the_turns_in_scope() {
+        let mut cut = turn("a", 10, 500, 0, 0, TurnStop::Interrupted);
+        cut.estimated_calls = 1;
+        let mut cut_twice = turn("b", 20, 800, 0, 0, TurnStop::Interrupted);
+        cut_twice.estimated_calls = 2;
+        let plain = turn("a", 30, 100, 0, 10, TurnStop::Completed);
+        let turns = [("s1".to_owned(), cut), ("s1".to_owned(), cut_twice), ("s1".to_owned(), plain)];
+        let report = aggregate(&turns, &[session("s1", None)], scope_s());
+        assert_eq!(report.estimated_calls, 3);
+
+        // 期間の外のターンは `totals` にも入らないので、ここにも数えない。
+        let scoped = aggregate(
+            &turns,
+            &[session("s1", None)],
+            StatsScope::All { period: Some(StatsPeriod { since_ms: 15, until_ms: 100 }) },
+        );
+        assert_eq!(scoped.estimated_calls, 2, "ts=10 のターンは期間の外");
+
+        let none = aggregate(&turns[2..], &[session("s1", None)], scope_s());
+        assert_eq!(none.estimated_calls, 0);
     }
 
     /// 実効の重みは `budget.rs` の 1 実装と一致し、`reasoning` で二重に足さない。

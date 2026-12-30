@@ -87,6 +87,7 @@ export const SHORTCUT_SECTIONS: readonly ShortcutSection[] = [
     id: "chatInput",
     items: [
       { id: "send", keys: [["Enter"]] },
+      { id: "stopAndSend", keys: [["Mod", "Enter"]] },
       { id: "newline", keys: [["Shift", "Enter"]] },
       { id: "pasteImage", keys: [["Mod", "V"]] },
       { id: "completePath", keys: [["@"]] },

@@ -966,6 +966,11 @@ export const sendUserMessage = (
    * `content` は `/名前` を外した残り（スキルの本文の `$ARGUMENTS` へ入る）。
    */
   skill?: string,
+  /**
+   * 「止めて送る」（Spec 91 D3）。真なら、宛先が処理中のとき今のターンを止め、この発話を次のターンとして送る
+   * （今のターンへは差し込まない）。検査に落ちたら何も止めずに断る。処理中でなければふつうの送信と同じ。
+   */
+  stopFirst?: boolean,
 ) =>
   call<void>("send_user_message", {
     agentId,
@@ -975,6 +980,7 @@ export const sendUserMessage = (
     quoteIds,
     attachmentRefs,
     skill,
+    stopFirst,
   });
 
 /**

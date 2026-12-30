@@ -1803,6 +1803,11 @@ export interface StatsReport {
   assist: AssistStatsReport;
   /** 次の候補の使用量（Spec 90）。扱いは `assist` と同じ（`totals` に入らず、金額には入る）。 */
   nextSteps: AssistStatsReport;
+  /**
+   * スコープの中で、払いを見積もった呼び出しの数（Spec 91）。途中で止めた呼び出しは応答が無いので、
+   * 入力を見積もって `totals` に入れてある（出力は 0）。旧い版のコアは返さない。
+   */
+  estimatedCalls?: number;
 }
 
 /** 次の候補の直近の結末（`next_steps::NextStepsStatus`。Spec 90 D8）。 */

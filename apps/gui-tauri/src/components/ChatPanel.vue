@@ -678,12 +678,22 @@ watch(
  * 送ると、送った発話も相手の入力中も答えも黙って隠れていた。宛先は送る前に控える
  * （待っている間に一覧の選択が変わっても、送った相手で判定する）。
  */
+/**
+ * 宛先がいまターンを処理中か（Spec 91 D3 —「止めて送る」を出す条件）。**開いている会話で絞らない** —
+ * 止めるのは宛先の今のターンで、別の会話のターンでも止まる（■ と同じ）。
+ */
+const targetBusy = computed(() => {
+  const to = state.selectedAgentId;
+  return !!to && !!state.typing[to];
+});
+
 async function send(
   content: string,
   attachments: PendingAttachment[],
   quoteIds: string[],
   attachmentRefs: string[],
   skill: string | null,
+  stopFirst = false,
 ): Promise<boolean> {
   const to = state.selectedAgentId;
   if (!canSend.value || !to) return false;
@@ -699,6 +709,7 @@ async function send(
     attachmentRefs,
     // `/名前` で呼んだスキル（Spec 83）。名前だけ — 本文はコアが読む。
     skill ?? undefined,
+    stopFirst,
   );
   if (ok) filterAgentId.value = filterAfterSend(filterAgentId.value, to);
   return ok;
@@ -2137,6 +2148,7 @@ async function newChat(): Promise<void> {
       :can-clear="timeline.length > 0"
       :context-length="targetTemplate?.contextLength ?? null"
       :last-prompt-tokens="targetAgent?.lastPromptTokens ?? null"
+      :target-busy="targetBusy"
       :submit="send"
       @clear-view="clearChatView"
     />

@@ -202,6 +202,7 @@
         "selectAgent": "向上或向下移动仆从的选择（在对话输入框和列表筛选框中也有效；筛选时只在匹配的仆从之间移动）",
         "searchChat": "搜索对话（对话面板可见时）",
         "send": "发送",
+        "stopAndSend": "先停止当前处理再发送（收件方正在处理时；否则与普通发送相同）",
         "newline": "换行",
         "pasteImage": "粘贴图片即可添加附件",
         "completePath": "补全工作文件夹中的文件路径",
@@ -580,6 +581,8 @@
     "send": "发送",
     "sendEnter": "发送（Enter）",
     "cannotSend": "无法发送",
+    "stopAndSend": "停止并发送",
+    "stopAndSendTitle": "停止当前处理，并把这段文字作为下一个请求发送（Ctrl+Enter / ⌘+Enter）。被停止的调用仍会消耗输入的令牌",
     "hint": "Enter 发送 / Shift+Enter 换行",
     "attach": "添加附件（图片、音频、视频、PDF，最多 5 个；也可直接粘贴）",
     "attachNote": "此附件只在本回合发送给模型。从下一回合起模型将看不到它（界面上仍会保留）。",
@@ -1821,6 +1824,7 @@
     "historyHeading": "最近使用"
   },
   "stats": {
+    "estimatedCalls": "其中 {count} 次调用的输入为估算值（中途停止的调用，不计输出）",
     "title": "统计",
     "unitNote": "单位为 token，不换算为货币（有效 = 未缓存 ×1 + 已缓存 ×0.1 + 输出 ×4）",
     "backToVillage": "返回村庄",

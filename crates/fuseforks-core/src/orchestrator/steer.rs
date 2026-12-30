@@ -75,6 +75,15 @@ impl SteerSlot {
         self.lock().taken.clone()
     }
 
+    /// 口を**封じる**（Spec 91・`hard_stop` 9 —「止めて送る」）。以後の発話は入らない。
+    ///
+    /// **まだ取り込まれていない発話は抜かない。** [`Self::close`] は中身を抜いて返すので、ここで呼ぶと、
+    /// 先にふつうに送って待っていた発話が消える。封じた後の発話は、ターンの終わりに `agent_loop` が
+    /// [`Self::close`] で回収し、残りとして先に走る（届いた順を保つ）。冪等。
+    pub(super) fn seal(&self) {
+        self.lock().closed = true;
+    }
+
     /// 口を閉じ、取り込まれなかった発話を返す（ターンの終わり）。冪等。
     pub(super) fn close(&self) -> Vec<AgentMessage> {
         let mut state = self.lock();
@@ -130,6 +139,16 @@ mod tests {
         assert!(!slot.offer(&message("after"), "s1"), "閉じた後の発話は受信箱へ");
         assert!(slot.close().is_empty(), "閉じるのは冪等");
         assert!(slot.take().is_empty());
+    }
+
+    #[test]
+    fn sealing_keeps_what_is_waiting_and_takes_nothing_more() {
+        let slot = SteerSlot::new("s1");
+        assert!(slot.offer(&message("waiting"), "s1"));
+        slot.seal();
+        assert!(!slot.offer(&message("after"), "s1"), "封じた後の発話は受信箱へ");
+        slot.seal();
+        assert_eq!(texts(&slot.close()), ["waiting"], "待っていた発話は残り、ターンの終わりに回収される");
     }
 
     #[test]

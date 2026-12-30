@@ -398,6 +398,16 @@ const totals = computed(() => report.value?.totals ?? null);
           </div>
         </div>
 
+        <!-- 見積もりの呼び出し（Spec 91）。途中で止めた呼び出しは応答が無いので、入力を見積もって合計に
+             入れてある。1 回以上あるときだけ出す。 -->
+        <p
+          v-if="(report.estimatedCalls ?? 0) > 0"
+          class="-mt-2 mb-4 text-[11px] text-ink-dim"
+          data-estimated-calls
+        >
+          {{ t("stats.estimatedCalls", { count: exactNumber(report.estimatedCalls ?? 0) }) }}
+        </p>
+
         <!-- 時系列（session のみ）: ターンごとの実効トークン。 -->
         <div v-if="report.series" class="mb-4 rounded border border-line bg-surface-1 p-3">
           <div class="mb-1 flex items-baseline justify-between text-xs text-ink-dim">

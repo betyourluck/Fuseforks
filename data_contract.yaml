@@ -4670,6 +4670,18 @@ entities:
       (g) **見せ方**: 打ち切りの System 行は変えない。統計画面は、合計の下に「うち N 回の呼び出しは入力の見積もり
           (途中で止めた呼び出し)」を、N が 1 以上のときだけ出す。集計の欄 (StatsReport.estimatedCalls) と画面は
           P2 で入れる — P1 が持つのは記録の欄 (TurnRecord.estimatedCalls) まで
+    p2_decisions: |
+      2026-12-30 P2。
+      (a) コアの口は Orchestrator::stop_and_send_user_message。送信の本体 (send_user_message_inner) を
+          ふつうの送信と共有し、違いは記録の後の 1 段だけ (不変条件 9 の順)。**封じるのと止めるのは同じ
+          TurnHandle に対して行う** (id から引き直さない)
+      (b) SteerSlot::seal = closed を立てるだけ。pending は agent_loop の close が回収する
+      (c) StatsReport.estimatedCalls (u64・serde(default)) = スコープの中の TurnRecord.estimatedCalls の和。
+          期間で落としたターンは数えない (totals と同じ範囲)
+      (d) IPC send_user_message に stopFirst (省略 = ふつうの送信)。画面の規則は lib/stopAndSend.ts の 1 実装
+          (ボタンを出す条件 = 送れる下書きがあり宛先が処理中 / Mod+Enter = 処理中なら止めて送る・でなければ送信)。
+          Enter と同じ順で IME の変換 → 補完の候補 → 送信
+      (e) 計器 `stop and send: agent= stopped=yes|no session=` (本文は書かない)
     measured: |
       2026-12-30 P0。使い捨ての probe (数字を写して消した)。
       (a) ループバックの HTTP/1.1 スタブ・5 回: 使い回しの接続に乗った要求の future を落とすと、スタブの側の

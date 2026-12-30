@@ -1243,6 +1243,9 @@ pub async fn send_user_message(
     // 入力欄の `/名前` で呼んだスキル（Spec 83）。**名前だけ**を受け取り、本文はコアが読む。
     // `content` は `/名前` を外した残り（本文の `$ARGUMENTS` へ入る）。
     skill: Option<String>,
+    // 「止めて送る」（Spec 91 D3）。真なら、宛先の今のターンを止めてから次のターンとして送る。
+    // 検査は同じ本体を通り、落ちたら何も止めない。省略はふつうの送信。
+    stop_first: Option<bool>,
 ) -> CoreResult<()> {
     // 添付は base64 で届く（Spec 23）。復号はここで 1 回、検証と保存はコアが行う。
     let mut uploads = Vec::new();
@@ -1258,18 +1261,35 @@ pub async fn send_user_message(
             bytes,
         });
     }
-    state
-        .host.orchestrator
-        .send_user_message_with_skill(
-            &agent_id,
-            &content,
-            co_recipients.as_deref().unwrap_or(&[]),
-            uploads,
-            quote_ids.as_deref().unwrap_or(&[]),
-            attachment_refs.as_deref().unwrap_or(&[]),
-            skill.as_deref(),
-        )
-        .await
+    let orchestrator = &state.host.orchestrator;
+    let co_recipients = co_recipients.as_deref().unwrap_or(&[]);
+    let quote_ids = quote_ids.as_deref().unwrap_or(&[]);
+    let attachment_refs = attachment_refs.as_deref().unwrap_or(&[]);
+    if stop_first.unwrap_or(false) {
+        orchestrator
+            .stop_and_send_user_message(
+                &agent_id,
+                &content,
+                co_recipients,
+                uploads,
+                quote_ids,
+                attachment_refs,
+                skill.as_deref(),
+            )
+            .await
+    } else {
+        orchestrator
+            .send_user_message_with_skill(
+                &agent_id,
+                &content,
+                co_recipients,
+                uploads,
+                quote_ids,
+                attachment_refs,
+                skill.as_deref(),
+            )
+            .await
+    }
 }
 
 // ---- スキル（Spec 83・skills_contract） -------------------------------------

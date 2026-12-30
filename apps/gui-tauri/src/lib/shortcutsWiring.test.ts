@@ -74,6 +74,11 @@ const EVIDENCE: Record<string, readonly Evidence[]> = {
     { file: CHAT_INPUT, text: '@keydown.enter.exact="onEnter"' },
     { file: CHAT_INPUT, text: "void send();" },
   ],
+  stopAndSend: [
+    { file: CHAT_INPUT, text: '@keydown.enter.ctrl.exact="onModEnter"' },
+    { file: CHAT_INPUT, text: '@keydown.enter.meta.exact="onModEnter"' },
+    { file: CHAT_INPUT, text: 'void send(modEnterMode(props.targetBusy ?? false) === "stopAndSend");' },
+  ],
   // `.exact` なので Shift+Enter は送信に拾われず、textarea の改行になる。
   newline: [{ file: CHAT_INPUT, text: '@keydown.enter.exact="onEnter"' }],
   pasteImage: [

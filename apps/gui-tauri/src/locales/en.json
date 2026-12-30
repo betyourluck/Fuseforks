@@ -202,6 +202,7 @@
         "selectAgent": "Move the servant selection up or down (also works in the chat input and the list filter; while filtering, only matching servants)",
         "searchChat": "Search the chat (when the chat pane is visible)",
         "send": "Send",
+        "stopAndSend": "Stop the current turn, then send (when the recipient is busy; otherwise an ordinary send)",
         "newline": "Insert a line break",
         "pasteImage": "Pasting an image attaches it",
         "completePath": "Complete a file path in the working folder",
@@ -580,6 +581,8 @@
     "send": "Send",
     "sendEnter": "Send (Enter)",
     "cannotSend": "Cannot send",
+    "stopAndSend": "Stop and send",
+    "stopAndSendTitle": "Stops the current turn and sends this as the next request (Ctrl+Enter / ⌘+Enter). The input tokens of the stopped call are still spent",
     "hint": "Enter to send / Shift+Enter for a new line",
     "attach": "Attach files (image, audio, video, PDF — up to 5; paste also works)",
     "attachNote": "This attachment is sent to the model for this turn only. From the next turn on, the model cannot see it (it stays visible here).",
@@ -1821,6 +1824,7 @@
     "historyHeading": "Recently used"
   },
   "stats": {
+    "estimatedCalls": "{count} of these calls have estimated input (calls stopped in flight; their output is not counted)",
     "title": "Stats",
     "unitNote": "Units are tokens; nothing is converted to currency (effective = uncached ×1 + cached ×0.1 + output ×4)",
     "backToVillage": "Back to the village",
