@@ -742,16 +742,24 @@ impl Orchestrator {
             }
         };
 
-        let budget = new_root_budget(&self.shared).await;
+        // 止まったターンの控え（Spec 80 凍結 4）。図の由来と、数えていた目標（Spec 92）を引く。
+        let stopped = self.shared.approval_stopped_link(id, session.label());
+        // 予算の根は新しく作る。止まったターンが目標に数えていたら、続きも同じ目標に数える
+        // （契約 11。人の操作なので目標の門では止めない）。
+        let budget = super::goals::root_budget_for(
+            &self.shared,
+            stopped.as_ref().and_then(|link| link.goal.as_deref()),
+            "-",
+            super::goals::GoalRoot::Resume,
+        )
+        .await
+        .unwrap_or(None);
         // 図の由来（Spec 80 凍結 3・4）。止まったターンの控えがあれば、その根の子（`via = resume`）。
         // 予算の根は上で新しく作ったが、図の上では止まる前の依頼の続き。控えが無い（画面を迂回した
         // 呼び出し）ときは図の根。
-        let origin = self
-            .shared
-            .approval_stopped_link(id, session.label())
-            .map_or(crate::causal::Origin::Root, |link| {
-                crate::causal::Origin::child(link, crate::causal::TurnVia::Resume)
-            });
+        let origin = stopped.map_or(crate::causal::Origin::Root, |link| {
+            crate::causal::Origin::child(link, crate::causal::TurnVia::Resume)
+        });
         let ceiling = budget.as_ref().map_or_else(
             || "-".to_owned(),
             |pool| pool.ceiling_effective().to_string(),

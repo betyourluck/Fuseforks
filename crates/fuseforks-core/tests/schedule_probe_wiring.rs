@@ -187,6 +187,7 @@ async fn with_probe(
                 summarize_after: false,
                 acceptance: None,
                 auto_approve_plans: false,
+                goal_id: None,
             },
         )
         .await
@@ -520,6 +521,7 @@ async fn summarize_after_folds_only_the_agents_in_the_causality() {
                 summarize_after: true,
                 acceptance: None,
                 auto_approve_plans: false,
+                goal_id: None,
             },
         )
         .await

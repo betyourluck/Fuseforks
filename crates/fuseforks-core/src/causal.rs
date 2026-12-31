@@ -94,6 +94,11 @@ pub struct TurnLink {
     pub root: String,
     /// 送り手のターンの id（その受信の `AgentMessage.id`）。
     pub turn: String,
+    /// 送り手のターンが数えていた目標（Spec 92）。目標に結び付かない因果は `None`。
+    ///
+    /// 続きの経路は新しい財布を作るので、同じ目標に数えるにはここで運ぶしかない
+    /// （ターンの中では財布 `BudgetPool::goal_id` が持つ。ターンが終わると財布は落ちる）。
+    pub goal: Option<String>,
 }
 
 /// ツールの呼び出しが生んだ子のターンの id を集める器（凍結 6）。
@@ -646,6 +651,7 @@ mod tests {
             link: TurnLink {
                 root: "r".to_owned(),
                 turn: "t".to_owned(),
+                goal: None,
             },
             spawned: Some(Arc::new(Mutex::new(Vec::new()))),
         };

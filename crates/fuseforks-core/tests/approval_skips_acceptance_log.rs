@@ -168,6 +168,7 @@ async fn an_approval_stop_skips_the_acceptance_and_does_not_redeliver() {
                 summarize_after: true,
                 acceptance: Some(mismatching_acceptance()),
                 auto_approve_plans: false,
+                goal_id: None,
             },
         )
         .await

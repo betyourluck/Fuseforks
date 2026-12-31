@@ -182,6 +182,7 @@ async fn fire_with_acceptance(
                 summarize_after,
                 acceptance: Some(acceptance),
                 auto_approve_plans: false,
+                goal_id: None,
             },
         )
         .await
@@ -326,6 +327,7 @@ async fn an_unapproved_acceptance_does_not_redeliver() {
                 summarize_after: false,
                 acceptance: Some(echo_acceptance("OK", "OK", 5)),
                 auto_approve_plans: false,
+                goal_id: None,
             },
         )
         .await

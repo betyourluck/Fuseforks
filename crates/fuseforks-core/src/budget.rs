@@ -153,7 +153,6 @@ pub fn normalized_usage(reported: &Usage, sent_utf8_len: usize, received_utf8_le
 /// 波が N 体へ撒くと残額 1 でも N 体が同時に通る —
 /// 上限は「同時に飛ぶ本数 × その時いちばん大きい 1 呼び出しの実費」。
 /// 因果が 1 本のときだけ「1 呼び出し分」に縮む。
-#[derive(Debug)]
 pub struct BudgetPool {
     /// 天井（milli）。`spent_effective` の計算にも使う不変値。
     ceiling_milli: u64,
@@ -161,6 +160,40 @@ pub struct BudgetPool {
     remaining_milli: AtomicU64,
     /// 尽きの初回観測フラグ（`note_exhausted` の CAS 対象）。
     exhausted: AtomicBool,
+    /// 最後の参照が落ちたときに 1 回だけ呼ぶ精算（Spec 92 — 目標の累計）。
+    ///
+    /// 因果内の全配送が同じ `Arc<BudgetPool>` を持つので、`Drop` は「その因果を誰も走らせていない」
+    /// 時点に当たる（転送先・波・後判定の再依頼が終わった後。根のターンの終わりではない）。
+    /// 予算の判定には一切関与しない。`None` が既定で、目標に結び付かない因果は何も呼ばない。
+    settlement: Option<Settlement>,
+}
+
+/// 財布を誰も持たなくなったときの精算（Spec 92）。
+pub struct Settlement {
+    /// 数える相手（目標の id）。続きの根が同じ目標を引くのにも使う。
+    pub goal_id: String,
+    /// 使った実効トークンを受け取る。`Drop` の中で呼ぶので、**待たない・ロックを取らない**こと
+    /// （チャンネルへ送るだけにする）。
+    pub on_drop: Box<dyn FnOnce(u64) + Send + Sync>,
+}
+
+impl std::fmt::Debug for BudgetPool {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BudgetPool")
+            .field("ceiling_milli", &self.ceiling_milli)
+            .field("remaining_milli", &self.remaining_milli)
+            .field("exhausted", &self.exhausted)
+            .field("goal_id", &self.goal_id())
+            .finish()
+    }
+}
+
+impl Drop for BudgetPool {
+    fn drop(&mut self) {
+        if let Some(settlement) = self.settlement.take() {
+            (settlement.on_drop)(self.spent_effective());
+        }
+    }
 }
 
 impl BudgetPool {
@@ -174,7 +207,24 @@ impl BudgetPool {
             ceiling_milli,
             remaining_milli: AtomicU64::new(ceiling_milli),
             exhausted: AtomicBool::new(false),
+            settlement: None,
         }
+    }
+
+    /// 精算つきの財布を作る（Spec 92）。天井の扱いは [`Self::new`] と同じ。
+    ///
+    /// 天井の無い目標は `u64::MAX` を渡す — 内部のミリ建ては飽和し、使った分は `天井 − 残り` で数えられる。
+    #[must_use]
+    pub fn with_settlement(ceiling_effective: u64, settlement: Settlement) -> Self {
+        let mut pool = Self::new(ceiling_effective);
+        pool.settlement = Some(settlement);
+        pool
+    }
+
+    /// この財布が数えている目標の id。目標に結び付かない因果は `None`。
+    #[must_use]
+    pub fn goal_id(&self) -> Option<&str> {
+        self.settlement.as_ref().map(|s| s.goal_id.as_str())
     }
 
     /// 残額の観測（load のみ・予約しない）。
@@ -659,5 +709,49 @@ mod tests {
             0,
             "abort で Drop が走り、予約が全額返金される（仮説の実測決着）"
         );
+    }
+
+    /// 精算は最後の参照が落ちたときに 1 回だけ（Spec 92）。
+    #[test]
+    fn the_settlement_runs_once_when_the_last_reference_drops() {
+        use std::sync::{Arc, Mutex};
+        let seen: Arc<Mutex<Vec<u64>>> = Arc::default();
+        let sink = Arc::clone(&seen);
+        let pool = Arc::new(BudgetPool::with_settlement(
+            1_000,
+            Settlement {
+                goal_id: "g1".into(),
+                on_drop: Box::new(move |spent| sink.lock().unwrap().push(spent)),
+            },
+        ));
+        assert_eq!(pool.goal_id(), Some("g1"));
+        let other = Arc::clone(&pool);
+        pool.debit_milli(250_000);
+        drop(pool);
+        assert!(seen.lock().unwrap().is_empty(), "参照が残っている間は精算しない");
+        other.debit_milli(1);
+        drop(other);
+        assert_eq!(*seen.lock().unwrap(), vec![251], "使った分を切り上げて 1 回だけ渡す");
+    }
+
+    /// 天井の無い目標の財布（`u64::MAX`）でも、使った分が数えられる。
+    #[test]
+    fn an_unbounded_pool_still_counts_what_was_spent() {
+        use std::sync::{Arc, Mutex};
+        let seen: Arc<Mutex<Vec<u64>>> = Arc::default();
+        let sink = Arc::clone(&seen);
+        let pool = BudgetPool::with_settlement(
+            u64::MAX,
+            Settlement { goal_id: "g".into(), on_drop: Box::new(move |s| sink.lock().unwrap().push(s)) },
+        );
+        assert!(pool.has_remaining());
+        pool.debit_milli(42_000);
+        drop(pool);
+        assert_eq!(*seen.lock().unwrap(), vec![42]);
+    }
+
+    #[test]
+    fn a_plain_pool_has_no_goal() {
+        assert_eq!(BudgetPool::new(10).goal_id(), None);
     }
 }

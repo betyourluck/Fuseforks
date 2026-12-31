@@ -37,6 +37,10 @@ pub const WORLD_FILE: &str = "world.json";
 /// `world.json` に入れないのは、予定が**エージェントの定義ではない**から。
 /// `Ordinance.md` / `mcp.json` が別ファイルなのと同じ理由。
 pub const SCHEDULES_FILE: &str = "schedules.json";
+/// 目標の一覧（Spec 92）。所有者はメモリ・ファイルは投影（`schedules.json` と同じ規律）。
+pub const GOALS_FILE: &str = "goals.json";
+/// `goals.json` の版。
+pub const GOALS_SCHEMA_VERSION: u64 = 1;
 
 /// 村の識別子のファイル名（Spec 28）。
 ///
@@ -1191,6 +1195,53 @@ impl ConfigStore {
         self.write_atomic(SCHEDULES_FILE, &schedules_file_text(tasks)?).await
     }
 
+    /// 目標を読む（Spec 92）。ファイルが無ければ空。
+    ///
+    /// 形は `{"schemaVersion": 1, "goals": [...]}`。**知らない版は読まない**（書き込みを拒む側へ落ちる）。
+    /// 1 件ずつ読み、読めない・検査に落ちた 1 件だけを落として理由を返す（予定と同じ）。
+    ///
+    /// # Errors
+    /// ファイルが JSON として読めない・形が違う・版を知らない場合。
+    pub async fn load_goals(&self) -> CoreResult<LoadedGoals> {
+        let path = self.root.join(GOALS_FILE);
+        let text = match tokio::fs::read_to_string(&path).await {
+            Ok(text) => text,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(LoadedGoals::default());
+            }
+            Err(err) => return Err(Self::io_err(&path, err)),
+        };
+        let value: serde_json::Value = serde_json::from_str(&text)?;
+        let version = value.get("schemaVersion").and_then(serde_json::Value::as_u64);
+        let rows = value.get("goals").and_then(serde_json::Value::as_array);
+        let (Some(GOALS_SCHEMA_VERSION), Some(rows)) = (version, rows) else {
+            return Err(CoreError::InvalidGoal {
+                reason: format!(
+                    "goals.json の形が違います（schemaVersion は {GOALS_SCHEMA_VERSION}・goals は配列）"
+                ),
+            });
+        };
+        let mut loaded = LoadedGoals::default();
+        for row in rows {
+            match serde_json::from_value::<crate::goal::Goal>(row.clone()) {
+                Ok(goal) => match goal.validate() {
+                    Ok(()) => loaded.goals.push(goal),
+                    Err(err) => loaded.dropped.push(format!("{} を落としました: {err}", goal.id)),
+                },
+                Err(err) => loaded.dropped.push(format!("読めない目標を 1 件落としました: {err}")),
+            }
+        }
+        Ok(loaded)
+    }
+
+    /// 目標を保存する（一時ファイル + rename）。
+    ///
+    /// # Errors
+    /// 書き込みに失敗した場合。
+    pub async fn save_goals(&self, goals: &[crate::goal::Goal]) -> CoreResult<()> {
+        self.write_atomic(GOALS_FILE, &goals_file_text(goals)?).await
+    }
+
     /// 一時ファイルへ書いてから rename する共通経路。
     async fn write_atomic(&self, file_name: &str, json: &str) -> CoreResult<()> {
         tokio::fs::create_dir_all(&self.root)
@@ -1252,6 +1303,26 @@ fn schedule_rows(value: serde_json::Value) -> CoreResult<Vec<serde_json::Value>>
         }
         _ => Err(serde_json::Error::custom("schedules.json は配列かオブジェクトである必要があります").into()),
     }
+}
+
+/// `goals.json` の本文を組む（保存と `bake` の 1 実装）。
+///
+/// # Errors
+/// 直列化に失敗した場合。
+pub fn goals_file_text(goals: &[crate::goal::Goal]) -> serde_json::Result<String> {
+    serde_json::to_string_pretty(&serde_json::json!({
+        "schemaVersion": GOALS_SCHEMA_VERSION,
+        "goals": goals,
+    }))
+}
+
+/// [`ConfigStore::load_goals`] の結果。
+#[derive(Debug, Default)]
+pub struct LoadedGoals {
+    /// 読めて検査も通った目標。
+    pub goals: Vec<crate::goal::Goal>,
+    /// 落とした 1 件ごとの理由（起動ログへ残す）。
+    pub dropped: Vec<String>,
 }
 
 /// [`ConfigStore::load_schedules`] の結果。
@@ -1737,6 +1808,7 @@ mod schedule_file_form_tests {
             summarize_after: false,
             acceptance: None,
             auto_approve_plans: false,
+            goal_id: None,
         }
     }
 

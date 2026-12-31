@@ -173,6 +173,10 @@ pub(super) async fn schedule_tick<Tz: chrono::TimeZone>(
     runtime: &Arc<ScheduleRuntime>,
     now: chrono::DateTime<Tz>,
 ) {
+    // 目標の期限（Spec 92）。発火の判定より前に見る — 期限を過ぎた目標の予定を、この tick で発火させない。
+    if let Ok(now_ms) = u64::try_from(now.timestamp_millis()) {
+        super::goals::deadline_tick(shared, now_ms).await;
+    }
     let tasks: Vec<ScheduledTask> = shared.schedules.read().await.clone();
     let mut consumed: Vec<(String, u64)> = Vec::new();
     // 前判定なしの発火。**判定を全件済ませてから**セッションを 1 回だけ
@@ -197,6 +201,34 @@ pub(super) async fn schedule_tick<Tz: chrono::TimeZone>(
                 consumed.push((task.id.clone(), due_ms));
             }
             Tick::Fire { due_ms } => {
+                // 目標の門（Spec 92・契約 8）。**宛先の稼働より前に見る** — 止まっている目標の予定で
+                // 「停止中なので飛ばした / 保留した」の行を会話へ出さない。
+                // 止めたとき: 繰り返しの予定は消化し、1 回きりは残す。取り置きで止めたときはどちらも残す。
+                // 予定の `enabled` には触らない。
+                if let Some(goal_id) = &task.goal_id
+                    && let Some(reason) = super::goals::peek_gate(shared, goal_id).await
+                {
+                    let one_time = matches!(task.recurrence, crate::schedule::Recurrence::Once { .. });
+                    let consumes = reason.consumes(one_time);
+                    // 残した予定は次の tick でも同じ門に当たる。行は（予定, 予定時刻, 理由）ごとに 1 回。
+                    if runtime
+                        .gate_noted
+                        .lock()
+                        .await
+                        .insert((task.id.clone(), due_ms, reason.as_str()))
+                    {
+                        note!(
+                            "goal gate: goal={goal_id} schedule={} reason={} kept={}",
+                            task.id,
+                            reason.as_str(),
+                            if consumes { "no" } else { "yes" },
+                        );
+                    }
+                    if consumes {
+                        consumed.push((task.id.clone(), due_ms));
+                    }
+                    continue;
+                }
                 let running = shared.mailboxes.read().await.contains_key(&task.to);
                 if !running {
                     // 停止中へは撒かない。
@@ -424,7 +456,28 @@ async fn deliver_scheduled(
     // 因果の根 — 予定の発火 1 回ごとに独立した予算が付く（Spec 11 S4。
     // 人が見ていない時間の安全の本体）。配送を見送った tick では
     // プールも捨てられ、次の tick が新しく作る（消費ゼロなので等価）。
-    let budget = new_root_budget(shared).await;
+    //
+    // 目標に結び付いた予定（Spec 92）は、目標の残りから天井を決めて取り置く。tick の下見の後で
+    // 目標が止まっていたら（前判定が走っている間に止まった等）、ここで配送をやめる。
+    let budget = match super::goals::root_budget_for(
+        shared,
+        task.goal_id.as_deref(),
+        &task.id,
+        super::goals::GoalRoot::Schedule,
+    )
+    .await
+    {
+        Ok(budget) => budget,
+        Err(reason) => {
+            note!(
+                "goal gate: goal={} schedule={} reason={} kept=yes",
+                task.goal_id.as_deref().unwrap_or("-"),
+                task.id,
+                reason.as_str(),
+            );
+            return false;
+        }
+    };
     // 後判定の再依頼が継承する財布（Spec 46 凍結 3 —「新しい封筒・同じ財布」）。
     let budget_for_acceptance = budget.clone();
     // 発火の根の会話（Spec 75 凍結 1・14）。`fresh` はこの発火のために新しい会話を作り、
@@ -463,6 +516,7 @@ async fn deliver_scheduled(
                 link: crate::causal::TurnLink {
                     root: message.id.clone(),
                     turn: message.id.clone(),
+                    goal: task.goal_id.clone(),
                 },
             },
         );
@@ -656,8 +710,8 @@ async fn run_probe(
 ///
 /// `stdout` / `stderr` は**検収の抜粋の材料**（Spec 46 D4）で、前判定は使わない。
 /// 計器へは字数と閉じた列挙だけを出す（#71 — 中身は 1 文字も出さない）。
-struct ProbeRun {
-    outcome: ProbeOutcome,
+pub(super) struct ProbeRun {
+    pub(super) outcome: ProbeOutcome,
     appendix: String,
     exit: String,
     resolved: String,
@@ -682,7 +736,7 @@ impl ProbeRun {
 }
 
 /// 前判定と後判定が共有する probe 実行の本体（承認 → cwd → PATH → 実行 → 判定）。
-async fn probe_once(shared: &Shared, probe: &ScheduleProbe) -> ProbeRun {
+pub(super) async fn probe_once(shared: &Shared, probe: &ScheduleProbe) -> ProbeRun {
     // 承認の確認が先。**未承認ならプロセスを 1 つも起こさない** —
     // 起こしてから捨てる形にすると、承認の意味が「結果を使わない」に落ちる。
     let approved = {
@@ -1029,6 +1083,7 @@ impl Orchestrator {
             summarize_after: options.summarize_after,
             acceptance: options.acceptance,
             auto_approve_plans: options.auto_approve_plans,
+            goal_id: options.goal_id,
         };
         // **組み立てた 1 件をまとめて検証する。** 欄ごとに検証を書くと、
         // 欄が増えたときにここを直す仕事が生える（読み込み側と同じ述語を通す）。
@@ -1037,6 +1092,8 @@ impl Orchestrator {
         })?;
 
         let mut schedules = self.shared.schedules.write().await;
+        // 目標に結び付ける予定の宛先は担当に限る（Spec 92。ロックの順は schedules → goals）。
+        super::goals::check_binding(&self.shared, task.goal_id.as_deref(), &task.to).await?;
         schedules.push(task.clone());
         // 書き込みロックを持ったまま保存する。保存を外に出すと、並んだ 2 つの
         // 変更が互いの内容を tmp ファイルで踏み合う（world.json には無い事情 —
@@ -1129,11 +1186,13 @@ impl Orchestrator {
             summarize_after: options.summarize_after,
             acceptance: options.acceptance,
             auto_approve_plans: options.auto_approve_plans,
+            goal_id: options.goal_id,
         };
         // 検証は create と同じ 1 述語。**通らなければ既存の予定に指一本触れない。**
         updated.validate().map_err(|err| CoreError::InvalidSchedule {
             reason: err.to_string(),
         })?;
+        super::goals::check_binding(&self.shared, updated.goal_id.as_deref(), &updated.to).await?;
         *task = updated.clone();
         self.shared.store.save_schedules(&schedules).await?;
         drop(schedules);

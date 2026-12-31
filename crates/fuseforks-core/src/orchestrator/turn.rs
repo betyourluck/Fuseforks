@@ -353,11 +353,15 @@ impl TurnContext {
         session: super::SessionRef,
         incoming: &AgentMessage,
         cause: crate::causal::Cause,
+        // このターンの財布が数えている目標（Spec 92）。承認待ちで止まったとき・計画を提示したときに、
+        // 続きの根が同じ目標に数えられるよう控えへ写す。
+        goal: Option<String>,
     ) -> Self {
         let lineage = crate::causal::Lineage {
             link: crate::causal::TurnLink {
                 root: cause.root.clone(),
                 turn: incoming.id.clone(),
+                goal,
             },
             spawned: Some(std::sync::Arc::new(std::sync::Mutex::new(Vec::new()))),
         };
@@ -1728,7 +1732,14 @@ async fn run_turn(
     cause: crate::causal::Cause,
 ) -> CoreResult<Option<TurnProduct>> {
     let backend = shared.backend_for(template).await?;
-    let ctx = TurnContext::begin(template, backend.as_ref(), session.clone(), incoming, cause);
+    let ctx = TurnContext::begin(
+        template,
+        backend.as_ref(),
+        session.clone(),
+        incoming,
+        cause,
+        budget.as_ref().and_then(|pool| pool.goal_id().map(str::to_owned)),
+    );
     let mut spend = TurnSpend {
         hop: incoming.hop,
         ..TurnSpend::default()
@@ -3832,6 +3843,7 @@ async fn dispatch_outcome(
     let link = crate::causal::TurnLink {
         root: cause.root.clone(),
         turn: incoming.id.clone(),
+        goal: budget.as_ref().and_then(|pool| pool.goal_id().map(str::to_owned)),
     };
     let TurnProduct {
         outcome,

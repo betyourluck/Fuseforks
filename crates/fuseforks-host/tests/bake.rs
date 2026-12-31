@@ -86,6 +86,7 @@ fn task(task_id: &str, probe_cwd: Option<&str>) -> ScheduledTask {
             max_attempts: 2,
         }),
         auto_approve_plans: false,
+        goal_id: None,
     }
 }
 

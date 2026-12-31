@@ -951,6 +951,7 @@ mod tests {
             summarize_after: false,
             acceptance: None,
             auto_approve_plans: false,
+            goal_id: None,
         }
     }
 

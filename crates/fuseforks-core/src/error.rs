@@ -74,6 +74,27 @@ pub enum CoreError {
         reason: String,
     },
 
+    /// 指定した目標が無い（Spec 92）。
+    #[error("目標 `{0}` が見つかりません")]
+    GoalNotFound(String),
+
+    /// 目標として受け付けられない値・操作（Spec 92）。
+    #[error("目標を保存できません: {reason}")]
+    InvalidGoal {
+        /// 受け付けられない理由。
+        reason: String,
+    },
+
+    /// `goals.json` が読めないため、目標の書き込みを保護している（`schedules.json` と同じ規律）。
+    #[error(
+        "goals.json が壊れているため目標を変更できません。\
+         ファイルを修正するか削除してください: {reason}"
+    )]
+    GoalStoreBlocked {
+        /// 読み込みが失敗した理由。
+        reason: String,
+    },
+
     /// 指定 ID の会話セッションが `sessions.redb` に存在しない（Spec 12）。
     #[error("会話 `{0}` は保存されていません")]
     SessionNotFound(String),
@@ -455,6 +476,9 @@ impl CoreError {
             Self::ScheduleNotFound(_) => "SCHEDULE_NOT_FOUND",
             Self::InvalidSchedule { .. } => "INVALID_SCHEDULE",
             Self::ScheduleStoreBlocked { .. } => "SCHEDULE_STORE_BLOCKED",
+            Self::GoalNotFound(_) => "GOAL_NOT_FOUND",
+            Self::InvalidGoal { .. } => "INVALID_GOAL",
+            Self::GoalStoreBlocked { .. } => "GOAL_STORE_BLOCKED",
             Self::SessionNotFound(_) => "SESSION_NOT_FOUND",
             Self::SessionStore { .. } => "SESSION_STORE_FAILED",
             Self::SessionStoreLocked { .. } => "SESSION_STORE_LOCKED",

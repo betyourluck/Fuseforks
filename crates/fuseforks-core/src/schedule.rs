@@ -389,6 +389,12 @@ pub struct ScheduledTask {
     /// **既定は偽**で、偽なら直列化しない（既存の予定は読みも保存もバイト等価）。
     #[serde(default, skip_serializing_if = "is_false")]
     pub auto_approve_plans: bool,
+    /// 結び付けた目標（Spec 92）。`None` なら目標なし（今までどおり）。
+    ///
+    /// 目標に結び付けた予定の宛先は、その目標の担当に限る（保存で検査する）。発火の前に目標の門を通り、
+    /// 使ったトークンは目標の累計に数える。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub goal_id: Option<String>,
 }
 
 /// 予定の後判定（Spec 46）— 検収の probe と、通るまでの再依頼。
@@ -445,6 +451,8 @@ pub struct ScheduleOptions {
     pub acceptance: Option<Acceptance>,
     /// この予定の因果では計画の確認を開けない（Spec 53）。
     pub auto_approve_plans: bool,
+    /// 結び付ける目標（Spec 92）。
+    pub goal_id: Option<String>,
 }
 
 /// 予定 1 件として受け付けられない値。
@@ -541,9 +549,10 @@ impl ScheduledTask {
     /// `schedules.json` をオブジェクトの形で書く必要があるか（`goal_contract` 3）。
     ///
     /// 古い版（v0.9.4 以前）が読むと害になる予定かどうか。1 回きりの予定は、配列の中にあると
-    /// 古い版がその 1 件だけを落として起動し、次の保存で消す。
+    /// 古い版がその 1 件だけを落として起動し、次の保存で消す。目標に結び付けた予定は、古い版が
+    /// `goalId` を読み捨てて次の保存で消し、門なしで発火させる。
     pub fn needs_wrapped_file(&self) -> bool {
-        matches!(self.recurrence, Recurrence::Once { .. })
+        matches!(self.recurrence, Recurrence::Once { .. }) || self.goal_id.is_some()
     }
 
     /// 間隔系の起点（消化済みがあればそれ、無ければ作成時刻）。
@@ -726,6 +735,7 @@ mod tests {
             summarize_after: false,
             acceptance: None,
             auto_approve_plans: false,
+            goal_id: None,
         }
     }
 
@@ -1121,6 +1131,7 @@ mod tests {
                 summarize_after: false,
                 acceptance: None,
                 auto_approve_plans: false,
+                goal_id: None,
             };
 
             // 02:30 は存在しないので、この日は発火も消化もしない。
@@ -1150,6 +1161,7 @@ mod tests {
                 summarize_after: false,
                 acceptance: None,
                 auto_approve_plans: false,
+                goal_id: None,
             };
 
             assert_eq!(t.decide(&now), Tick::Idle);
@@ -1203,6 +1215,7 @@ mod once_tests {
             summarize_after: false,
             acceptance: None,
             auto_approve_plans: false,
+            goal_id: None,
         }
     }
 

@@ -3705,6 +3705,9 @@ entities:
       - SCHEDULE_NOT_FOUND      # Spec 07
       - INVALID_SCHEDULE        # Spec 07。hour > 23 / minute > 59 / everyMinutes == 0
       - SCHEDULE_STORE_BLOCKED  # Spec 07。schedules.json が読めない間は書き込みを保護
+      - GOAL_NOT_FOUND          # Spec 92。指定した目標が無い
+      - INVALID_GOAL            # Spec 92。目標の欄が不正・その状態ではできない操作 (天井か期限を直さない再開など)
+      - GOAL_STORE_BLOCKED      # Spec 92。goals.json が読めない間は書き込みを保護
       - SESSION_NOT_FOUND       # Spec 12。sessions.redb に無いセッションへの操作
       - SESSION_STORE_FAILED    # Spec 12。sessions.redb の開く/読む/書く/確定のどこかで失敗
       # SESSION_SWITCH_BLOCKED は Spec 75 (2026-11-12 P0) で撤去 — 切り替えは処理中でも拒まなくなり、
@@ -8002,8 +8005,9 @@ conversation_termination:
       schedule (Spec 07) の「cron 式は採らない」「予定を書く口は GUI の IPC だけ」/ token_budget の pool
       (因果内の全配送が同一の Arc) / 2026-08-29 の「Pull 型タスクキューは作らない」は変えない
     files: |
-      {workspace}/goals.json        目標の一覧。所有者はメモリ・ファイルは投影 (schedules.json と同じ規律。読めないときは
-                                    書き込みを拒む)。bake では同居 (設計の欄は GUI・実行の欄 status / spent /
+      {workspace}/goals.json        目標の一覧。形は {"schemaVersion": 1, "goals": [...]} (P2。知らない版・形の違うファイルは
+                                    読まない)。所有者はメモリ・ファイルは投影 (schedules.json と同じ規律。読めないときは
+                                    目標なしで起動し、書き込みを GOAL_STORE_BLOCKED で拒む)。bake では同居 (設計の欄は GUI・実行の欄 status / spent /
                                     pendingProposal / proposalsReplaced は写し先を残す。merge_consumed と同じ組み方)
       {workspace}/goals/<id>.md     進み具合のメモ。bake では実行 (写し先に無いときだけ seed)。作業フォルダには置かない
       取り置き (reserved)           メモリだけ。ファイルに書かない
@@ -8061,22 +8065,39 @@ conversation_termination:
          担当が引けない → 止める (owner_missing) / status が active でない → 止める (inactive) /
          残り (tokenCeiling − spent − reserved) が 0 以下で reserved > 0 → 止めて**消化しない** (reserved)。
          止めたとき、繰り返しの予定は消化し、Once は消化しない (reserved のときはどちらも消化しない)。
-         **予定の enabled には触らない** (achieved / stopped / paused のどれでも)
+         **予定の enabled には触らない** (achieved / stopped / paused のどれでも)。
+         P2: 門は**宛先の稼働より前**に見る (止まっている目標の予定で、会話に「飛ばした / 保留した」の行を出さない)。
+         tick の下見 (goals::peek_gate・取り置かない) と、配送の直前 (goals::root_budget_for・取り置く) の 2 回見る —
+         前判定が走っている間に目標が止まることがある。規則は goal::gate の 1 実装。
+         ログの goal gate: は (予定, 予定時刻, 理由) ごとに 1 行 (ScheduleRuntime.gate_noted・メモリだけ)。
+         owner_missing には普通の操作では届かない (個体を消すと、その個体宛ての予定は一緒に消える。world.json を
+         手で直した場合の網)。active にできるのは天井と期限の内側だけ (goal::can_be_active。再開・active のままの編集・作成)
       9. **その発火の天井**: 村の tokenBudget (v) と目標の残り (g = tokenCeiling − spent − reserved) から
            Some(v), Some(g) → min(v, g) / None, Some(g) → g / Some(v), None → v / None, None → 天井なし
          **目標に結び付いた発火は、天井が無くても必ず財布を作る** (BudgetPool::new(u64::MAX)。数えるだけ)。
          P0 実測: 財布なし・u64::MAX・1,000,000 の 3 通りで、モデルへ送る要求 (ChatRequest) は 2 ターンとも同じ。
-         決めた天井の分を reserved に足す (天井なしのときは 0 を足す)
+         決めた天井の分を reserved に足す (天井なしのときは 0 を足す)。
+         目標の残りが 1 回の呼び出しの予約に満たないと、その発火は最初の 1 回だけ走る (Spec 38 の reserve_short。
+         累計は天井を越えない)
       10. **精算は、その発火の財布を誰も持たなくなったとき** (最後の参照が落ちたとき)。根のターンの終わりではない。
           P0 実測 (下の measured) で、5 経路とも因果の最後の行から 0〜4 ms で落ちた。
           **精算の順は固定**: spent に spent_effective() を足す → 完了の検査 (あれば) → 一致なら achieved { by: check } /
           それ以外で spent >= tokenCeiling なら stopped { budget } → reserved を返す → 保存。
-          検査の結末は前判定と同じ 5 値で、一致 (match) だけが遷移を起こす (error / timeout / unapproved は記録だけ)
+          検査の結末は前判定と同じ 5 値で、一致 (match) だけが遷移を起こす (error / timeout / unapproved は記録だけ)。
+          P2: 仕掛けは BudgetPool の Drop (with_settlement。使った実効トークンを 1 回だけチャンネルへ送る。待たない・
+          ロックを取らない) と、受ける係 (goals::spawn_goal_settler)。**1 トークンも使わなかった因果は reserved を返すだけ**
+          (行も検査も出さない)。累計は検査の前に保存する (検査のコマンドは timeoutSecs まで走りうる)。
+          自動の遷移 (達成・天井・期限) は利用者宛ての System 行を 1 行出す (全個体の入退室の節に入る。利用者の操作に
+          よる遷移では出さない)
       11. **続きの根も同じ目標に数える。** 承認の続行 (settings.rs の new_root_budget) と計画の承認
           (mod.rs の dispatch_plan_wave の new_root_budget) は新しい財布を作る (P0 実測: 計画を提示したターンの財布は
           提示の 2 ms 後に落ち、承認で別の財布ができる)。控えの置き場は Spec 80 と同じ 2 つ —
           Shared.approval_stopped の値と Shared.plan_sessions の値 (どちらも今は TurnLink を持つ)。ここへ goalId を足し、
-          続きの財布も 9 の表と reserved で作って 10 で精算する。封筒が goalId を運ぶ (budget と同じ経路)。
+          続きの財布も 9 の表と reserved で作って 10 で精算する。~~封筒が goalId を運ぶ~~ **P2 で改めた**:
+          封筒に欄は足さない。ターンの中では財布 (BudgetPool::goal_id) が運び、続きの経路へは控え TurnLink.goal が運ぶ
+          (2 つの置き場は元から TurnLink を持つので、値の型は変えていない)。
+          **続きの根は門で止めない** (人の操作)。門が開いていれば表と reserved で作り、閉じていれば村の天井だけで作って
+          取り置かない。どちらでも同じ目標に数える。
           **目標に数えない根** = 利用者の発話 / 差し込みの残り (steer leftover) / 外部の依頼。
           残る漏れは、発火の途中でプロセスが落ちた分だけ
       12. **依頼文**: 発火のとき、由来の前置きと同じ場所に目的とメモを添える (システムプロンプトは変えない)。
@@ -8099,7 +8120,7 @@ conversation_termination:
           schedules.json は配列のまま
     instruments: |
       schedule once: schedule= late_by=<秒>
-      goal fire: goal= schedule= remaining= reserved= ceiling=
+      goal fire: goal= schedule= remaining= reserved= ceiling= via=schedule|resume|plan_approval   (続きの根は schedule=-)
       goal gate: goal= schedule= reason=inactive|reserved|owner_missing kept=yes|no
       goal settle: goal= spent= total= via=schedule|resume|plan_approval
       goal check: goal= outcome=match|no_match|error|timeout|unapproved

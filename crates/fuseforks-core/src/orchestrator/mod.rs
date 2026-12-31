@@ -57,6 +57,7 @@ use context::{
 };
 mod schedules;
 use schedules::spawn_schedule_ticker;
+mod goals;
 mod judging;
 
 // AI による下書き補助（Spec 63）。
@@ -464,6 +465,12 @@ struct Shared {
     /// 上書きすると、利用者が直せば戻ったはずの予定を消すことになる。
     /// 起動は止めない（`mcp.json` と同じ判断: 直す画面へ到達できなくなる）。
     schedules_blocked: Option<String>,
+    /// 目標の一覧と取り置き（Spec 92）。**ロックの順は `schedules` → `goals`。**
+    goals: RwLock<goals::GoalBook>,
+    /// `goals.json` が読めなかったときの理由。この状態では目標の書き込みを拒む（`schedules_blocked` と同じ）。
+    goals_blocked: Option<String>,
+    /// 目標の精算の係への送り口。目標に結び付いた財布が落ちるときに、使った分を送る。
+    goal_settle_tx: mpsc::UnboundedSender<goals::GoalSettlement>,
     /// 会話の保存先（Spec 12）。開けなかった場合だけ `None`。
     ///
     /// **`None` でも村は普通に動く** — 保存できないことは会話を止める理由に
@@ -582,6 +589,11 @@ struct ScheduleRuntime {
     /// 鍵は（予定 ID, 予定時刻）— 時刻を直した予定は別の保留として 1 回知らせる。
     /// プロセスの寿命で、保存しない（再起動の後に 1 行出るのは、まだ保留中だという事実）。
     held_notified: Mutex<std::collections::HashSet<(String, u64)>>,
+    /// 目標の門で止めた予定のうち、**ログの行を書いたもの**（Spec 92）。鍵は（予定 ID, 予定時刻, 理由）。
+    ///
+    /// 門で残した 1 回きりの予定は、目標が再開されるまで tick のたびに同じ門に当たる。
+    /// 覚えないと `goal gate:` が tick の間隔で増え続ける。プロセスの寿命で、保存しない。
+    gate_noted: Mutex<std::collections::HashSet<(String, u64, &'static str)>>,
     /// 根のターンの完了を待っている要約（Spec 28 の `summarizeAfter`）。
     ///
     /// キーは**発火の宛先**（因果の根）。`AgentTyping { active: false }` を
@@ -1779,6 +1791,8 @@ impl Orchestrator {
             .plan_sessions_lock()
             .get(&plan_id)
             .and_then(|(_, link)| link.clone());
+        // 提示したターンが数えていた目標（Spec 92）。下で作る新しい財布も同じ目標に数える。
+        let goal_id = source.as_ref().and_then(|link| link.goal.clone());
         self.shared.emit(CoreEvent::PlanWaveStarted {
             plan_id,
             agent_id: coordinator.clone(),
@@ -1802,8 +1816,16 @@ impl Orchestrator {
         });
 
         // 新しい因果の根（凍結 5）。天井の式は増やさない — ユーザー発話・
-        // 予定の発火と同じ new_root_budget。
-        let budget = new_root_budget(&self.shared).await;
+        // 予定の発火と同じ new_root_budget。目標に数えていた提示なら、続きも同じ目標に数える
+        // （Spec 92・契約 11。人の承認なので目標の門では止めない）。
+        let budget = goals::root_budget_for(
+            &self.shared,
+            goal_id.as_deref(),
+            "-",
+            goals::GoalRoot::PlanApproval,
+        )
+        .await
+        .unwrap_or(None);
         let cancel = tokio_util::sync::CancellationToken::new();
         self.shared
             .wave_runs

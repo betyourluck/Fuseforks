@@ -97,6 +97,24 @@ impl Orchestrator {
             );
         }
 
+        // 目標の読み込み（Spec 92）。読めないときは目標なしで起動し、書き込みを拒む（予定と同じ規律）。
+        let (goal_list, goals_blocked) = match store.load_goals().await {
+            Ok(loaded) => {
+                for reason in &loaded.dropped {
+                    note!("goal: {reason}");
+                }
+                (loaded.goals, None)
+            }
+            Err(err) => {
+                note!(
+                    "goal: goals.json が読めないため目標なしで起動します\
+                     （書き込みは保護のため拒否されます）: {err}"
+                );
+                (Vec::new(), Some(err.to_string()))
+            }
+        };
+        let (goal_settle_tx, goal_settle_rx) = mpsc::unbounded_channel();
+
         // 予定の読み込み（Spec 07）。ファイル全体が読めない場合も起動は止めない
         // （設定を直す画面へ到達できなくなる。mcp.json と同じ判断）が、
         // 書き込みは拒否する — 上書きすると直せば戻ったはずの予定が消える。
@@ -233,6 +251,9 @@ impl Orchestrator {
             turns: Mutex::new(HashMap::new()),
             turn_seq: std::sync::atomic::AtomicU64::new(1),
             schedules_blocked,
+            goals: RwLock::new(goals::GoalBook::new(goal_list)),
+            goals_blocked,
+            goal_settle_tx,
             sessions,
             summaries: RwLock::new(restored_summaries),
             session_id: std::sync::RwLock::new(session_id),
@@ -256,6 +277,8 @@ impl Orchestrator {
             config,
         });
 
+        // 目標の精算の係（Spec 92）。送り口は `Shared` が持つので、`Shared` が落ちれば係も終わる。
+        goals::spawn_goal_settler(Arc::downgrade(&shared), goal_settle_rx);
         let stats_task = spawn_stats_ticker(Arc::downgrade(&shared));
         let schedule_runtime = Arc::new(ScheduleRuntime::default());
         // 予定のティッカー（Spec 07）。`run_schedules` が偽なら起こさない（Spec 64 D6 —
