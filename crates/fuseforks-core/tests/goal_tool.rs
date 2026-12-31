@@ -688,3 +688,73 @@ async fn goal_events_carry_a_notice_only_for_what_the_user_must_know() {
     orchestrator.delete_goal(&dated.id).await.unwrap();
     assert_eq!(drain().len(), 1);
 }
+
+/// 繰り返しの予定が結び付いた目標では、次の回はその予定が運ぶ。`status` がそれを言い、説明文が
+/// 「次の回の予定が無いときだけ提案する」と言う（2026-12-31 実機 — 1 分ごとの予定があるのに、担当が発火のたびに提案を出した）。
+#[tokio::test]
+async fn status_says_whether_a_next_run_is_already_scheduled() {
+    let dir = TempDir::new("nextrun");
+    let backend = Arc::new(Recorder::default());
+    let orchestrator = village(&dir, Arc::clone(&backend)).await;
+    let goal = new_goal(&orchestrator, "移行").await;
+    // 別の目標の予定は数えない（同じ担当が 2 つの目標を持つ村）。
+    let other_goal = new_goal(&orchestrator, "監視").await;
+    orchestrator
+        .create_schedule(
+            owner(),
+            "見回って".to_owned(),
+            Recurrence::Interval { every_minutes: 30 },
+            ScheduleOptions {
+                goal_id: Some(other_goal.id.clone()),
+                ..ScheduleOptions::default()
+            },
+        )
+        .await
+        .unwrap();
+
+    // 予定が 1 つも無い: 続きが要るなら提案する。
+    let none = goal_call(&orchestrator, &backend, json!({ "op": "status", "goal_id": goal.id })).await;
+    assert!(none.contains("次の回: 予定はありません"), "{none}");
+    assert!(none.contains("propose_next"), "{none}");
+
+    // 繰り返しの予定がある: 提案は要らない。
+    let bound = |recurrence| {
+        orchestrator.create_schedule(
+            owner(),
+            "続きを進めて".to_owned(),
+            recurrence,
+            ScheduleOptions {
+                goal_id: Some(goal.id.clone()),
+                ..ScheduleOptions::default()
+            },
+        )
+    };
+    let interval = bound(Recurrence::Interval { every_minutes: 10 }).await.unwrap();
+    let recurring = goal_call(&orchestrator, &backend, json!({ "op": "status", "goal_id": goal.id })).await;
+    assert!(
+        recurring.contains("次の回: 繰り返しの予定があります（10 分ごと）。`propose_next` は要りません"),
+        "{recurring}"
+    );
+
+    // 無効にした予定は数えない（発火しないので、次の回を運ばない）。
+    orchestrator.set_schedule_enabled(&interval.id, false).await.unwrap();
+    let disabled = goal_call(&orchestrator, &backend, json!({ "op": "status", "goal_id": goal.id })).await;
+    assert!(disabled.contains("次の回: 予定はありません"), "{disabled}");
+
+    // まだ発火していない 1 回きりの予定がある: その時刻を言う。
+    let at_ms = u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap() + 3_600_000;
+    bound(Recurrence::Once { at_ms }).await.unwrap();
+    let once = goal_call(&orchestrator, &backend, json!({ "op": "status", "goal_id": goal.id })).await;
+    assert!(once.contains("次の回: 1 回きりの予定が 1 件あります"), "{once}");
+    assert!(once.contains("`propose_next` は要りません"), "{once}");
+
+    // 説明文は、予定が無いときだけ提案すると言う。
+    let requests = backend.requests();
+    let tool = requests
+        .iter()
+        .flat_map(|r| r.tools.iter())
+        .find(|t| t.name == "goal")
+        .expect("goal が提示されている");
+    assert!(tool.description.contains("次の回の予定がまだ無いときだけ"), "{}", tool.description);
+    assert!(tool.description.contains("`status`"), "{}", tool.description);
+}

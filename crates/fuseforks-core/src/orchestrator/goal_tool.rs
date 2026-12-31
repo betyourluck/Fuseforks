@@ -35,12 +35,16 @@ impl AgentTool for GoalTool {
             .pick(
                 "担当している目標（何回にも分けて進める仕事）の目的・残り・メモを読み、進み具合を残し、次の 1 回を提案する。\
                  目標に結び付いた依頼を受けたら、終える前に `note` で進み具合を 1 件残す（次の回の自分が読む）。\
-                 続きが要るなら `propose_next` で次の 1 回を提案する — 利用者が承認するまで実行されない。\
+                 `propose_next` で次の 1 回を提案するのは、続きが要り、次の回の予定がまだ無いときだけ \
+                 （繰り返しの予定か、これから発火する 1 回きりの予定があれば、次の回はその予定が運ぶ。`status` の「次の回」に出る）。\
+                 提案は、利用者が承認するまで実行されない。\
                  目的・天井・期限・状態は、ここからは変えられない。",
                 "Read the objective, remaining budget and notes of a goal you own (work carried out over several \
                  runs), leave a progress note, and propose the next run. When you receive a request tied to a goal, \
-                 leave one `note` on your progress before you finish (your next run reads it). If more work is \
-                 needed, propose the next run with `propose_next` — it does not run until the user approves it. \
+                 leave one `note` on your progress before you finish (your next run reads it). Propose the next \
+                 run with `propose_next` only when more work is needed and no next run is scheduled yet (a recurring \
+                 schedule, or a one-time schedule that has not fired, already carries the next run — see \
+                 the \"Next run\" line of `status`). A proposal does not run until the user approves it. \
                  The objective, ceiling, deadline and status cannot be changed from here.",
             )
             .to_owned()
@@ -176,7 +180,8 @@ impl AgentTool for GoalTool {
             "status" => {
                 let reserved = shared.goals.read().await.reserved_of(&goal.id);
                 let memo = goals::memo_of(&shared, &goal.id).await;
-                status(&goal, reserved, &memo, language)
+                let next = next_run(&shared.schedules.read().await, &goal.id);
+                status(&goal, reserved, &memo, &next, language)
             }
             "note" => {
                 let text = text_of("text").unwrap_or_default();
@@ -284,8 +289,76 @@ fn list(owned: &[Goal], language: Language) -> String {
         .join("\n")
 }
 
-/// `status` の本文。目的・状態・残り・期限・提案・メモの全部。
-fn status(goal: &Goal, reserved: u64, memo: &str, language: Language) -> String {
+/// この目標の次の回を運ぶ予定（有効で、済みでないもの）。
+///
+/// 担当が「提案が要るか」を決める材料（2026-12-31 実機 — 1 分ごとの予定があるのに、発火のたびに提案を出した）。
+/// 目標が止まっているかは見ない（止まっていれば `goal` は提示されない）。
+struct NextRun {
+    /// 繰り返しの予定のラベル（日本語・英語）。
+    recurring: Vec<(String, String)>,
+    /// まだ発火していない 1 回きりの予定の時刻（早い順）。
+    once_ms: Vec<u64>,
+}
+
+fn next_run(schedules: &[crate::schedule::ScheduledTask], goal_id: &str) -> NextRun {
+    let mut next = NextRun {
+        recurring: Vec::new(),
+        once_ms: Vec::new(),
+    };
+    for task in schedules {
+        if task.goal_id.as_deref() != Some(goal_id) || !task.enabled || task.is_done() {
+            continue;
+        }
+        match task.recurrence {
+            crate::schedule::Recurrence::Once { at_ms } => next.once_ms.push(at_ms),
+            _ => next
+                .recurring
+                .push((task.recurrence.label_ja(), task.recurrence.label_en())),
+        }
+    }
+    next.once_ms.sort_unstable();
+    next
+}
+
+/// `status` の「次の回」の 1 行。繰り返しの予定を先に言う（それがある限り、次の回は必ず来る）。
+fn next_run_line(next: &NextRun, language: Language) -> String {
+    let ja = language == Language::Ja;
+    if !next.recurring.is_empty() {
+        let labels: Vec<&str> = next
+            .recurring
+            .iter()
+            .map(|(label_ja, label_en)| if ja { label_ja.as_str() } else { label_en.as_str() })
+            .collect();
+        return if ja {
+            format!("次の回: 繰り返しの予定があります（{}）。`propose_next` は要りません", labels.join("・"))
+        } else {
+            format!("Next run: a recurring schedule exists ({}). `propose_next` is not needed", labels.join(", "))
+        };
+    }
+    if let Some(first) = next.once_ms.first() {
+        let at = goals::local(*first).format("%Y-%m-%d %H:%M");
+        return if ja {
+            format!(
+                "次の回: 1 回きりの予定が {} 件あります（いちばん早いのは {at}）。`propose_next` は要りません",
+                next.once_ms.len()
+            )
+        } else {
+            format!(
+                "Next run: {} one-time schedule(s) waiting (the earliest at {at}). `propose_next` is not needed",
+                next.once_ms.len()
+            )
+        };
+    }
+    language
+        .pick(
+            "次の回: 予定はありません。続きが要るなら `propose_next` で提案してください",
+            "Next run: nothing is scheduled. If more work is needed, propose it with `propose_next`",
+        )
+        .to_owned()
+}
+
+/// `status` の本文。目的・状態・残り・期限・次の回・提案・メモの全部。
+fn status(goal: &Goal, reserved: u64, memo: &str, next: &NextRun, language: Language) -> String {
     let ja = language == Language::Ja;
     let mut lines = Vec::new();
     if ja {
@@ -337,6 +410,9 @@ fn status(goal: &Goal, reserved: u64, memo: &str, language: Language) -> String 
             None => "Proposal: none".to_owned(),
         });
     }
+    // 提案の行の前に置く（次の回があるかを読んでから、提案を出すかを決める）。
+    let proposal_at = lines.len() - 1;
+    lines.insert(proposal_at, next_run_line(next, language));
     let entries = crate::goal::memo_entries(memo).len();
     if entries == 0 {
         lines.push(language.pick("メモ: まだありません", "Notes: none yet").to_owned());

@@ -213,3 +213,37 @@ describe("目標のタブ", () => {
     expect(goalsPane).toMatch(/:disabled="busy \|\| !memoDirty \|\| memoChars > MAX_MEMO_CHARS"/);
   });
 });
+
+describe("サーヴァントで絞る", () => {
+  const filter = read("../components/AgentFilter.vue");
+
+  it("予定と目標は同じ 1 つの絞り込みを共有し、一覧は絞った側を描く", () => {
+    expect(scheduleDialog).toContain('const filterAgent = ref("");');
+    expect(scheduleDialog).toMatch(/<AgentFilter\s+v-model="filterAgent"/);
+    expect(scheduleDialog).toMatch(/<GoalsPane[\s\S]{0,80}v-model:filter-agent="filterAgent"/);
+    expect(scheduleDialog).toContain('<li v-for="task in shownSchedules" :key="task.id">');
+    expect(scheduleDialog).toContain("onlyFor(schedules.value, filterAgent.value, (task) => task.to)");
+    expect(goalsPane).toContain('<li v-for="goal in shownGoals" :key="goal.id">');
+    expect(goalsPane).toContain("onlyFor(goals.value, props.filterAgent, (goal) => goal.owner)");
+    // 目標のタブは自分で状態を持たず、親へ返す。
+    expect(goalsPane).toContain("@update:model-value=\"emit('update:filterAgent', $event)\"");
+  });
+
+  it("結び付いた予定の名指しと、予定のフォームの選択肢は絞らない（全体から引く）", () => {
+    expect(goalsPane).toContain("props.schedules.filter((task) => task.goalId === goal.id)");
+    expect(scheduleDialog).toContain("schedules.value.find((task) => task.id === selectedId.value)");
+  });
+
+  it("候補は前方一致の純関数から引き、画面全体を覆う層を作らない", () => {
+    expect(filter).toContain("agentCandidates(props.agents, query.value)");
+    expect(filter).not.toMatch(/fixed inset-0/);
+    // 候補を押した瞬間に欄の blur が先に走ると、クリックが当たらない。
+    expect(filter).toMatch(/role="listbox"[\s\S]{0,260}@mousedown\.prevent/);
+    // 変換中の Enter と Esc は IME のもの。
+    expect(filter).toMatch(/if \(event\.isComposing\) return;/);
+  });
+
+  it("村から消えた個体で絞ったままにしない", () => {
+    expect(scheduleDialog).toMatch(/watch\(agents, \(list\) => \{\s*filterAgent\.value = keepSelection\(list, filterAgent\.value\);/);
+  });
+});

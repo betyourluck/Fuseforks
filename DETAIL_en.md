@@ -161,6 +161,8 @@ Fuseforks/
             ├── lib/scheduleProbe.ts Pre-check display rules (pure functions; returns dictionary keys)
             ├── lib/scheduleDraft.ts Schedule form draft ⇄ wire round-trip (pure functions; the editing entry)
             ├── lib/goals.ts         Goal form round-trip, actions per status, remainder, count of pending proposals (pure functions; Spec 92)
+            ├── lib/agentFilter.ts   Rules for narrowing the schedule and goal lists to one servant (candidates match the start of a name or id; pure functions)
+            ├── lib/systemDispatch.ts Rules for folding requests the core sent to a servant (schedule fires, approval resumes, bundles) in the chat pane (pure functions)
             ├── lib/contextUsage.ts  ratio and tone of the context-usage ring (pure functions, [Spec 49](specs/49_context-usage-ring.md))
             ├── lib/agentGroups.ts   group sections, visible set, batch-start gate, drop commit (pure functions, [Spec 51](specs/51_agent-groups.md))
             ├── lib/paneLayout.ts    collapsing the left and center panes (grid columns, which splitters show, who sits on the rail, reading the saved state; pure functions)
@@ -3024,6 +3026,8 @@ There is a fourth form, "**Once**" ([Spec 92](specs/92_goals-and-one-shot-schedu
 #### Goals — a running total ceiling and a completion check for long work
 
 Each firing of a schedule is a separate request, and the token limit starts fresh for every request. Work that "moves forward a little every day" on schedules alone has **no brake on the total across firings and no test for being finished**. A goal is the container for those two ([Spec 92](specs/92_goals-and-one-shot-schedules.md)). The entry is the "**Goals**" tab of the Schedules dialog.
+
+The "Schedules" and "Goals" lists can be **narrowed to one servant** with the box at the top left (recipient for schedules, owner for goals). Typing narrows the candidates to names or ids that start with what you typed. The filter is shared by the two tabs and is not saved (each opening starts with "All").
 
 A goal holds an objective, one owner servant, a ceiling on the running total (effective tokens), a deadline, a completion check, and notes. Choosing a goal in the schedule form binds that schedule to it. **Only a person creates goals and writes schedules.**
 

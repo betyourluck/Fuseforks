@@ -26,6 +26,7 @@ import ThinkingNote from "./ThinkingNote.vue";
 import RelativeTime from "./RelativeTime.vue";
 import { steeredRound } from "../lib/steerMark";
 import { isLongPrompt } from "../lib/longPrompt";
+import { dispatchHeadline, isSystemDispatch } from "../lib/systemDispatch";
 import {
   findMatches,
   initialCurrent,
@@ -504,6 +505,15 @@ const expandedPrompts = ref(new Set<string>());
 
 function isCollapsiblePrompt(message: AgentMessage): boolean {
   return isMine(message) && isLongPrompt(message.content);
+}
+
+/**
+ * コアがサーヴァントへ送った依頼文（予定の発火・承認の続行・束ね）を畳むか（2026-12-31 利用者要望）。
+ * 規則は `lib/systemDispatch.ts`。行（アイコンと宛先）は残し、吹き出しだけを見出し 1 行のチップへ畳む。
+ * 開いた発話の id は長い自分の発言と同じ集合で持つ（保存しない — 開き直すと畳んだ状態から）。
+ */
+function isFoldedDispatch(message: AgentMessage): boolean {
+  return isSystemDispatch(message) && !expandedPrompts.value.has(message.id);
 }
 
 function togglePrompt(id: string): void {
@@ -1865,6 +1875,36 @@ async function newChat(): Promise<void> {
             </div>
           </template>
 
+          <!-- コアからサーヴァントへの依頼文は、見出し 1 行のチップに畳む（lib/systemDispatch.ts）。
+               予定が短い間隔で回ると、同じ依頼文の吹き出しが会話を埋めるため。押すと下の吹き出しが開く。 -->
+          <button
+            v-if="isSystemDispatch(entry.row.message)"
+            type="button"
+            class="mb-1 inline-flex max-w-full items-center gap-1.5 rounded-2xl bg-surface-2 px-3 py-1.5 text-left text-[11px] ring-1 ring-line transition hover:ring-accent/60"
+            :aria-expanded="expandedPrompts.has(entry.row.message.id)"
+            :title="$t('chat.dispatch.toggle')"
+            data-dispatch-chip
+            @click="togglePrompt(entry.row.message.id)"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              class="size-3 shrink-0 text-ink-dim transition-transform"
+              :class="expandedPrompts.has(entry.row.message.id) ? 'rotate-90' : ''"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m9 6 6 6-6 6" />
+            </svg>
+            <span class="truncate text-ink-dim">{{ dispatchHeadline(entry.row.message.content) }}</span>
+            <span class="shrink-0 text-[10px] text-ink-dim tabular-nums">
+              {{ $t("chat.toolDetail.chars", { count: formatCount(shownChars(entry.row.message.content)) }) }}
+            </span>
+          </button>
+
           <div
             v-if="isRenderedAsMarkdown(entry.row.message)"
             class="md-body selectable min-w-0 max-w-full rounded-2xl rounded-tl-sm bg-surface-2 px-3 py-2 text-[12px] leading-relaxed wrap-anywhere text-ink"
@@ -1874,10 +1914,11 @@ async function newChat(): Promise<void> {
           />
           <div
             v-else-if="
-              entry.row.message.content ||
-              (!entry.row.message.attachments?.length &&
-                !entry.row.message.quotes?.length &&
-                !entry.row.message.skill)
+              !isFoldedDispatch(entry.row.message) &&
+              (entry.row.message.content ||
+                (!entry.row.message.attachments?.length &&
+                  !entry.row.message.quotes?.length &&
+                  !entry.row.message.skill))
             "
             class="selectable min-w-0 max-w-full px-3 py-2 text-[12px] leading-relaxed wrap-anywhere whitespace-pre-wrap"
             :class="

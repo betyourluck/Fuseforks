@@ -16,8 +16,10 @@ import { useI18n } from "vue-i18n";
 
 import * as ipc from "../lib/ipc";
 import { formatError } from "../lib/errorText";
+import AgentFilter from "./AgentFilter.vue";
 import { askConfirm } from "../composables/useConfirm";
 import { useOrchestrator } from "../composables/useOrchestrator";
+import { countBy, onlyFor } from "../lib/agentFilter";
 import {
   MAX_MEMO_CHARS,
   doneCheckCommandLine,
@@ -37,12 +39,15 @@ import type { GoalAction, GoalView, ScheduleView } from "../types";
 const props = defineProps<{
   /** 予定の一覧（結び付いた予定を名指しするため。持ち主は親のダイアログ）。 */
   schedules: ScheduleView[];
+  /** 一覧を絞っているサーヴァントの id（空文字 = すべて）。「予定」のタブと共有するので持ち主は親。 */
+  filterAgent: string;
 }>();
 const emit = defineEmits<{
   /** 予定の側も変わりうる操作をした（提案の承認・目標の削除・担当の変更）。 */
   (e: "changed"): void;
   /** 結び付いた予定を「予定」のタブで開く。 */
   (e: "open-schedule", id: string): void;
+  (e: "update:filterAgent", id: string): void;
 }>();
 
 const { t } = useI18n();
@@ -50,6 +55,9 @@ const orchestrator = useOrchestrator();
 const { state } = orchestrator;
 
 const goals = computed(() => state.goals);
+/** 絞った後の目標（担当がその個体のもの）。 */
+const shownGoals = computed(() => onlyFor(goals.value, props.filterAgent, (goal) => goal.owner));
+const goalCounts = computed(() => countBy(goals.value, (goal) => goal.owner));
 const agents = computed(() => state.agents);
 const busy = ref(false);
 const error = ref("");
@@ -109,6 +117,8 @@ function startNew(): void {
 }
 
 function select(goal: GoalView): void {
+  // 絞り込みの外の目標を開くとき（別の担当で作った直後）は、絞り込みを外す。
+  if (props.filterAgent && goal.owner !== props.filterAgent) emit("update:filterAgent", "");
   selectedId.value = goal.id;
   panel.value = "edit";
   Object.assign(form, goalFormFromView(goal));
@@ -281,13 +291,26 @@ function boundSchedules(goal: GoalView): ScheduleView[] {
           >
             {{ $t("goals.new") }}
           </button>
+          <AgentFilter
+            class="mt-2"
+            :model-value="filterAgent"
+            :agents="agents"
+            :counts="goalCounts"
+            @update:model-value="emit('update:filterAgent', $event)"
+          />
         </div>
         <div class="min-h-0 flex-1 overflow-y-auto p-2">
           <p v-if="!goals.length" class="rounded border border-line bg-surface-0 p-3 text-ink-dim">
             {{ $t("goals.empty") }}
           </p>
+          <p
+            v-else-if="!shownGoals.length"
+            class="rounded border border-line bg-surface-0 p-3 text-ink-dim"
+          >
+            {{ $t("goals.filterEmpty") }}
+          </p>
           <ul v-else class="space-y-1.5">
-            <li v-for="goal in goals" :key="goal.id">
+            <li v-for="goal in shownGoals" :key="goal.id">
               <div
                 class="w-full cursor-pointer rounded border bg-surface-0 p-2 text-left"
                 :class="[

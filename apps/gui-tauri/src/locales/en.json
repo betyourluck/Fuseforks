@@ -877,6 +877,9 @@
       "label": "Next steps",
       "send": "Sends this to {name} as is. Shift+click puts it in the input box without sending",
       "sendWithDraft": "Sends this to {name} as is. The input box already has text, so Shift+click won't add it there"
+    },
+    "dispatch": {
+      "toggle": "Show / hide the request (sent to the servant by Fuseforks)"
     }
   },
   "editor": {
@@ -1492,7 +1495,13 @@
     "goalHint": "Bound to a goal, each fire carries the goal's objective and notes in the request, and the tokens it uses count toward the goal's total.",
     "goalBoundHint": "The recipient is fixed to the goal's owner. While the goal is paused, stopped or achieved, this schedule does not fire.",
     "once": "Once",
-    "onceHint": "Sends the request once at the given time. A past time can be saved and fires once on the next check. If the recipient is stopped, it fires late, after the servant starts."
+    "onceHint": "Sends the request once at the given time. A past time can be saved and fires once on the next check. If the recipient is stopped, it fires late, after the servant starts.",
+    "filterLabel": "Filter by servant",
+    "filterAll": "All servants",
+    "filterPlaceholder": "Type the start of a name",
+    "filterClear": "Clear the filter",
+    "filterNoMatch": "No servant starts with that",
+    "filterEmpty": "No schedules are addressed to this servant."
   },
   "goals": {
     "new": "+ New",
@@ -1578,7 +1587,8 @@
       "stopMessage": "Stops the goal \"{title}\". Bound schedules stop firing (they are kept). \"Resume\" brings it back.",
       "deleteTitle": "Delete this goal?",
       "deleteMessage": "Deletes the goal \"{title}\". Its notes go to the trash, and {count} bound schedule(s) are disabled and unbound."
-    }
+    },
+    "filterEmpty": "This servant owns no goals."
   },
   "session": {
     "title": "Conversations",

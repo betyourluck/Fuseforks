@@ -21,6 +21,7 @@
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import { dialogSizeClass } from "../lib/dialogSize";
 import DialogSizeButton from "./DialogSizeButton.vue";
+import AgentFilter from "./AgentFilter.vue";
 import GoalsPane from "./GoalsPane.vue";
 import { useI18n } from "vue-i18n";
 
@@ -28,6 +29,7 @@ import * as ipc from "../lib/ipc";
 import { formatError } from "../lib/errorText";
 import { askConfirm } from "../composables/useConfirm";
 import { useOrchestrator } from "../composables/useOrchestrator";
+import { countBy, keepSelection, onlyFor } from "../lib/agentFilter";
 import { isOpen, pendingProposalCount } from "../lib/goals";
 import {
   draftFromSchedule,
@@ -95,6 +97,22 @@ watch(
   },
 );
 
+// ---- サーヴァントで絞る（2026-12-31） ------------------------------------------
+
+/**
+ * 一覧を絞っているサーヴァントの id（空文字 = すべて）。**「予定」と「目標」のタブで共有する** —
+ * 「ルナの分を見る」と決めたら、タブを替えても同じ 1 体の分が出る。保存しない（開くたびに「すべて」）。
+ */
+const filterAgent = ref("");
+/** 絞った後の予定（宛先がその個体のもの）。 */
+const shownSchedules = computed(() => onlyFor(schedules.value, filterAgent.value, (task) => task.to));
+const scheduleCounts = computed(() => countBy(schedules.value, (task) => task.to));
+
+// 選んでいた個体が村から消えたら外す（消えた個体で絞ったまま、一覧が空に見える形を作らない）。
+watch(agents, (list) => {
+  filterAgent.value = keepSelection(list, filterAgent.value);
+});
+
 /** 一覧の行に出す目標の題。消えた目標は id のまま出す。 */
 function goalTitle(id: string): string {
   return state.goals.find((goal) => goal.id === id)?.title ?? id;
@@ -113,6 +131,9 @@ function startNew(): void {
 
 /** 一覧の予定を選んで編集を始める。 */
 function select(task: ScheduleView): void {
+  // 絞り込みの外の予定を開くとき（作った直後・目標のタブから）は、絞り込みを外す。
+  // 外さないと、右ペインで編集している予定が左の一覧に居ない形になる。
+  if (filterAgent.value && task.to !== filterAgent.value) filterAgent.value = "";
   selectedId.value = task.id;
   panel.value = "edit";
   Object.assign(draft, draftFromSchedule(task));
@@ -395,6 +416,7 @@ const maximized = ref(false);
       <!-- 目標のタブ。承認で予定が増え、削除で予定が無効になるので、変わったら予定の一覧も取り直す。 -->
       <GoalsPane
         v-if="tab === 'goals'"
+        v-model:filter-agent="filterAgent"
         :schedules="schedules"
         @changed="load"
         @open-schedule="openSchedule"
@@ -410,6 +432,12 @@ const maximized = ref(false);
             >
               {{ $t("schedule.new") }}
             </button>
+            <AgentFilter
+              v-model="filterAgent"
+              class="mt-2"
+              :agents="agents"
+              :counts="scheduleCounts"
+            />
           </div>
           <div class="min-h-0 flex-1 overflow-y-auto p-2">
             <p v-if="loading" class="py-8 text-center text-ink-dim">
@@ -421,13 +449,19 @@ const maximized = ref(false);
             >
               {{ $t("schedule.empty") }}
             </p>
+            <p
+              v-else-if="!shownSchedules.length"
+              class="rounded border border-line bg-surface-0 p-3 text-ink-dim"
+            >
+              {{ $t("schedule.filterEmpty") }}
+            </p>
             <ul v-else class="space-y-1.5">
               <!--
                 行は button ではなく div + click（一時停止ボタンを行の中に
                 置くため — button の入れ子は HTML として不正で、クリックの
                 届き先も環境で割れる）。
               -->
-              <li v-for="task in schedules" :key="task.id">
+              <li v-for="task in shownSchedules" :key="task.id">
                 <div
                   class="w-full cursor-pointer rounded border bg-surface-0 p-2 text-left"
                   :class="[

@@ -70,7 +70,9 @@ function onKeydown(event: KeyboardEvent): void {
     :title="$t('paneSplitter.hint', { label })"
     class="group relative shrink-0 transition-colors"
     :class="[
-      direction === 'col' ? 'cursor-col-resize' : 'cursor-row-resize',
+      // ew-resize / ns-resize は OS の標準の両矢印（黒い縁つき。OS のポインターの色と大きさの設定に従う）。
+      // col-resize / row-resize は WebView2 が自前の絵を出し、縁の無い白でライトテーマの上では見にくかった。
+      direction === 'col' ? 'cursor-ew-resize' : 'cursor-ns-resize',
       dragging ? 'bg-accent' : 'bg-line hover:bg-accent',
     ]"
     @pointerdown="onPointerDown"
