@@ -86,6 +86,16 @@ export function acceptanceDisplay(report: ProbeReport | null | undefined): Probe
   return reportDisplay(report, "schedule.acceptanceOutcome");
 }
 
+/**
+ * 目標の**完了の検査**の直近 1 回の表示（Spec 92）。
+ *
+ * 辞書の枝はここでも分ける — 完了の検査の一致は「達成」で、前判定の「依頼しました」とも
+ * 検収の「通りました」とも違う。
+ */
+export function goalCheckDisplay(report: ProbeReport | null | undefined): ProbeDisplay | null {
+  return reportDisplay(report, "goals.checkOutcome");
+}
+
 /** 結末 → 表示素材の 1 実装（辞書の枝だけが違う）。 */
 function reportDisplay(
   report: ProbeReport | null | undefined,

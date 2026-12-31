@@ -12,6 +12,7 @@ import { computed } from "vue";
 
 import { useOrchestrator } from "../composables/useOrchestrator";
 import { pendingTotal } from "../lib/approvalBanner";
+import { pendingProposalCount } from "../lib/goals";
 
 const { state } = useOrchestrator();
 
@@ -45,6 +46,12 @@ const emit = defineEmits<{
  * 数で見えること自体に意味がある。会話ペインの承認待ちの帯と同じ関数で数える。
  */
 const pendingCount = computed(() => pendingTotal(state.commandRequests));
+
+/**
+ * 承認待ちの提案を持つ目標の数（Spec 92）。担当が「次の 1 回」を提案しても、利用者が承認するまで
+ * 予定にならない — 開かないと気づけない形にしない。ダイアログの「目標」のタブの印と同じ関数で数える。
+ */
+const proposalCount = computed(() => pendingProposalCount(state.goals));
 
 async function win(method: "minimize" | "toggleMaximize" | "close") {
   try {
@@ -257,6 +264,12 @@ async function win(method: "minimize" | "toggleMaximize" | "close") {
         <path d="M16 3v4M8 3v4M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01" />
       </svg>
       <span>{{ $t("titleBar.schedules") }}</span>
+      <span
+        v-if="proposalCount > 0"
+        class="ml-1 rounded-full bg-accent px-1.5 text-[10px] font-semibold text-surface-0"
+        :title="$t('titleBar.goalProposals', { count: proposalCount })"
+        data-goal-proposals
+      >{{ proposalCount }}</span>
     </button>
 
     <!-- システム設定。村の設定（天井など）をここから開く（Spec 13）。

@@ -40,7 +40,8 @@
     "commandApprovalAria": "Open command approval",
     "skills": "Skills",
     "skillsTitle": "Manage skills (procedures shared by the village)",
-    "skillsAria": "Skills"
+    "skillsAria": "Skills",
+    "goalProposals": "Goals with a proposal waiting for approval: {count}"
   },
   "settings": {
     "title": "System settings",
@@ -1480,7 +1481,104 @@
     "autoApproveToggle": "Approve plan reviews automatically",
     "autoApproveHint": "Work started by this schedule is dispatched without waiting for approval, even by servants with plan review on (this also applies to delegations, transfers and acceptance re-requests).",
     "freshBadge": "Starts a new conversation",
-    "summarizeBadge": "Summarises when done"
+    "summarizeBadge": "Summarises when done",
+    "tabSchedules": "Schedules",
+    "tabGoals": "Goals",
+    "done": "Done",
+    "goalBadge": "Goal: {title}",
+    "goalBadgeTitle": "Schedule bound to the goal \"{title}\"",
+    "goal": "Goal",
+    "goalNone": "None",
+    "goalHint": "Bound to a goal, each fire carries the goal's objective and notes in the request, and the tokens it uses count toward the goal's total.",
+    "goalBoundHint": "The recipient is fixed to the goal's owner. While the goal is paused, stopped or achieved, this schedule does not fire.",
+    "once": "Once",
+    "onceHint": "Sends the request once at the given time. A past time can be saved and fires once on the next check. If the recipient is stopped, it fires late, after the servant starts."
+  },
+  "goals": {
+    "new": "+ New",
+    "empty": "No goals yet. A goal holds the objective, owner, token ceiling and completion check of long-running work.",
+    "selectPrompt": "Select a goal on the left to see its state and edit it here. Press \"New\" to create one.",
+    "addHeading": "Create a goal",
+    "editHeading": "Edit the goal",
+    "statusLabel": "Status:",
+    "status": {
+      "active": "Active",
+      "paused": "Paused",
+      "achievedCheck": "Achieved (check matched)",
+      "achievedUser": "Achieved (manual)",
+      "stoppedBudget": "Stopped (ceiling)",
+      "stoppedDeadline": "Stopped (deadline)",
+      "stoppedUser": "Stopped (manual)"
+    },
+    "attention": {
+      "proposal": "Proposal",
+      "ownerMissing": "No owner",
+      "checkUnapproved": "Check not approved",
+      "memoFull": "Notes full"
+    },
+    "spent": "Total {spent} / ceiling {ceiling} ({remaining} left)",
+    "spentNoCeiling": "Total {spent} (no ceiling)",
+    "reserved": "Set aside by a running fire: {reserved}",
+    "deadlineAt": "Deadline: {time}",
+    "checkLabel": "Completion check:",
+    "checkNeverRan": "Not run yet",
+    "checkOutcome": {
+      "match": "Matched (achieved)",
+      "no_match": "No match",
+      "error": "Could not run",
+      "timeout": "Timed out",
+      "unapproved": "Not run (not approved)"
+    },
+    "boundCount": "Bound schedules: {count}",
+    "noSchedules": "No schedule is bound to this goal. Create one in the \"Schedules\" tab and choose this goal.",
+    "proposalHeading": "{name} proposes the next run at {time}",
+    "proposalsReplaced": "Proposals replaced before being approved or rejected: {count}",
+    "proposalHint": "Approving turns this into a one-time schedule at that time.",
+    "proposalReject": "Reject",
+    "proposalApprove": "Approve and schedule",
+    "ownerMissing": "The owner {id} is not in the village. Bound schedules do not fire. Choose an owner and save.",
+    "checkUnapproved": "The completion check command is not approved on this device. It will not run until you approve it.",
+    "title": "Name",
+    "titlePlaceholder": "Migrate the old API",
+    "objective": "Objective",
+    "objectivePlaceholder": "What must be true when this is finished. Passed to the owner on every fire",
+    "objectiveHint": "The objective is added to the request each time a bound schedule fires.",
+    "owner": "Owner",
+    "ownerChangeHint": "Saving also changes the recipient of {count} bound schedule(s) to the new owner.",
+    "ceilingToggle": "Set a token ceiling",
+    "ceilingHint": "Counts the effective tokens used by bound schedules across fires. At the ceiling the goal stops and its schedules stop firing. This applies in addition to the village token limit (per request).",
+    "ceilingOffHint": "No ceiling. Bound schedules use tokens on every fire until you stop them.",
+    "deadlineToggle": "Set a deadline",
+    "deadlineHint": "After the deadline the goal stops and its schedules stop firing.",
+    "checkToggle": "Check completion with a command",
+    "checkHint": "Runs the command each time fired work finishes; when the first line of its output matches the signal, the goal is achieved. Uses no tokens.",
+    "checkOffHint": "No check. The goal is achieved only when you press \"Mark achieved\".",
+    "checkExpectPlaceholder": "DONE",
+    "action": {
+      "pause": "Pause",
+      "resume": "Resume",
+      "achieve": "Mark achieved",
+      "stop": "Stop"
+    },
+    "delete": "Delete",
+    "add": "Create",
+    "save": "Save",
+    "memoHeading": "Notes",
+    "memoChars": "{chars} / {max} characters",
+    "memoHint": "Notes the owner keeps across fires. They are added to the request on every fire (newest entries first when long). You can edit them here.",
+    "memoFull": "The notes reached the limit and the owner's entry was refused. Trim or condense older entries and save.",
+    "memoDirty": "Unsaved changes",
+    "memoSave": "Save notes",
+    "movedSchedules": "Changed the recipient of {count} bound schedule(s) to the new owner",
+    "unboundSchedules": "Disabled {count} bound schedule(s) and unbound them from the goal",
+    "confirm": {
+      "achieveTitle": "Mark this goal achieved?",
+      "achieveMessage": "Marks the goal \"{title}\" achieved. Bound schedules stop firing (they are kept).",
+      "stopTitle": "Stop this goal?",
+      "stopMessage": "Stops the goal \"{title}\". Bound schedules stop firing (they are kept). \"Resume\" brings it back.",
+      "deleteTitle": "Delete this goal?",
+      "deleteMessage": "Deletes the goal \"{title}\". Its notes go to the trash, and {count} bound schedule(s) are disabled and unbound."
+    }
   },
   "session": {
     "title": "Conversations",
@@ -1600,7 +1698,10 @@
     "SESSION_BUSY": "The conversation still has work in progress, so it cannot be deleted",
     "INVALID_SESSION_TITLE": "A conversation name must be at most 80 characters with no line breaks",
     "INVALID_SKILL": "The skill could not be accepted",
-    "INVALID_NEXT_STEPS_TEMPLATE": "A template with tools turned off can't be used for next steps"
+    "INVALID_NEXT_STEPS_TEMPLATE": "A template with tools turned off can't be used for next steps",
+    "GOAL_NOT_FOUND": "The goal is not registered",
+    "INVALID_GOAL": "The goal's content is invalid",
+    "GOAL_STORE_BLOCKED": "goals.json is broken, so goals cannot be changed"
   },
   "orchestrator": {
     "ipcFailed": "IPC call failed",
@@ -1796,7 +1897,8 @@
     "handoff": "hand off",
     "ask": "ask {name}",
     "judge": "have {name} judge",
-    "transfer": "hand off to {name}"
+    "transfer": "hand off to {name}",
+    "goal": "check or note the goal"
   },
   "closeConfirm": {
     "title": "Quit Fuseforks?",
@@ -2028,7 +2130,12 @@
   "osNotice": {
     "answered": "{name} replied",
     "approval": "{name} is waiting for command approval",
-    "planReview": "{name} is waiting for plan review"
+    "planReview": "{name} is waiting for plan review",
+    "goalProposed": "{name} proposed the next run for the goal \"{title}\"",
+    "goalMemoFull": "The notes of the goal \"{title}\" are full; {name}'s entry was refused",
+    "goalAchieved": "The goal \"{title}\" was achieved",
+    "goalStoppedBudget": "The goal \"{title}\" reached its token ceiling and stopped",
+    "goalStoppedDeadline": "The goal \"{title}\" passed its deadline and stopped"
   },
   "paneToggle": {
     "collapse": {

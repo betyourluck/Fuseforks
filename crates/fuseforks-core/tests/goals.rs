@@ -608,6 +608,9 @@ async fn a_matching_done_check_achieves_the_goal_even_at_the_ceiling() {
         vec!["目標「移行」を達成しました（完了の検査が一致しました）"],
         "{sent:?}"
     );
+    // 直近の検査の結末が、画面の一覧のために残る（プロセス寿命）。
+    let reports = orchestrator.goal_check_reports().await;
+    assert_eq!(reports.get(&goal.id).map(|r| r.outcome.as_str()), Some("match"), "{reports:?}");
 }
 
 /// 一致しない検査・承認の無い検査では達成にならない（承認が無ければコマンドは走らない）。

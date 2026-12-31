@@ -606,3 +606,85 @@ async fn the_goal_tool_reports_no_reason_as_excluded_not_as_an_external_tool() {
     }
     assert_eq!(seen, Some(ReasonState::Excluded));
 }
+
+/// 目標が変わると画面へ知らせが出る（Spec 92 P4）。OS の通知にするのは `notice` のある出来事だけ。
+#[tokio::test]
+async fn goal_events_carry_a_notice_only_for_what_the_user_must_know() {
+    use fuseforks_core::event::CoreEvent;
+    use fuseforks_core::goal::GoalNotice;
+
+    let dir = TempDir::new("events");
+    let backend = Arc::new(Recorder::default());
+    let orchestrator = village(&dir, Arc::clone(&backend)).await;
+    let mut events = orchestrator.subscribe();
+    let mut drain = move || {
+        let mut seen = Vec::new();
+        while let Ok(event) = events.try_recv() {
+            if let CoreEvent::GoalChanged { goal_id, title, owner, notice } = event {
+                seen.push((goal_id, title, owner, notice));
+            }
+        }
+        seen
+    };
+
+    // 利用者の操作は、知らせなしの「変わった」だけ。
+    let goal = new_goal(&orchestrator, "移行").await;
+    orchestrator.pause_goal(&goal.id).await.unwrap();
+    orchestrator.resume_goal(&goal.id).await.unwrap();
+    let seen = drain();
+    assert_eq!(seen.len(), 3, "作成・一時停止・再開: {seen:?}");
+    assert!(seen.iter().all(|(id, title, who, notice)| {
+        id == &goal.id && title == "移行" && who == &owner() && notice.is_none()
+    }));
+
+    // 提案は利用者の手番。
+    goal_call(&orchestrator, &backend, json!({ "op": "propose_next", "after_minutes": 30, "message": "続き" })).await;
+    let notices: Vec<_> = drain().into_iter().filter_map(|(_, _, _, notice)| notice).collect();
+    assert_eq!(notices, vec![GoalNotice::Proposed]);
+
+    // メモがいっぱい: 同じ目標では、利用者がメモを直すまで 1 回だけ。
+    orchestrator.set_goal_memo(&goal.id, "あ".repeat(MAX_MEMO_CHARS)).await.unwrap();
+    drain();
+    goal_call(&orchestrator, &backend, json!({ "op": "note", "text": "入らない" })).await;
+    goal_call(&orchestrator, &backend, json!({ "op": "note", "text": "まだ入らない" })).await;
+    let notices: Vec<_> = drain().into_iter().filter_map(|(_, _, _, notice)| notice).collect();
+    assert_eq!(notices, vec![GoalNotice::MemoFull], "2 回目は出さない");
+    orchestrator.set_goal_memo(&goal.id, "あ".repeat(MAX_MEMO_CHARS)).await.unwrap();
+    drain();
+    goal_call(&orchestrator, &backend, json!({ "op": "note", "text": "直した後も入らない" })).await;
+    let notices: Vec<_> = drain().into_iter().filter_map(|(_, _, _, notice)| notice).collect();
+    assert_eq!(notices, vec![GoalNotice::MemoFull], "利用者が直した後は、もう一度出す");
+
+    // 書けた追記も一覧を変える（知らせなし）。
+    orchestrator.set_goal_memo(&goal.id, String::new()).await.unwrap();
+    drain();
+    goal_call(&orchestrator, &backend, json!({ "op": "note", "text": "書けた" })).await;
+    let seen = drain();
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert!(seen[0].3.is_none());
+
+    // 期限で止まると知らせる。
+    let soon = u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap() + 60_000;
+    let dated = orchestrator
+        .create_goal(GoalDraft {
+            title: "締切つき".into(),
+            objective: "間に合わせる".into(),
+            owner: owner(),
+            token_ceiling: None,
+            deadline_ms: Some(soon),
+            done_check: None,
+        })
+        .await
+        .unwrap();
+    drain();
+    orchestrator
+        .run_schedule_tick(chrono::Local::now() + chrono::TimeDelta::minutes(5))
+        .await;
+    let seen = drain();
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert_eq!((seen[0].0.as_str(), seen[0].3), (dated.id.as_str(), Some(GoalNotice::StoppedDeadline)));
+
+    // 消したことも知らせる（一覧から外すため）。
+    orchestrator.delete_goal(&dated.id).await.unwrap();
+    assert_eq!(drain().len(), 1);
+}

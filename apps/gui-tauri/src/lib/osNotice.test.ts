@@ -52,6 +52,23 @@ describe("osNoticeFor", () => {
     expect(osNoticeFor(event)).toEqual({ kind: "planReview", agentId: "agent_8" });
   });
 
+  it("目標の知らせは、知らせの種類があるときだけ鳴る（Spec 92）", () => {
+    const goal = (notice: string | null) =>
+      ({ type: "goalChanged", goalId: "g1", title: "移行", owner: "agent_8", notice }) as CoreEvent;
+    // 一覧が変わっただけ（利用者の操作・累計の加算）では鳴らさない。
+    expect(osNoticeFor(goal(null))).toBeNull();
+    expect(osNoticeFor(goal("proposed"))).toEqual({
+      kind: "goalProposed",
+      agentId: "agent_8",
+      goalTitle: "移行",
+    });
+    expect(osNoticeFor(goal("memo_full"))?.kind).toBe("goalMemoFull");
+    expect(osNoticeFor(goal("achieved"))?.kind).toBe("goalAchieved");
+    expect(osNoticeFor(goal("stopped_budget"))?.kind).toBe("goalStoppedBudget");
+    expect(osNoticeFor(goal("stopped_deadline"))?.kind).toBe("goalStoppedDeadline");
+    expect(osNoticeKey("goalProposed")).toBe("osNotice.goalProposed");
+  });
+
   it("辞書の鍵は種類ごと", () => {
     expect(osNoticeKey("answered")).toBe("osNotice.answered");
     expect(osNoticeKey("approval")).toBe("osNotice.approval");

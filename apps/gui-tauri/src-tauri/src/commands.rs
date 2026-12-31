@@ -1677,6 +1677,8 @@ pub struct ScheduleView {
     pub acceptance_approved: bool,
     /// 直近 1 回の**検収**の結末（Spec 46）。器も寿命も `last_probe` と同じ。
     pub last_acceptance: Option<fuseforks_core::schedule_probe::ProbeReport>,
+    /// 済みの 1 回きりの予定か（Spec 92。`ScheduledTask::is_done` — 消化の記録で決まり、`enabled` は見ない）。
+    pub done: bool,
 }
 
 impl ScheduleView {
@@ -1708,6 +1710,7 @@ impl ScheduleView {
             .acceptance
             .as_ref()
             .is_none_or(|acceptance| approved(&acceptance.probe));
+        let done = task.is_done();
         Self {
             task,
             next_due_ms,
@@ -1716,6 +1719,7 @@ impl ScheduleView {
             last_probe,
             acceptance_approved,
             last_acceptance,
+            done,
         }
     }
 }
@@ -1953,6 +1957,234 @@ pub async fn set_schedule_enabled(
     enabled: bool,
 ) -> CoreResult<()> {
     state.host.orchestrator.set_schedule_enabled(&id, enabled).await
+}
+
+// ---- 目標（Spec 92） --------------------------------------------------------------
+
+/// 目標の一覧の 1 行。目標そのもの（`goals.json` の形）に、画面が要る今の状態を足す。
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoalView {
+    /// 目標そのもの（camelCase で平坦化）。
+    #[serde(flatten)]
+    pub goal: fuseforks_core::goal::Goal,
+    /// 走っている発火が残りから取り置いている実効トークン。
+    pub reserved: u64,
+    /// 担当の個体が村に居るか。偽なら結び付いた予定は発火しない。
+    pub owner_exists: bool,
+    /// 完了の検査がこの端末で承認済みか。**検査が無ければ常に真。**
+    pub done_check_approved: bool,
+    /// 完了の検査の直近 1 回の結末（プロセス寿命）。
+    pub last_check: Option<fuseforks_core::schedule_probe::ProbeReport>,
+    /// メモの字数（上限は 20,000）。
+    pub memo_chars: usize,
+    /// 「メモがいっぱい」で担当の追記を断ったままか（利用者がメモを直すと外れる）。
+    pub memo_full: bool,
+    /// 結び付いた予定の数。
+    pub bound_schedules: usize,
+}
+
+async fn goal_views(state: &State<'_, AppState>) -> Vec<GoalView> {
+    let orchestrator = &state.host.orchestrator;
+    let village_id = orchestrator.village_id().await;
+    let reserved = orchestrator.goal_reservations().await;
+    let reports = orchestrator.goal_check_reports().await;
+    let full = orchestrator.goals_with_full_memo().await;
+    let schedules = orchestrator.schedules().await;
+    let agents: std::collections::HashSet<AgentId> =
+        orchestrator.snapshots().await.into_iter().map(|agent| agent.id).collect();
+    let mut views = Vec::new();
+    for goal in orchestrator.goals().await {
+        let done_check_approved = goal.done_check.as_ref().is_none_or(|probe| {
+            fuseforks_core::orchestrator::ProbeApprovals::is_approved(
+                &*state.host.probe_approvals,
+                &probe.approval_key(&village_id),
+            )
+        });
+        let memo_chars = orchestrator
+            .goal_memo(&goal.id)
+            .await
+            .map(|memo| memo.chars().count())
+            .unwrap_or(0);
+        views.push(GoalView {
+            reserved: reserved.get(&goal.id).copied().unwrap_or(0),
+            owner_exists: agents.contains(&goal.owner),
+            done_check_approved,
+            last_check: reports.get(&goal.id).cloned(),
+            memo_chars,
+            memo_full: full.contains(&goal.id),
+            bound_schedules: schedules
+                .iter()
+                .filter(|task| task.goal_id.as_deref() == Some(goal.id.as_str()))
+                .count(),
+            goal,
+        });
+    }
+    views
+}
+
+/// 完了の検査を承認の棚へ書く（書いた人 = 承認した人。予定の前判定と同じ理屈）。
+fn approve_done_check(
+    state: &State<'_, AppState>,
+    draft: &fuseforks_core::goal::GoalDraft,
+    village_id: &str,
+) -> CoreResult<()> {
+    let Some(probe) = &draft.done_check else {
+        return Ok(());
+    };
+    state
+        .host
+        .probe_approvals
+        .approve(probe.approval_key(village_id))
+        .map_err(|reason| fuseforks_core::CoreError::ConfigIo {
+            path: crate::probe_approvals::APPROVALS_FILE.to_owned(),
+            source: std::io::Error::other(reason),
+        })
+}
+
+/// 使われなくなった承認を落とす（予定の IPC と同じ掃除。失敗しても操作は成立しているので警告に留める）。
+async fn prune_probe_approvals(state: &State<'_, AppState>) {
+    let village_id = state.host.orchestrator.village_id().await;
+    if let Err(reason) = state.host.probe_approvals.retain_for(
+        &state.host.orchestrator.schedules().await,
+        &state.host.orchestrator.goals().await,
+        &village_id,
+    ) {
+        fuseforks_core::note!("WARN probe approvals: 掃除に失敗しました: {reason}");
+    }
+}
+
+/// 目標の一覧（作った順）。
+#[tauri::command]
+pub async fn list_goals(state: State<'_, AppState>) -> CoreResult<Vec<GoalView>> {
+    Ok(goal_views(&state).await)
+}
+
+/// 目標を作る。**完了の検査を伴うなら、ここで承認も書く**（順序は予定と同じ 承認 → 目標 → 掃除）。
+#[tauri::command]
+pub async fn create_goal(
+    state: State<'_, AppState>,
+    draft: fuseforks_core::goal::GoalDraft,
+) -> CoreResult<fuseforks_core::goal::Goal> {
+    let village_id = state.host.orchestrator.village_id().await;
+    approve_done_check(&state, &draft, &village_id)?;
+    let goal = state.host.orchestrator.create_goal(draft).await?;
+    prune_probe_approvals(&state).await;
+    Ok(goal)
+}
+
+/// 目標を直した結果。
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoalUpdated {
+    /// 直した後の目標。
+    pub goal: fuseforks_core::goal::Goal,
+    /// 担当を変えたことで、宛先が新しい担当へ変わった予定の数。
+    pub moved_schedules: usize,
+}
+
+/// 目標を直す。担当を変えると、結び付いた予定の宛先も一緒に変わる。
+#[tauri::command]
+pub async fn update_goal(
+    state: State<'_, AppState>,
+    id: String,
+    draft: fuseforks_core::goal::GoalDraft,
+) -> CoreResult<GoalUpdated> {
+    let village_id = state.host.orchestrator.village_id().await;
+    approve_done_check(&state, &draft, &village_id)?;
+    let (goal, moved_schedules) = state.host.orchestrator.update_goal(&id, draft).await?;
+    // 差し替えで参照されなくなった旧い検査の承認を落とす。
+    prune_probe_approvals(&state).await;
+    Ok(GoalUpdated { goal, moved_schedules })
+}
+
+/// 利用者が目標の状態を変える操作。
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GoalAction {
+    /// 一時停止する。
+    Pause,
+    /// 動いている状態へ戻す。
+    Resume,
+    /// 達成にする。
+    Achieve,
+    /// 止める。
+    Stop,
+}
+
+/// 目標の状態を変える（一時停止・再開・達成にする・止める）。
+#[tauri::command]
+pub async fn set_goal_status(
+    state: State<'_, AppState>,
+    id: String,
+    action: GoalAction,
+) -> CoreResult<fuseforks_core::goal::Goal> {
+    let orchestrator = &state.host.orchestrator;
+    match action {
+        GoalAction::Pause => orchestrator.pause_goal(&id).await,
+        GoalAction::Resume => orchestrator.resume_goal(&id).await,
+        GoalAction::Achieve => orchestrator.achieve_goal(&id).await,
+        GoalAction::Stop => orchestrator.stop_goal(&id).await,
+    }
+}
+
+/// 目標を消す。結び付いた予定は無効にして目標を外す（予定は残す）。戻り値は無効にした予定の数。
+/// **順序は 目標 → 承認の掃除**（予定の削除と同じ向き — 目標だけ消えて検査の承認が残る形を作らない）。
+#[tauri::command]
+pub async fn delete_goal(state: State<'_, AppState>, id: String) -> CoreResult<usize> {
+    let unbound = state.host.orchestrator.delete_goal(&id).await?;
+    // 消した目標の検査の承認を落とす。
+    prune_probe_approvals(&state).await;
+    Ok(unbound)
+}
+
+/// 目標のメモ（全文）。
+#[tauri::command]
+pub async fn get_goal_memo(state: State<'_, AppState>, id: String) -> CoreResult<String> {
+    state.host.orchestrator.goal_memo(&id).await
+}
+
+/// 利用者がメモを直す（全文の置き換え。20,000 字まで）。
+#[tauri::command]
+pub async fn set_goal_memo(state: State<'_, AppState>, id: String, text: String) -> CoreResult<()> {
+    state.host.orchestrator.set_goal_memo(&id, text).await
+}
+
+/// 提案を承認する。**ここで初めて 1 回きりの予定になる。** 人のクリックだけがここへ到達する。
+#[tauri::command]
+pub async fn approve_goal_proposal(state: State<'_, AppState>, id: String) -> CoreResult<()> {
+    state.host.orchestrator.approve_goal_proposal(&id).await.map(|_| ())
+}
+
+/// 提案を却下する。予定は作らない。
+#[tauri::command]
+pub async fn reject_goal_proposal(state: State<'_, AppState>, id: String) -> CoreResult<()> {
+    state.host.orchestrator.reject_goal_proposal(&id).await.map(|_| ())
+}
+
+/// 完了の検査の実行を、この端末で承認する（配られた村・`bake` の写しを GUI で開いたとき用）。
+///
+/// # Errors
+/// 該当 ID が無い、検査を持たない、または承認ファイルへ書けない場合。
+#[tauri::command]
+pub async fn approve_goal_check(state: State<'_, AppState>, id: String) -> CoreResult<()> {
+    let village_id = state.host.orchestrator.village_id().await;
+    let goals = state.host.orchestrator.goals().await;
+    let goal = goals
+        .iter()
+        .find(|goal| goal.id == id)
+        .ok_or_else(|| fuseforks_core::CoreError::GoalNotFound(id.clone()))?;
+    let probe = goal.done_check.as_ref().ok_or_else(|| fuseforks_core::CoreError::InvalidGoal {
+        reason: "この目標は完了の検査を持ちません".to_owned(),
+    })?;
+    state
+        .host
+        .probe_approvals
+        .approve(probe.approval_key(&village_id))
+        .map_err(|reason| fuseforks_core::CoreError::ConfigIo {
+            path: crate::probe_approvals::APPROVALS_FILE.to_owned(),
+            source: std::io::Error::other(reason),
+        })
 }
 
 /// 単価表の取得元の設定を返す（Spec 41）。**取りに行かない。**

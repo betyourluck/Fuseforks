@@ -1272,7 +1272,9 @@ export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 export type Recurrence =
   | { kind: "interval"; everyMinutes: number }
   | { kind: "daily"; hour: number; minute: number }
-  | { kind: "weekly"; weekday: Weekday; hour: number; minute: number };
+  | { kind: "weekly"; weekday: Weekday; hour: number; minute: number }
+  /** 1 回きり（Spec 92）。`atMs` は UTC の epoch ミリ秒。過ぎていれば次の見回りで 1 回だけ発火する。 */
+  | { kind: "once"; atMs: number };
 
 /**
  * 配送の前に走らせる判定（Spec 28）。**LLM を通さない。**
@@ -1341,6 +1343,11 @@ export interface ScheduleOptions {
   acceptance?: Acceptance | null;
   /** この予定の因果では計画の確認を開けない（Spec 53）。 */
   autoApprovePlans?: boolean;
+  /**
+   * 結び付ける目標（Spec 92）。**編集でも必ず送る** — コアは追加指定を丸ごと差し替えるので、
+   * 送らないと保存のたびに目標から外れる。
+   */
+  goalId?: string | null;
 }
 
 /**
@@ -1387,7 +1394,87 @@ export interface ScheduleView {
   acceptanceApproved: boolean;
   /** 直近 1 回の検収（Spec 46）。器も寿命も `lastProbe` と同じ。 */
   lastAcceptance: ProbeReport | null;
+  /** 結び付いた目標（Spec 92）。無ければワイヤに現れない。 */
+  goalId?: string | null;
+  /** 済みの 1 回きりの予定か（Spec 92）。消化の記録で決まり、`enabled` とは別。 */
+  done: boolean;
 }
+
+// ---- 目標（Spec 92） ---------------------------------------------------------------
+
+/** 目標の状態（閉じた 4 つ）。Rust 側 `goal::GoalStatus` と同じ形。 */
+export type GoalStatus =
+  | { kind: "active" }
+  | { kind: "paused" }
+  | { kind: "achieved"; by: "check" | "user" }
+  | { kind: "stopped"; reason: "budget" | "deadline" | "user" };
+
+/** 担当が出した「次の 1 回」の提案。利用者が承認して初めて 1 回きりの予定になる。 */
+export interface GoalProposal {
+  atMs: number;
+  message: string;
+  proposedAtMs: number;
+}
+
+/** 目標を作る・直すときに利用者が決める欄（作成と編集が同じ器）。 */
+export interface GoalDraft {
+  title: string;
+  objective: string;
+  owner: AgentId;
+  /** 累計の天井（実効トークン）。null = 天井なし。 */
+  tokenCeiling: number | null;
+  /** 期限（UTC の epoch ミリ秒）。 */
+  deadlineMs: number | null;
+  /** 完了の検査。前判定と同じ欄。 */
+  doneCheck: ScheduleProbe | null;
+}
+
+/**
+ * 目標の一覧の 1 行。目標そのもの（`goals.json` の形）+ 画面が要る今の状態。
+ * **既定の欄はワイヤに現れない**（`tokenCeiling` / `deadlineMs` / `doneCheck` / `pendingProposal` /
+ * `proposalsReplaced`）— 無い欄は「無し」「0」として読む。
+ */
+export interface GoalView {
+  id: string;
+  title: string;
+  objective: string;
+  owner: AgentId;
+  status: GoalStatus;
+  tokenCeiling?: number | null;
+  /** これまでの累計（実効トークン）。 */
+  spent: number;
+  deadlineMs?: number | null;
+  doneCheck?: ScheduleProbe | null;
+  pendingProposal?: GoalProposal | null;
+  /** 承認も却下もされないまま、新しい提案に置き換えられた数。 */
+  proposalsReplaced?: number;
+  createdAtMs: number;
+  /** 走っている発火が残りから取り置いている実効トークン。 */
+  reserved: number;
+  /** 担当の個体が村に居るか。 */
+  ownerExists: boolean;
+  /** 完了の検査がこの端末で承認済みか（検査が無ければ常に真）。 */
+  doneCheckApproved: boolean;
+  /** 完了の検査の直近 1 回の結末（プロセス寿命）。 */
+  lastCheck: ProbeReport | null;
+  /** メモの字数（上限 20,000）。 */
+  memoChars: number;
+  /** 「メモがいっぱい」で担当の追記を断ったままか。 */
+  memoFull: boolean;
+  /** 結び付いた予定の数。 */
+  boundSchedules: number;
+}
+
+/** 利用者に知らせる出来事（`goalChanged` の `notice`）。Rust 側 `goal::GoalNotice` と同じ綴り。 */
+export type GoalNotice =
+  | "proposed"
+  | "memo_full"
+  | "achieved"
+  | "stopped_budget"
+  | "stopped_deadline";
+
+/** 利用者が目標の状態を変える操作（`set_goal_status`）。 */
+export type GoalAction = "pause" | "resume" | "achieve" | "stop";
 
 /**
  * 曜日の辞書キー。表示は `$t(WEEKDAY_LABEL_KEYS[w])` で引く（Spec 13 P3）。
@@ -2062,6 +2149,9 @@ export type CoreEvent =
       （`refreshCommandRequests`）。印は `run.json` に無いので `toolInvoked` の経路では動かない。
       `sessionId` は印の会話（Spec 75 凍結 5。印は（個体, 会話）で持つ）。 */
   | { type: "approvalStopped"; agentId: AgentId; stopped: boolean; sessionId: string }
+  /** 目標が変わった（Spec 92）。受け手は目標の一覧の取り直しと、`notice` があるときの OS の通知。
+      本文（目的・メモ・提案の文）は運ばない。ワイヤ形はコアの `ipc_contract` が留める。 */
+  | { type: "goalChanged"; goalId: string; title: string; owner: AgentId; notice: GoalNotice | null }
   /** 飛行中のターンが人の指示で打ち切られた（Spec 10）。飛行中の中断でだけ
       流れる（未着手封筒の畳みでは流れない）。受け手（トースト）は Phase 3。 */
   | { type: "turnInterrupted"; agentId: AgentId; turnSeq: number };

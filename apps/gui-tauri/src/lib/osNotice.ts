@@ -8,6 +8,10 @@
  * - **利用者の手番になった** — コマンドの承認待ちで止まった（`approvalStopped` の立った側）と、
  *   計画の確認待ちになった（`planWaveProposed`）。気づかないとサーヴァントが止まったままになる
  *
+ * - **目標の出来事**（Spec 92）— 担当が次の 1 回を提案した・メモがいっぱいで追記を断った・達成した・
+ *   天井か期限で止まった（`goalChanged` の `notice`）。目標は利用者が見ていない間に進むので、
+ *   止まったことと手番が来たことを知らせる。一覧が変わっただけ（`notice` なし）では鳴らさない
+ *
  * **窓が前面にある間は鳴らさない**（`isBackground`）。前面なら画面の中の表示で足りる。
  * 見出しは個体の名前と種類（辞書 `osNotice.*`）。**答えの通知だけは本文に答えの先頭を載せる**
  * （`noticeBody`。2026-12-07 利用者要望 —「どんな答えが返ってきたかも。先頭の 200 文字くらい。
@@ -16,15 +20,34 @@
  * **会話の表題は載せない**（表題は依頼文の先頭 30 字で、答えではない）。
  */
 import { markdownToPlainText } from "./markdown";
-import type { AgentId, AgentMessage, CoreEvent } from "../types";
+import type { AgentId, AgentMessage, CoreEvent, GoalNotice } from "../types";
 
-export type OsNoticeKind = "answered" | "approval" | "planReview";
+export type OsNoticeKind =
+  | "answered"
+  | "approval"
+  | "planReview"
+  | "goalProposed"
+  | "goalMemoFull"
+  | "goalAchieved"
+  | "goalStoppedBudget"
+  | "goalStoppedDeadline";
 
 export interface OsNotice {
   kind: OsNoticeKind;
   /** 名前を引く個体。 */
   agentId: AgentId;
+  /** 目標の題（目標の知らせだけ）。見出しの `{title}` に入る。 */
+  goalTitle?: string;
 }
+
+/** `goalChanged` の `notice` → 通知の種類。 */
+const GOAL_NOTICE_KINDS = {
+  proposed: "goalProposed",
+  memo_full: "goalMemoFull",
+  achieved: "goalAchieved",
+  stopped_budget: "goalStoppedBudget",
+  stopped_deadline: "goalStoppedDeadline",
+} as const satisfies Record<GoalNotice, OsNoticeKind>;
 
 /** このイベントで OS の通知を出すなら、その種類と個体。出さないなら `null`。 */
 export function osNoticeFor(event: CoreEvent): OsNotice | null {
@@ -42,6 +65,10 @@ export function osNoticeFor(event: CoreEvent): OsNotice | null {
       return event.stopped ? { kind: "approval", agentId: event.agentId } : null;
     case "planWaveProposed":
       return { kind: "planReview", agentId: event.agentId };
+    case "goalChanged":
+      return event.notice === null
+        ? null
+        : { kind: GOAL_NOTICE_KINDS[event.notice], agentId: event.owner, goalTitle: event.title };
     default:
       return null;
   }

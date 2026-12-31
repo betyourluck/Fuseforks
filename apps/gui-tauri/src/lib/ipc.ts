@@ -62,6 +62,9 @@ import type {
   ToolCallDetail,
   ScheduleOptions,
   ScheduleView,
+  GoalAction,
+  GoalDraft,
+  GoalView,
   SessionSummary,
   FetchedPrices,
   ImageGenProbeView,
@@ -1060,3 +1063,37 @@ export const deleteSchedule = (id: string) => call<void>("delete_schedule", { id
 /** 予定の一時停止・再開。停止中は発火も消化もされない。 */
 export const setScheduleEnabled = (id: string, enabled: boolean) =>
   call<void>("set_schedule_enabled", { id, enabled });
+
+// ---- 目標（Spec 92） ---------------------------------------------------------------
+
+/** 目標の一覧（作った順）。 */
+export const listGoals = () => call<GoalView[]>("list_goals");
+
+/** 目標を作る。完了の検査を伴うなら、この呼び出しが承認も書く（書いた人 = 承認した人）。 */
+export const createGoal = (draft: GoalDraft) => call<{ id: string }>("create_goal", { draft });
+
+/** 目標を直す。担当を変えると、結び付いた予定の宛先も一緒に変わる（`movedSchedules` がその数）。 */
+export const updateGoal = (id: string, draft: GoalDraft) =>
+  call<{ goal: { id: string }; movedSchedules: number }>("update_goal", { id, draft });
+
+/** 一時停止・再開・達成にする・止める。 */
+export const setGoalStatus = (id: string, action: GoalAction) =>
+  call<unknown>("set_goal_status", { id, action }).then(() => undefined);
+
+/** 目標を消す。結び付いた予定は無効にして目標を外す。戻り値はその数。 */
+export const deleteGoal = (id: string) => call<number>("delete_goal", { id });
+
+/** 目標のメモ（全文）。 */
+export const getGoalMemo = (id: string) => call<string>("get_goal_memo", { id });
+
+/** メモを直す（全文の置き換え）。 */
+export const setGoalMemo = (id: string, text: string) => call<void>("set_goal_memo", { id, text });
+
+/** 提案を承認する（ここで初めて 1 回きりの予定になる）。 */
+export const approveGoalProposal = (id: string) => call<void>("approve_goal_proposal", { id });
+
+/** 提案を却下する。 */
+export const rejectGoalProposal = (id: string) => call<void>("reject_goal_proposal", { id });
+
+/** 完了の検査の実行を、この端末で承認する。 */
+export const approveGoalCheck = (id: string) => call<void>("approve_goal_check", { id });

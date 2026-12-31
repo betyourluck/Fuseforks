@@ -302,6 +302,17 @@ pub fn run() {
             commands::approve_schedule_probe,
             commands::delete_schedule,
             commands::set_schedule_enabled,
+            // 目標（Spec 92）
+            commands::list_goals,
+            commands::create_goal,
+            commands::update_goal,
+            commands::set_goal_status,
+            commands::delete_goal,
+            commands::get_goal_memo,
+            commands::set_goal_memo,
+            commands::approve_goal_proposal,
+            commands::reject_goal_proposal,
+            commands::approve_goal_check,
             // 起動と終了（Spec 69）
             commands::get_startup_settings,
             commands::set_startup_settings,

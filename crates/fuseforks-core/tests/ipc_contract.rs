@@ -66,6 +66,39 @@ fn run_approval_event_wire_is_frozen() {
     }
 }
 
+/// 目標が変わった知らせ（Spec 92 P4）のワイヤ形。**落ちたら `types.ts` の `CoreEvent` の `goalChanged` と
+/// `GoalNotice` を直すこと。** `notice` は画面が OS の通知の文を選ぶ鍵（`lib/osNotice.ts`）。
+#[test]
+fn goal_changed_event_wire_is_frozen() {
+    use fuseforks_core::goal::GoalNotice;
+    let wire = [
+        (None, serde_json::Value::Null),
+        (Some(GoalNotice::Proposed), "proposed".into()),
+        (Some(GoalNotice::MemoFull), "memo_full".into()),
+        (Some(GoalNotice::Achieved), "achieved".into()),
+        (Some(GoalNotice::StoppedBudget), "stopped_budget".into()),
+        (Some(GoalNotice::StoppedDeadline), "stopped_deadline".into()),
+    ];
+    for (notice, expected) in wire {
+        let event = fuseforks_core::event::CoreEvent::GoalChanged {
+            goal_id: "g1".into(),
+            title: "移行".into(),
+            owner: AgentId::from("agent_1"),
+            notice,
+        };
+        assert_eq!(
+            serde_json::to_value(&event).unwrap(),
+            serde_json::json!({
+                "type": "goalChanged",
+                "goalId": "g1",
+                "title": "移行",
+                "owner": "agent_1",
+                "notice": expected,
+            }),
+        );
+    }
+}
+
 /// 承認待ちの印（Spec 72 D5）のワイヤ形。**落ちたら `types.ts` の `CoreEvent` の
 /// `approvalStopped` を直すこと。** `stopped` は立った（真）/ 外れた（偽）で、画面は
 /// どちらでも承認画面を取り直す — 偽が来ないと「続けさせる」を押した直後も押せるまま残る。

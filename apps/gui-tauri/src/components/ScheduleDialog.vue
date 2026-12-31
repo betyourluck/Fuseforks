@@ -18,15 +18,17 @@
  * 書かずに「毎週木曜 17 時」と名乗るのは、できないことをできると見せる嘘になる
  * （Spec 05 で潰したのと同じ形）。
  */
-import { computed, onMounted, onUnmounted, reactive, ref } from "vue";
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from "vue";
 import { dialogSizeClass } from "../lib/dialogSize";
 import DialogSizeButton from "./DialogSizeButton.vue";
+import GoalsPane from "./GoalsPane.vue";
 import { useI18n } from "vue-i18n";
 
 import * as ipc from "../lib/ipc";
 import { formatError } from "../lib/errorText";
 import { askConfirm } from "../composables/useConfirm";
 import { useOrchestrator } from "../composables/useOrchestrator";
+import { isOpen, pendingProposalCount } from "../lib/goals";
 import {
   draftFromSchedule,
   draftValid,
@@ -64,6 +66,39 @@ const selectedId = ref<string | null>(null);
 const draft = reactive(emptyDraft());
 
 const agents = computed(() => state.agents);
+
+// ---- 目標（Spec 92） -------------------------------------------------------------
+
+/**
+ * 表示中のタブ。**承認待ちの提案があれば「目標」から開く** — 利用者の手番がある側を先に見せる
+ * （タイトルバーのバッジを見て開いた人が、もう 1 回押さなくて済む）。
+ */
+const tab = ref<"schedules" | "goals">(pendingProposalCount(state.goals) > 0 ? "goals" : "schedules");
+const proposalCount = computed(() => pendingProposalCount(state.goals));
+
+/** 下書きが結び付いている目標（無ければ `null`）。 */
+const boundGoal = computed(() => state.goals.find((goal) => goal.id === draft.goalId) ?? null);
+
+/**
+ * 予定を結び付けられる目標。動いているか一時停止中のものだけ（終わった目標へ新しく結び付けても発火しない）。
+ * **いま結び付いている目標は、終わっていても選択肢に残す** — 消すと選択欄が「なし」に見え、保存で外れる。
+ */
+const goalOptions = computed(() =>
+  state.goals.filter((goal) => isOpen(goal.status) || goal.id === draft.goalId),
+);
+
+// 目標に結び付けた予定の宛先は、その目標の担当に限る（コアが拒む規則を、選べない形で先に示す）。
+watch(
+  () => boundGoal.value?.owner,
+  (owner) => {
+    if (owner) draft.to = owner;
+  },
+);
+
+/** 一覧の行に出す目標の題。消えた目標は id のまま出す。 */
+function goalTitle(id: string): string {
+  return state.goals.find((goal) => goal.id === id)?.title ?? id;
+}
 const selected = computed(
   () => schedules.value.find((task) => task.id === selectedId.value) ?? null,
 );
@@ -88,6 +123,8 @@ function select(task: ScheduleView): void {
 /** 一覧の取り直し（load と定期 pull が共有する 1 実装）。 */
 async function refreshList(): Promise<void> {
   schedules.value = await ipc.listSchedules();
+  // 結び付いた予定の数・取り置き・直近の検査は目標の側の表示なので、一緒に取り直す。
+  void orchestrator.refreshGoals();
   // 選んでいた予定が消えていたら（外部の削除・破損）、右ペインを畳む。
   if (panel.value === "edit" && !selected.value) {
     panel.value = "none";
@@ -281,6 +318,8 @@ function agentLabel(id: string): string {
 }
 
 function formatNextDue(task: ScheduleView): string {
+  // 済みの 1 回きりは、有効・無効より先に言う（もう発火しない理由がこれ）。
+  if (task.done) return t("schedule.done");
   if (!task.enabled) return t("schedule.paused");
   if (task.nextDueMs === null) return "—";
   return new Date(task.nextDueMs).toLocaleString("ja-JP", {
@@ -289,6 +328,14 @@ function formatNextDue(task: ScheduleView): string {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+/** 目標のタブから、結び付いた予定を開く。 */
+function openSchedule(id: string): void {
+  const task = schedules.value.find((candidate) => candidate.id === id);
+  if (!task) return;
+  tab.value = "schedules";
+  select(task);
 }
 
 /** 最大化しているか（見出しの `DialogSizeButton`）。開くたびに通常の大きさから始まる。 */
@@ -305,7 +352,28 @@ const maximized = ref(false);
       :class="dialogSizeClass('h-[680px] w-[1000px]', maximized)"
     >
       <header class="flex shrink-0 items-center gap-2 border-b border-line px-3 py-2.5 text-xs">
-        <h2 class="flex-1 font-semibold">{{ $t("schedule.title") }}</h2>
+        <h2 class="font-semibold">{{ $t("schedule.title") }}</h2>
+        <!-- 予定 / 目標（Spec 92）。目標は予定を束ねる入れ物なので、同じダイアログのタブに置く。 -->
+        <nav class="flex flex-1 items-center gap-1 pl-2" data-schedule-tabs>
+          <button
+            class="rounded px-2 py-0.5"
+            :class="tab === 'schedules' ? 'bg-surface-2 text-ink' : 'text-ink-dim hover:text-ink'"
+            @click="tab = 'schedules'"
+          >
+            {{ $t("schedule.tabSchedules") }}
+          </button>
+          <button
+            class="flex items-center gap-1 rounded px-2 py-0.5"
+            :class="tab === 'goals' ? 'bg-surface-2 text-ink' : 'text-ink-dim hover:text-ink'"
+            @click="tab = 'goals'"
+          >
+            {{ $t("schedule.tabGoals") }}
+            <span
+              v-if="proposalCount > 0"
+              class="rounded-full bg-accent px-1.5 text-[10px] font-semibold text-surface-0"
+            >{{ proposalCount }}</span>
+          </button>
+        </nav>
         <DialogSizeButton v-model="maximized" />
         <button class="px-1 text-ink-dim hover:text-ink" @click="emit('close')">✕</button>
       </header>
@@ -324,7 +392,15 @@ const maximized = ref(false);
         {{ error }}
       </p>
 
-      <div class="flex min-h-0 flex-1 text-[11px]">
+      <!-- 目標のタブ。承認で予定が増え、削除で予定が無効になるので、変わったら予定の一覧も取り直す。 -->
+      <GoalsPane
+        v-if="tab === 'goals'"
+        :schedules="schedules"
+        @changed="load"
+        @open-schedule="openSchedule"
+      />
+
+      <div v-else class="flex min-h-0 flex-1 text-[11px]">
         <!-- 左ペイン: 新規作成 + 一覧 -->
         <aside class="flex w-[300px] shrink-0 flex-col border-r border-line">
           <div class="shrink-0 border-b border-line p-2">
@@ -356,7 +432,7 @@ const maximized = ref(false);
                   class="w-full cursor-pointer rounded border bg-surface-0 p-2 text-left"
                   :class="[
                     task.id === selectedId ? 'border-accent' : 'border-line hover:border-accent/50',
-                    { 'opacity-60': !task.enabled },
+                    { 'opacity-60': !task.enabled || task.done },
                   ]"
                   @click="select(task)"
                 >
@@ -377,6 +453,13 @@ const maximized = ref(false);
                     <span v-if="task.acceptance" class="rounded bg-surface-1 px-1 py-0.5">
                       {{ $t("schedule.acceptanceBadge") }}
                     </span>
+                    <span
+                      v-if="task.goalId"
+                      class="max-w-[120px] truncate rounded bg-surface-1 px-1 py-0.5"
+                      :title="$t('schedule.goalBadgeTitle', { title: goalTitle(task.goalId) })"
+                    >
+                      {{ $t("schedule.goalBadge", { title: goalTitle(task.goalId) }) }}
+                    </span>
                     <!-- 未承認は一覧でも見せる — 開かないと気づけない形にしない。 -->
                     <span
                       v-if="!task.probeApproved || !task.acceptanceApproved"
@@ -387,6 +470,7 @@ const maximized = ref(false);
                     <!-- @click.stop: 一時停止のつもりで選択まで動かさない。 -->
                     <button
                       class="ml-auto shrink-0 rounded border border-line px-1.5 py-0.5 hover:border-accent hover:text-accent disabled:opacity-40"
+                      v-if="!task.done"
                       :disabled="busy"
                       @click.stop="toggleEnabled(task)"
                     >
@@ -456,7 +540,8 @@ const maximized = ref(false);
                 <span class="w-14 shrink-0 text-ink-dim">{{ $t("schedule.to") }}</span>
                 <select
                   v-model="draft.to"
-                  class="flex-1 rounded border border-line bg-surface-1 px-2 py-1 outline-none focus:border-accent"
+                  :disabled="boundGoal !== null"
+                  class="flex-1 rounded border border-line bg-surface-1 px-2 py-1 outline-none focus:border-accent disabled:opacity-60"
                 >
                   <option value="" disabled>{{ $t("schedule.selectServant") }}</option>
                   <option v-for="agent in agents" :key="agent.id" :value="agent.id">
@@ -464,6 +549,26 @@ const maximized = ref(false);
                   </option>
                 </select>
               </label>
+
+              <!-- 目標（Spec 92）。目標が 1 つも無い村では欄ごと出さない（選べない選択肢を並べない）。 -->
+              <div v-if="goalOptions.length" class="space-y-1">
+                <label class="flex items-center gap-2">
+                  <span class="w-14 shrink-0 text-ink-dim">{{ $t("schedule.goal") }}</span>
+                  <select
+                    v-model="draft.goalId"
+                    data-schedule-goal
+                    class="flex-1 rounded border border-line bg-surface-1 px-2 py-1 outline-none focus:border-accent"
+                  >
+                    <option value="">{{ $t("schedule.goalNone") }}</option>
+                    <option v-for="goal in goalOptions" :key="goal.id" :value="goal.id">
+                      {{ goal.title }}
+                    </option>
+                  </select>
+                </label>
+                <p class="pl-16 text-ink-dim">
+                  {{ boundGoal ? $t("schedule.goalBoundHint") : $t("schedule.goalHint") }}
+                </p>
+              </div>
 
               <label class="flex items-start gap-2">
                 <span class="w-14 shrink-0 pt-1 text-ink-dim">{{ $t("schedule.request") }}</span>
@@ -489,6 +594,10 @@ const maximized = ref(false);
                   <input v-model="draft.kind" type="radio" value="interval" />
                   {{ $t("schedule.interval") }}
                 </label>
+                <label class="flex items-center gap-1">
+                  <input v-model="draft.kind" type="radio" value="once" />
+                  {{ $t("schedule.once") }}
+                </label>
               </div>
 
               <div class="flex items-center gap-2 pl-16">
@@ -506,7 +615,7 @@ const maximized = ref(false);
                     </option>
                   </select>
                 </template>
-                <template v-if="draft.kind !== 'interval'">
+                <template v-if="draft.kind === 'weekly' || draft.kind === 'daily'">
                   <input
                     v-model.number="draft.hour"
                     type="number"
@@ -524,7 +633,7 @@ const maximized = ref(false);
                   />
                   <span class="text-ink-dim">{{ $t("schedule.minuteSuffix") }}</span>
                 </template>
-                <template v-else>
+                <template v-else-if="draft.kind === 'interval'">
                   <input
                     v-model.number="draft.everyMinutes"
                     type="number"
@@ -533,7 +642,19 @@ const maximized = ref(false);
                   />
                   <span class="text-ink-dim">{{ $t("schedule.everyMinutesSuffix") }}</span>
                 </template>
+                <!-- 1 回きり（Spec 92）。端末の時刻帯の日時。過ぎた日時でも保存でき、次の見回りで 1 回だけ発火する。 -->
+                <template v-else>
+                  <input
+                    v-model="draft.onceAt"
+                    type="datetime-local"
+                    data-schedule-once
+                    class="rounded border border-line bg-surface-1 px-2 py-1 outline-none focus:border-accent"
+                  />
+                </template>
               </div>
+              <p v-if="draft.kind === 'once'" class="pl-16 text-ink-dim">
+                {{ $t("schedule.onceHint") }}
+              </p>
 
               <!-- 前判定（Spec 28）。既定は付けない = 既存の予定と同じ挙動。 -->
               <div class="border-t border-line pt-2">

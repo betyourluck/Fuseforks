@@ -105,6 +105,22 @@ impl GoalStatus {
     }
 }
 
+/// 利用者に知らせる出来事（[`crate::event::CoreEvent::GoalChanged`] の `notice`）。画面は OS の通知にする。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GoalNotice {
+    /// 担当が次の 1 回を提案した（利用者の手番）。
+    Proposed,
+    /// メモが上限に達して、追記を断った（利用者がメモを直すまで、同じ目標では 1 回だけ）。
+    MemoFull,
+    /// 完了の検査が一致して達成になった。
+    Achieved,
+    /// 累計が天井に達して止まった。
+    StoppedBudget,
+    /// 期限を過ぎて止まった。
+    StoppedDeadline,
+}
+
 /// 目標 1 つ。ワイヤは camelCase。**知らない欄は保持して書き戻す**（`failures.md` #112）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

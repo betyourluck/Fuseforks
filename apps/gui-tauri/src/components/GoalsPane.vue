@@ -1,0 +1,644 @@
+<script setup lang="ts">
+/**
+ * 目標（Spec 92）のタブ。スケジュールのダイアログの中で、予定の 2 ペインと同じ形で並ぶ。
+ *
+ * 目標 = 目的の文・担当・累計の天井・期限・完了の検査・メモを持つ、予定の入れ物。
+ * 左が一覧 + 「新規作成」、右が選んだ目標の状態・提案・フォーム・メモ。
+ *
+ * **予定を書くのは人の操作だけ** — 担当が出した「次の 1 回」の提案は、ここで承認して初めて
+ * 1 回きりの予定になる。提案の文と日時を見せてから押させる。
+ *
+ * 規則（フォームの往復・押せる操作・残り・気づくべきこと）は `lib/goals.ts` の純関数が持つ。
+ * 一覧は共有状態 `state.goals`（タイトルバーのバッジと同じ源）。
+ */
+import { computed, reactive, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
+
+import * as ipc from "../lib/ipc";
+import { formatError } from "../lib/errorText";
+import { askConfirm } from "../composables/useConfirm";
+import { useOrchestrator } from "../composables/useOrchestrator";
+import {
+  MAX_MEMO_CHARS,
+  doneCheckCommandLine,
+  emptyGoalForm,
+  goalActions,
+  goalAttention,
+  goalFormFromView,
+  goalFormToDraft,
+  goalFormValid,
+  goalRemaining,
+  goalStatusKey,
+  isOpen,
+} from "../lib/goals";
+import { goalCheckDisplay } from "../lib/scheduleProbe";
+import type { GoalAction, GoalView, ScheduleView } from "../types";
+
+const props = defineProps<{
+  /** 予定の一覧（結び付いた予定を名指しするため。持ち主は親のダイアログ）。 */
+  schedules: ScheduleView[];
+}>();
+const emit = defineEmits<{
+  /** 予定の側も変わりうる操作をした（提案の承認・目標の削除・担当の変更）。 */
+  (e: "changed"): void;
+  /** 結び付いた予定を「予定」のタブで開く。 */
+  (e: "open-schedule", id: string): void;
+}>();
+
+const { t } = useI18n();
+const orchestrator = useOrchestrator();
+const { state } = orchestrator;
+
+const goals = computed(() => state.goals);
+const agents = computed(() => state.agents);
+const busy = ref(false);
+const error = ref("");
+
+/** 右ペインの形。none = 何も選んでいない / new = 新規 / edit = 既存の編集。 */
+const panel = ref<"none" | "new" | "edit">("none");
+const selectedId = ref<string | null>(null);
+const form = reactive(emptyGoalForm());
+const selected = computed(() => goals.value.find((goal) => goal.id === selectedId.value) ?? null);
+const valid = computed(() => goalFormValid(form));
+
+// ---- メモ ----------------------------------------------------------------------
+
+/** メモの編集中の本文と、読んだときの本文（未保存かの判定に使う）。 */
+const memoText = ref("");
+const memoLoaded = ref("");
+const memoDirty = computed(() => memoText.value !== memoLoaded.value);
+/** 字数は code point で数える（コアの上限と同じ数え方）。 */
+const memoChars = computed(() => Array.from(memoText.value).length);
+
+async function loadMemo(id: string): Promise<void> {
+  try {
+    const text = await ipc.getGoalMemo(id);
+    // 読んでいる間に別の目標へ移っていたら捨てる。
+    if (selectedId.value !== id) return;
+    memoText.value = text;
+    memoLoaded.value = text;
+  } catch (e) {
+    error.value = formatError(ipc.toErrorPayload(e));
+  }
+}
+
+// 担当が追記するとメモの字数が変わる。**利用者が書きかけていない間だけ**読み直す（書きかけを上書きしない）。
+watch(
+  () => selected.value?.memoChars,
+  () => {
+    if (selectedId.value && !memoDirty.value) void loadMemo(selectedId.value);
+  },
+);
+
+// 選んでいた目標が消えたら（削除・ファイルの差し替え）右ペインを畳む。
+watch(selected, (goal) => {
+  if (panel.value === "edit" && !goal) {
+    panel.value = "none";
+    selectedId.value = null;
+  }
+});
+
+// ---- 選択 ----------------------------------------------------------------------
+
+function startNew(): void {
+  selectedId.value = null;
+  panel.value = "new";
+  Object.assign(form, emptyGoalForm());
+  memoText.value = "";
+  memoLoaded.value = "";
+}
+
+function select(goal: GoalView): void {
+  selectedId.value = goal.id;
+  panel.value = "edit";
+  Object.assign(form, goalFormFromView(goal));
+  memoText.value = "";
+  memoLoaded.value = "";
+  void loadMemo(goal.id);
+}
+
+// ---- 操作 ----------------------------------------------------------------------
+
+/** 操作 1 回の共通の枠（多重押しを止め、失敗を上の帯へ出し、一覧を取り直す）。 */
+async function run(op: () => Promise<void>, touchesSchedules = false): Promise<boolean> {
+  if (busy.value) return false;
+  busy.value = true;
+  error.value = "";
+  try {
+    await op();
+    await orchestrator.refreshGoals();
+    if (touchesSchedules) emit("changed");
+    return true;
+  } catch (e) {
+    error.value = formatError(ipc.toErrorPayload(e));
+    return false;
+  } finally {
+    busy.value = false;
+  }
+}
+
+async function add(): Promise<void> {
+  if (!valid.value) return;
+  let createdId = "";
+  const ok = await run(async () => {
+    createdId = (await ipc.createGoal(goalFormToDraft(form))).id;
+  });
+  const created = ok ? goals.value.find((goal) => goal.id === createdId) : undefined;
+  if (created) select(created);
+}
+
+async function save(): Promise<void> {
+  const id = selectedId.value;
+  if (!valid.value || !id) return;
+  let moved = 0;
+  const ok = await run(async () => {
+    moved = (await ipc.updateGoal(id, goalFormToDraft(form))).movedSchedules;
+  }, true);
+  if (!ok) return;
+  // 保存された形（トリム済みの欄）を流し込み直す。
+  if (selected.value) Object.assign(form, goalFormFromView(selected.value));
+  if (moved > 0) orchestrator.notify("info", t("goals.movedSchedules", { count: moved }));
+}
+
+async function act(goal: GoalView, action: GoalAction): Promise<void> {
+  // 終わらせる操作は確認を挟む（結び付いた予定が発火しなくなる）。
+  if (action === "achieve" || action === "stop") {
+    const ok = await askConfirm({
+      title: t(`goals.confirm.${action}Title`),
+      message: t(`goals.confirm.${action}Message`, { title: goal.title }),
+      confirmLabel: t(`goals.action.${action}`),
+    });
+    if (!ok) return;
+  }
+  await run(() => ipc.setGoalStatus(goal.id, action));
+}
+
+async function remove(goal: GoalView): Promise<void> {
+  const ok = await askConfirm({
+    title: t("goals.confirm.deleteTitle"),
+    message: t("goals.confirm.deleteMessage", { title: goal.title, count: goal.boundSchedules }),
+    confirmLabel: t("goals.delete"),
+    danger: true,
+  });
+  if (!ok) return;
+  let unbound = 0;
+  const done = await run(async () => {
+    unbound = await ipc.deleteGoal(goal.id);
+  }, true);
+  if (done && unbound > 0) orchestrator.notify("info", t("goals.unboundSchedules", { count: unbound }));
+}
+
+async function saveMemo(goal: GoalView): Promise<void> {
+  const text = memoText.value;
+  const ok = await run(() => ipc.setGoalMemo(goal.id, text));
+  if (ok) memoLoaded.value = text;
+}
+
+/** 提案を承認する（ここで 1 回きりの予定になる）。日時と依頼文は画面に出ているものがそのまま使われる。 */
+async function approveProposal(goal: GoalView): Promise<void> {
+  await run(() => ipc.approveGoalProposal(goal.id), true);
+}
+
+async function rejectProposal(goal: GoalView): Promise<void> {
+  await run(() => ipc.rejectGoalProposal(goal.id));
+}
+
+/** 完了の検査の実行を、この端末で承認する。**押す前にコマンド行の原文を出す**（予定の前判定と同じ）。 */
+async function approveCheck(goal: GoalView): Promise<void> {
+  const ok = await askConfirm({
+    title: t("schedule.approveConfirmTitle"),
+    message: t("schedule.approveConfirmMessage", { command: doneCheckCommandLine(goal) }),
+    confirmLabel: t("schedule.approveAction"),
+  });
+  if (!ok) return;
+  await run(() => ipc.approveGoalCheck(goal.id));
+}
+
+// ---- 表示 ----------------------------------------------------------------------
+
+function agentLabel(id: string): string {
+  const agent = state.agents.find((a) => a.id === id);
+  return agent ? t("schedule.agentLabel", { id, name: agent.name }) : id;
+}
+
+/** 実効トークンの数。桁区切りは言語に追従させない（ログの数字と突き合わせる）。 */
+function tokens(n: number): string {
+  return Math.round(n).toLocaleString("en-US");
+}
+
+function dateTime(ms: number): string {
+  return new Date(ms).toLocaleString("ja-JP", {
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+/** 累計の 1 行（天井があれば「累計 / 天井（残り）」）。 */
+function spentLabel(goal: GoalView): string {
+  const remaining = goalRemaining(goal);
+  if (goal.tokenCeiling == null || remaining === null) {
+    return t("goals.spentNoCeiling", { spent: tokens(goal.spent) });
+  }
+  return t("goals.spent", {
+    spent: tokens(goal.spent),
+    ceiling: tokens(goal.tokenCeiling),
+    remaining: tokens(remaining),
+  });
+}
+
+function lastCheckLabel(goal: GoalView): string {
+  const display = goalCheckDisplay(goal.lastCheck);
+  if (!display) return t("goals.checkNeverRan");
+  const reason = display.reason === null ? "" : `（${display.reason}）`;
+  return `${t(display.labelKey)}${reason} · ${dateTime(display.atMs)}`;
+}
+
+/** この目標に結び付いた予定。 */
+function boundSchedules(goal: GoalView): ScheduleView[] {
+  return props.schedules.filter((task) => task.goalId === goal.id);
+}
+</script>
+
+<template>
+  <div class="flex min-h-0 flex-1 flex-col text-[11px]" data-goals-pane>
+    <p
+      v-if="error"
+      class="selectable shrink-0 border-b border-fail/50 bg-surface-0 px-3 py-2 text-fail"
+    >
+      {{ error }}
+    </p>
+
+    <div class="flex min-h-0 flex-1">
+      <!-- 左ペイン: 新規作成 + 一覧 -->
+      <aside class="flex w-[300px] shrink-0 flex-col border-r border-line">
+        <div class="shrink-0 border-b border-line p-2">
+          <button
+            class="w-full rounded bg-accent px-3 py-1.5 font-medium text-surface-0 hover:opacity-90"
+            @click="startNew"
+          >
+            {{ $t("goals.new") }}
+          </button>
+        </div>
+        <div class="min-h-0 flex-1 overflow-y-auto p-2">
+          <p v-if="!goals.length" class="rounded border border-line bg-surface-0 p-3 text-ink-dim">
+            {{ $t("goals.empty") }}
+          </p>
+          <ul v-else class="space-y-1.5">
+            <li v-for="goal in goals" :key="goal.id">
+              <div
+                class="w-full cursor-pointer rounded border bg-surface-0 p-2 text-left"
+                :class="[
+                  goal.id === selectedId ? 'border-accent' : 'border-line hover:border-accent/50',
+                  { 'opacity-60': !isOpen(goal.status) },
+                ]"
+                @click="select(goal)"
+              >
+                <div class="flex items-center gap-1.5">
+                  <span class="truncate font-medium text-ink">{{ goal.title }}</span>
+                  <span class="ml-auto shrink-0 rounded bg-surface-1 px-1.5 py-0.5 text-ink-dim">
+                    {{ $t(goalStatusKey(goal.status)) }}
+                  </span>
+                </div>
+                <p class="mt-1 truncate text-ink-dim">{{ agentLabel(goal.owner) }}</p>
+                <p class="mt-1 truncate text-ink-dim">{{ spentLabel(goal) }}</p>
+                <!-- 利用者が気づくべきことは一覧でも見せる — 開かないと気づけない形にしない。 -->
+                <div v-if="goalAttention(goal).length" class="mt-1 flex flex-wrap gap-1.5">
+                  <span
+                    v-for="attention in goalAttention(goal)"
+                    :key="attention"
+                    class="rounded border px-1 py-0.5"
+                    :class="
+                      attention === 'proposal'
+                        ? 'border-accent/60 text-accent'
+                        : 'border-warn/50 text-warn'
+                    "
+                  >
+                    {{ $t(`goals.attention.${attention}`) }}
+                  </span>
+                </div>
+              </div>
+            </li>
+          </ul>
+        </div>
+      </aside>
+
+      <!-- 右ペイン -->
+      <section class="min-h-0 flex-1 overflow-y-auto p-3">
+        <p v-if="panel === 'none'" class="py-10 text-center text-ink-dim">
+          {{ $t("goals.selectPrompt") }}
+        </p>
+
+        <template v-else>
+          <h3 class="mb-2 font-semibold text-ink-dim">
+            {{ panel === "new" ? $t("goals.addHeading") : $t("goals.editHeading") }}
+          </h3>
+
+          <div v-if="panel === 'edit' && selected" class="mb-2 space-y-1.5">
+            <!-- いまの状態 -->
+            <div class="space-y-0.5 rounded border border-line bg-surface-0 p-2 text-ink-dim">
+              <div>
+                {{ $t("goals.statusLabel") }}
+                <span class="text-ink">{{ $t(goalStatusKey(selected.status)) }}</span>
+              </div>
+              <div>{{ spentLabel(selected) }}</div>
+              <div v-if="selected.reserved > 0">
+                {{ $t("goals.reserved", { reserved: tokens(selected.reserved) }) }}
+              </div>
+              <div v-if="selected.deadlineMs != null">
+                {{ $t("goals.deadlineAt", { time: dateTime(selected.deadlineMs) }) }}
+              </div>
+              <div v-if="selected.doneCheck">
+                {{ $t("goals.checkLabel") }} {{ lastCheckLabel(selected) }}
+              </div>
+              <div>
+                {{ $t("goals.boundCount", { count: selected.boundSchedules }) }}
+                <button
+                  v-for="task in boundSchedules(selected)"
+                  :key="task.id"
+                  class="ml-1 rounded border border-line px-1 hover:border-accent hover:text-accent"
+                  :title="task.message"
+                  @click="emit('open-schedule', task.id)"
+                >
+                  {{ task.recurrenceLabel }}
+                </button>
+              </div>
+              <p v-if="!selected.boundSchedules && isOpen(selected.status)" class="text-warn">
+                {{ $t("goals.noSchedules") }}
+              </p>
+            </div>
+
+            <!-- 担当の提案（利用者の手番）。承認して初めて 1 回きりの予定になる。 -->
+            <div
+              v-if="selected.pendingProposal"
+              class="space-y-1.5 rounded border border-accent/60 bg-surface-0 p-2"
+              data-goal-proposal
+            >
+              <p class="font-medium text-accent">
+                {{
+                  $t("goals.proposalHeading", {
+                    name: agentLabel(selected.owner),
+                    time: dateTime(selected.pendingProposal.atMs),
+                  })
+                }}
+              </p>
+              <p class="selectable whitespace-pre-wrap text-ink">
+                {{ selected.pendingProposal.message }}
+              </p>
+              <p v-if="(selected.proposalsReplaced ?? 0) > 0" class="text-ink-dim">
+                {{ $t("goals.proposalsReplaced", { count: selected.proposalsReplaced }) }}
+              </p>
+              <div class="flex items-center gap-2">
+                <span class="flex-1 text-ink-dim">{{ $t("goals.proposalHint") }}</span>
+                <button
+                  class="shrink-0 rounded border border-line px-2 py-0.5 hover:border-fail hover:text-fail disabled:opacity-40"
+                  :disabled="busy"
+                  @click="rejectProposal(selected)"
+                >
+                  {{ $t("goals.proposalReject") }}
+                </button>
+                <button
+                  class="shrink-0 rounded bg-accent px-2 py-0.5 font-medium text-surface-0 disabled:opacity-40"
+                  :disabled="busy"
+                  @click="approveProposal(selected)"
+                >
+                  {{ $t("goals.proposalApprove") }}
+                </button>
+              </div>
+            </div>
+
+            <p
+              v-if="!selected.ownerExists"
+              class="rounded border border-warn/50 bg-surface-0 p-2 text-warn"
+            >
+              {{ $t("goals.ownerMissing", { id: selected.owner }) }}
+            </p>
+
+            <div
+              v-if="!selected.doneCheckApproved"
+              class="flex items-center gap-2 rounded border border-warn/50 bg-surface-0 p-2"
+            >
+              <span class="flex-1 text-warn">{{ $t("goals.checkUnapproved") }}</span>
+              <button
+                class="shrink-0 rounded border border-warn px-2 py-0.5 text-warn hover:bg-warn hover:text-surface-0 disabled:opacity-40"
+                :disabled="busy"
+                @click="approveCheck(selected)"
+              >
+                {{ $t("schedule.approve") }}
+              </button>
+            </div>
+          </div>
+
+          <p v-if="!agents.length" class="rounded border border-line bg-surface-0 p-3 text-ink-dim">
+            {{ $t("schedule.noAgents") }}
+          </p>
+          <div v-else class="space-y-2 rounded border border-line bg-surface-0 p-3">
+            <label class="flex items-center gap-2">
+              <span class="w-14 shrink-0 text-ink-dim">{{ $t("goals.title") }}</span>
+              <input
+                v-model="form.title"
+                :placeholder="$t('goals.titlePlaceholder')"
+                class="flex-1 rounded border border-line bg-surface-1 px-2 py-1 outline-none focus:border-accent"
+              />
+            </label>
+
+            <label class="flex items-start gap-2">
+              <span class="w-14 shrink-0 pt-1 text-ink-dim">{{ $t("goals.objective") }}</span>
+              <textarea
+                v-model="form.objective"
+                rows="3"
+                :placeholder="$t('goals.objectivePlaceholder')"
+                class="flex-1 resize-y rounded border border-line bg-surface-1 px-2 py-1 outline-none focus:border-accent"
+              />
+            </label>
+            <p class="pl-16 text-ink-dim">{{ $t("goals.objectiveHint") }}</p>
+
+            <label class="flex items-center gap-2">
+              <span class="w-14 shrink-0 text-ink-dim">{{ $t("goals.owner") }}</span>
+              <select
+                v-model="form.owner"
+                class="flex-1 rounded border border-line bg-surface-1 px-2 py-1 outline-none focus:border-accent"
+              >
+                <option value="" disabled>{{ $t("schedule.selectServant") }}</option>
+                <option v-for="agent in agents" :key="agent.id" :value="agent.id">
+                  {{ $t("schedule.agentLabel", { id: agent.id, name: agent.name }) }}
+                </option>
+              </select>
+            </label>
+            <p
+              v-if="panel === 'edit' && selected && form.owner !== selected.owner && selected.boundSchedules"
+              class="pl-16 text-warn"
+            >
+              {{ $t("goals.ownerChangeHint", { count: selected.boundSchedules }) }}
+            </p>
+
+            <!-- 累計の天井。発火をまたいで数える（村のトークン制限は依頼 1 件ごと）。 -->
+            <div class="border-t border-line pt-2">
+              <label class="flex items-center gap-2">
+                <input v-model="form.ceilingOn" type="checkbox" />
+                <span class="font-medium text-ink">{{ $t("goals.ceilingToggle") }}</span>
+                <input
+                  v-if="form.ceilingOn"
+                  v-model.number="form.ceiling"
+                  type="number"
+                  min="1"
+                  step="100000"
+                  class="w-32 rounded border border-line bg-surface-1 px-2 py-1 outline-none focus:border-accent"
+                />
+              </label>
+              <p class="mt-1 pl-6 text-ink-dim">
+                {{ form.ceilingOn ? $t("goals.ceilingHint") : $t("goals.ceilingOffHint") }}
+              </p>
+            </div>
+
+            <div class="border-t border-line pt-2">
+              <label class="flex items-center gap-2">
+                <input v-model="form.deadlineOn" type="checkbox" />
+                <span class="font-medium text-ink">{{ $t("goals.deadlineToggle") }}</span>
+                <input
+                  v-if="form.deadlineOn"
+                  v-model="form.deadlineAt"
+                  type="datetime-local"
+                  class="rounded border border-line bg-surface-1 px-2 py-1 outline-none focus:border-accent"
+                />
+              </label>
+              <p class="mt-1 pl-6 text-ink-dim">{{ $t("goals.deadlineHint") }}</p>
+            </div>
+
+            <!-- 完了の検査。予定の前判定と同じ欄（コマンドの出力の 1 行目が合図と一致したら達成）。 -->
+            <div class="border-t border-line pt-2">
+              <label class="flex items-center gap-2">
+                <input v-model="form.checkOn" type="checkbox" />
+                <span class="font-medium text-ink">{{ $t("goals.checkToggle") }}</span>
+              </label>
+              <p class="mt-1 pl-6 text-ink-dim">
+                {{ form.checkOn ? $t("goals.checkHint") : $t("goals.checkOffHint") }}
+              </p>
+
+              <div v-if="form.checkOn" class="mt-2 space-y-2 pl-6">
+                <label class="flex items-center gap-2">
+                  <span class="w-20 shrink-0 text-ink-dim">{{ $t("schedule.probeCommand") }}</span>
+                  <input
+                    v-model="form.checkCommand"
+                    :placeholder="$t('schedule.probeCommandPlaceholder')"
+                    class="flex-1 rounded border border-line bg-surface-1 px-2 py-1 font-mono outline-none focus:border-accent"
+                  />
+                </label>
+                <label class="flex items-start gap-2">
+                  <span class="w-20 shrink-0 pt-1 text-ink-dim">{{ $t("schedule.probeArgs") }}</span>
+                  <textarea
+                    v-model="form.checkArgs"
+                    rows="3"
+                    :placeholder="$t('schedule.probeArgsPlaceholder')"
+                    class="flex-1 resize-y rounded border border-line bg-surface-1 px-2 py-1 font-mono outline-none focus:border-accent"
+                  />
+                </label>
+                <label class="flex items-center gap-2">
+                  <span class="w-20 shrink-0 text-ink-dim">{{ $t("schedule.probeExpectLabel") }}</span>
+                  <input
+                    v-model="form.checkExpect"
+                    :placeholder="$t('goals.checkExpectPlaceholder')"
+                    class="flex-1 rounded border border-line bg-surface-1 px-2 py-1 font-mono outline-none focus:border-accent"
+                  />
+                </label>
+                <label class="flex items-center gap-2">
+                  <span class="w-20 shrink-0 text-ink-dim">{{ $t("schedule.probeTimeout") }}</span>
+                  <input
+                    v-model.number="form.checkTimeout"
+                    type="number"
+                    min="1"
+                    max="3600"
+                    class="w-20 rounded border border-line bg-surface-1 px-2 py-1 outline-none focus:border-accent"
+                  />
+                  <span class="text-ink-dim">{{ $t("schedule.probeTimeoutSuffix") }}</span>
+                </label>
+                <label class="flex items-center gap-2">
+                  <span class="w-20 shrink-0 text-ink-dim">{{ $t("schedule.probeCwd") }}</span>
+                  <input
+                    v-model="form.checkCwd"
+                    :placeholder="$t('schedule.probeCwdPlaceholder')"
+                    class="flex-1 rounded border border-line bg-surface-1 px-2 py-1 font-mono outline-none focus:border-accent"
+                  />
+                </label>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 border-t border-line pt-2">
+              <template v-if="panel === 'edit' && selected">
+                <button
+                  v-for="action in goalActions(selected.status)"
+                  :key="action"
+                  class="rounded border border-line px-2 py-0.5 hover:border-accent hover:text-accent disabled:opacity-40"
+                  :disabled="busy"
+                  :data-goal-action="action"
+                  @click="act(selected, action)"
+                >
+                  {{ $t(`goals.action.${action}`) }}
+                </button>
+                <button
+                  class="rounded border border-line px-2 py-0.5 text-fail hover:border-fail disabled:opacity-40"
+                  :disabled="busy"
+                  @click="remove(selected)"
+                >
+                  {{ $t("goals.delete") }}
+                </button>
+              </template>
+              <button
+                v-if="panel === 'new'"
+                class="ml-auto rounded bg-accent px-3 py-1 font-medium text-surface-0 disabled:opacity-40"
+                :disabled="!valid || busy"
+                @click="add"
+              >
+                {{ $t("goals.add") }}
+              </button>
+              <button
+                v-else
+                class="ml-auto rounded bg-accent px-3 py-1 font-medium text-surface-0 disabled:opacity-40"
+                :disabled="!valid || busy"
+                @click="save"
+              >
+                {{ $t("goals.save") }}
+              </button>
+            </div>
+          </div>
+
+          <!-- メモ。担当が `goal` ツールで追記し、発火のたびに依頼文へ添えられる。利用者はここで直す。 -->
+          <div
+            v-if="panel === 'edit' && selected"
+            class="mt-2 space-y-1.5 rounded border border-line bg-surface-0 p-3"
+            data-goal-memo
+          >
+            <div class="flex items-center gap-2">
+              <h4 class="flex-1 font-semibold text-ink-dim">{{ $t("goals.memoHeading") }}</h4>
+              <span :class="memoChars > MAX_MEMO_CHARS ? 'text-fail' : 'text-ink-dim'">
+                {{ $t("goals.memoChars", { chars: tokens(memoChars), max: tokens(MAX_MEMO_CHARS) }) }}
+              </span>
+            </div>
+            <p class="text-ink-dim">{{ $t("goals.memoHint") }}</p>
+            <p v-if="selected.memoFull" class="rounded border border-warn/50 p-2 text-warn">
+              {{ $t("goals.memoFull") }}
+            </p>
+            <textarea
+              v-model="memoText"
+              rows="10"
+              spellcheck="false"
+              class="w-full resize-y rounded border border-line bg-surface-1 px-2 py-1 font-mono outline-none focus:border-accent"
+            />
+            <div class="flex items-center gap-2">
+              <span v-if="memoDirty" class="flex-1 text-warn">{{ $t("goals.memoDirty") }}</span>
+              <button
+                class="ml-auto rounded bg-accent px-3 py-1 font-medium text-surface-0 disabled:opacity-40"
+                :disabled="busy || !memoDirty || memoChars > MAX_MEMO_CHARS"
+                @click="saveMemo(selected)"
+              >
+                {{ $t("goals.memoSave") }}
+              </button>
+            </div>
+          </div>
+        </template>
+      </section>
+    </div>
+  </div>
+</template>

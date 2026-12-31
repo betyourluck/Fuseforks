@@ -101,4 +101,56 @@ fn commands_that_change_the_schedule_set_also_prune_approvals() {
         ],
         "対象の IPC が増減した。増えたなら掃除を通したうえでここへ足す"
     );
+
+    // 目標の完了の検査（Spec 92・`goal_contract` 17）も同じ承認の棚に乗る。目標の集合か検査を変える IPC は
+    // 掃除を通す — 目標を消したのに検査の承認が残る形を作らない。
+    let mut goal_guarded = Vec::new();
+    for (name, body) in &functions {
+        if !body.contains(".create_goal(") && !body.contains(".update_goal(") && !body.contains(".delete_goal(") {
+            continue;
+        }
+        goal_guarded.push(name.clone());
+        assert!(
+            body.contains("prune_probe_approvals(&state).await"),
+            "`{name}` は目標の集合か完了の検査を変えるのに、承認を掃除していない"
+        );
+    }
+    // 掃除の本体は 1 つの関数で、目標の一覧も渡して `retain_for` を呼ぶ。
+    let helper_start = source
+        .find("async fn prune_probe_approvals(")
+        .expect("prune_probe_approvals が commands.rs にある");
+    let helper = &source[helper_start..];
+    let helper = &helper[..helper.find("\n}\n").expect("関数の終わり")];
+    assert!(
+        helper.contains(".retain_for(") && helper.contains(".goals().await"),
+        "掃除は目標の完了の検査も生存に数える: {helper}"
+    );
+    goal_guarded.sort();
+    assert_eq!(
+        goal_guarded,
+        vec!["create_goal".to_owned(), "delete_goal".to_owned(), "update_goal".to_owned()],
+        "対象の IPC が増減した。増えたなら掃除を通したうえでここへ足す"
+    );
+
+    // 目標の IPC は全部 `lib.rs` に登録されている（登録を忘れると、画面からは「コマンドが無い」としか見えない）。
+    let lib = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lib.rs")).unwrap();
+    for name in [
+        "list_goals",
+        "create_goal",
+        "update_goal",
+        "set_goal_status",
+        "delete_goal",
+        "get_goal_memo",
+        "set_goal_memo",
+        "approve_goal_proposal",
+        "reject_goal_proposal",
+        "approve_goal_check",
+    ] {
+        assert!(
+            functions.iter().any(|(found, _)| found == name),
+            "`{name}` が commands.rs に無い"
+        );
+        assert!(lib.contains(&format!("commands::{name},")), "`{name}` が lib.rs に登録されていない");
+    }
 }
+

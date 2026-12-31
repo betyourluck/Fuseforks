@@ -47,6 +47,7 @@ import type {
   CoreEvent,
   ErrorPayload,
   McpConfig,
+  GoalView,
   McpHostStatus,
   StartupSettings,
   ModelTemplate,
@@ -142,6 +143,13 @@ interface OrchestratorState {
    * 見えている帯に出す価値がある数少ない情報（`StatusBar` の規律）。
    */
   mcpHost: McpHostStatus | null;
+  /**
+   * 目標の一覧（Spec 92）。起動時と `goalChanged` で取り直す。
+   *
+   * **共有状態に置くのはタイトルバーが読むから** — 承認待ちの提案は利用者の手番で、
+   * スケジュールのダイアログを開かないと気づけない形にしない（コマンド承認のバッジと同じ）。
+   */
+  goals: GoalView[];
   /**
    * 起動と終了の端末側の 2 つの設定（Spec 69 D1）。`null` = まだ読んでいない。
    *
@@ -295,6 +303,7 @@ const state = reactive<OrchestratorState>({
   userName: null,
   userIcon: null,
   mcpHost: null,
+  goals: [],
   startup: null,
   planReviewBypass: false,
   runApproval: "required",
@@ -502,6 +511,20 @@ async function refreshCommandRequests(): Promise<boolean> {
   return succeeded(views);
 }
 
+/**
+ * 目標の一覧を取り直す（Spec 92）。起動時と `goalChanged` で呼ぶ。
+ *
+ * **失敗しても黙る** — `goals.json` が読めない村でも起動と会話は止めない。読めないことは
+ * スケジュールのダイアログの「目標」のタブが、操作したときのエラーとして出す。
+ */
+async function refreshGoals(): Promise<void> {
+  try {
+    state.goals = await ipc.listGoals();
+  } catch (error) {
+    console.warn("[useOrchestrator] 目標の一覧を読めませんでした:", error);
+  }
+}
+
 /** 進行中の取り直し。単一飛行 — 同時に走る取り直しは常に 1 本だけ。 */
 let inflightRefresh: Promise<void> | null = null;
 /** 進行中の 1 本の完了後に走る追走。何本重なっても追加の 1 周に相乗りする。 */
@@ -674,7 +697,7 @@ function notifyOs(event: CoreEvent): void {
     if (!notice || !uiSettings.osNotifications) return;
     if (!isBackground(typeof document === "undefined" ? undefined : document)) return;
     const name = state.agents.find((a) => a.id === notice.agentId)?.name ?? notice.agentId;
-    const title = i18n.global.t(osNoticeKey(notice.kind), { name });
+    const title = i18n.global.t(osNoticeKey(notice.kind), { name, title: notice.goalTitle ?? "" });
     // 答えの通知だけ本文に答えの先頭を載せる。開いていない会話の答えは、その会話の末尾から引く。
     void noticeBody(event, ipc.sessionPreview).then((body) => sendOsNotice(title, body));
   } catch (error) {
@@ -978,6 +1001,18 @@ function applyEvent(event: CoreEvent): void {
       state.runApproval = event.mode;
       rememberSwitch({ runApproval: event.mode });
       break;
+    case "goalChanged": {
+      void refreshGoals();
+      // 窓が前面のときは OS の通知が鳴らない（`notifyOs`）。提案や停止を見落とさないよう、同じ文をトーストでも出す。
+      const notice = osNoticeFor(event);
+      if (notice) {
+        const name = state.agents.find((a) => a.id === notice.agentId)?.name ?? notice.agentId;
+        const level = event.notice === "achieved" || event.notice === "proposed" ? "info" : "warn";
+        pushToast(level, i18n.global.t(osNoticeKey(notice.kind), { name, title: notice.goalTitle ?? "" }));
+      }
+      break;
+    }
+
     case "approvalStopped":
       // 止まった印は `run.json` に無い（Spec 72 D5）ので、`toolInvoked` の経路では動かない。
       // 立てる・外すの両方で取り直す — 外す側を取り直さないと「続けさせる」を押した直後も
@@ -1097,6 +1132,8 @@ async function initialize(): Promise<void> {
     // 起動・設定の適用・合鍵の作り直しの 3 つで、どれもこの composable を通る。
     // 定期的に引き直す理由が無い（`refreshAll` にも混ぜない）。
     state.mcpHost = await ipc.mcpHostStatus();
+    // 目標（Spec 92）。タイトルバーのバッジ（承認待ちの提案）が読む。待たない — 読めなくても起動は進める。
+    void refreshGoals();
     // 起動と終了（Spec 69）。閉じる経路が読むので、設定ダイアログを開く前に持っておく。
     state.startup = await ipc.getStartupSettings();
     // 計画の確認を飛ばすスイッチと既定の検証役（Spec 53）。スイッチは起動直後なら
@@ -1151,6 +1188,9 @@ export function useOrchestrator() {
      * ハンドラ内の例外を素通しにすると Vue の ErrorBoundary まで昇り、
      * 無関係な区画が「表示に失敗しました」ごと落ちる。
      */
+    /** 目標の一覧を取り直す（スケジュールのダイアログが操作の後に呼ぶ）。 */
+    refreshGoals,
+
     notify(level: Toast["level"], title: string, detail?: string): void {
       pushToast(level, title, detail);
     },

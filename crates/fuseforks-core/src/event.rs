@@ -280,6 +280,22 @@ pub enum CoreEvent {
         session_id: String,
     },
 
+    /// 目標が変わった（Spec 92）。受け手は目標の一覧の取り直しと、`notice` があるときの OS の通知。
+    ///
+    /// **本文（目的・メモ・提案の文）は運ばない** — 一覧を取り直して読む。題と担当は通知の 1 行のために運ぶ。
+    /// 加算的変更。ワイヤ形は `ipc_contract` が留める。
+    #[serde(rename_all = "camelCase")]
+    GoalChanged {
+        /// 対象の目標。
+        goal_id: String,
+        /// 目標の題。
+        title: String,
+        /// 担当の個体。
+        owner: AgentId,
+        /// 利用者に知らせる出来事。`None` は一覧が変わっただけ（利用者の操作・累計の加算）。
+        notice: Option<crate::goal::GoalNotice>,
+    },
+
     /// **開いていない会話**へ発話が書かれた（Spec 75 凍結 2・10）。
     ///
     /// 開いている会話への書き込みは [`CoreEvent::MessageSent`] が運ぶ。受け手は会話一覧の

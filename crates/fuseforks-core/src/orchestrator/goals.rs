@@ -10,8 +10,8 @@ use super::*;
 
 use crate::budget::Settlement;
 use crate::goal::{
-    self, AchievedBy, Gate, GateReason, Goal, GoalDraft, GoalStatus, InvalidProposal, MemoRefusal, Proposal,
-    StopReason,
+    self, AchievedBy, Gate, GateReason, Goal, GoalDraft, GoalNotice, GoalStatus, InvalidProposal, MemoRefusal,
+    Proposal, StopReason,
 };
 use crate::schedule_probe::SessionMode;
 
@@ -24,13 +24,17 @@ pub(super) struct GoalBook {
     goals: Vec<Goal>,
     /// 目標の id → 走っている発火が取り置いている実効トークンの合計。
     reserved: HashMap<String, u64>,
+    /// 「メモがいっぱい」を知らせた目標。利用者がメモを直すまで、同じ目標では 2 回目を出さない（メモリだけ）。
+    memo_full_notified: std::collections::HashSet<String>,
+    /// 目標の id → 完了の検査の直近 1 回の結末（画面用・プロセス寿命）。
+    last_check: HashMap<String, crate::schedule_probe::ProbeReport>,
 }
 
 impl GoalBook {
     pub(super) fn new(goals: Vec<Goal>) -> Self {
         Self {
             goals,
-            reserved: HashMap::new(),
+            ..Self::default()
         }
     }
 
@@ -86,6 +90,16 @@ impl GoalRoot {
             Self::PlanApproval => "plan_approval",
         }
     }
+}
+
+/// 目標が変わったことを画面へ知らせる（Spec 92 P4）。`notice` があれば、画面は OS の通知にする。
+fn changed(shared: &Shared, goal: &Goal, notice: Option<GoalNotice>) {
+    shared.emit(CoreEvent::GoalChanged {
+        goal_id: goal.id.clone(),
+        title: goal.title.clone(),
+        owner: goal.owner.clone(),
+        notice,
+    });
 }
 
 /// 精算の係を起こす。`Shared` が落ちれば送り手が無くなり、係も終わる。
@@ -207,6 +221,7 @@ pub(super) async fn deadline_tick(shared: &Shared, now_ms: u64) {
                     reason: StopReason::Deadline,
                 };
                 note!("goal stop: goal={} reason=deadline", goal.id);
+                changed(shared, goal, Some(GoalNotice::StoppedDeadline));
                 notices.push(Notice::Deadline {
                     title: goal.title.clone(),
                 });
@@ -245,6 +260,7 @@ async fn settle(shared: &Shared, settlement: GoalSettlement) {
         };
         goal.spent = goal.spent.saturating_add(spent);
         note!("goal settle: goal={goal_id} spent={spent} total={} via={via}", goal.spent);
+        changed(shared, goal, None);
         let check = goal.status.is_open().then(|| goal.done_check.clone()).flatten();
         // 累計を先に保存する。検査のコマンドは `timeoutSecs` まで走りうるので、その間に落ちても数字は残る。
         save(shared, &book).await;
@@ -256,6 +272,14 @@ async fn settle(shared: &Shared, settlement: GoalSettlement) {
         Some(probe) => {
             let run = super::schedules::probe_once(shared, &probe).await;
             note!("goal check: goal={goal_id} outcome={}", run.outcome.as_str());
+            shared.goals.write().await.last_check.insert(
+                goal_id.clone(),
+                crate::schedule_probe::ProbeReport {
+                    outcome: run.outcome.as_str().to_owned(),
+                    reason: run.outcome.reason().to_owned(),
+                    at_ms: crate::model::now_ms(),
+                },
+            );
             run.outcome == ProbeOutcome::Match
         }
         None => false,
@@ -274,12 +298,14 @@ async fn settle(shared: &Shared, settlement: GoalSettlement) {
         let notice = match next {
             GoalStatus::Achieved { by } => {
                 note!("goal achieved: goal={goal_id} by={}", by.as_str());
+                changed(shared, goal, Some(GoalNotice::Achieved));
                 Notice::Achieved {
                     title: goal.title.clone(),
                 }
             }
             GoalStatus::Stopped { reason } => {
                 note!("goal stop: goal={goal_id} reason={}", reason.as_str());
+                changed(shared, goal, Some(GoalNotice::StoppedBudget));
                 Notice::Budget {
                     title: goal.title.clone(),
                     ceiling: goal.token_ceiling.unwrap_or(0),
@@ -393,13 +419,14 @@ pub(super) enum NoteOutcome {
 /// 担当がメモに 1 件追記する（`goal` ツールの `note`）。日時はここで付ける。
 pub(super) async fn add_note(shared: &Shared, goal_id: &str, agent: &AgentId, text: &str) -> NoteOutcome {
     // 目標のロックを持ったまま読んで書く（同じメモへの追記を直列にする）。
-    let book = shared.goals.write().await;
-    let open = book
+    let mut book = shared.goals.write().await;
+    let Some(goal) = book
         .find(goal_id)
-        .is_some_and(|goal| &goal.owner == agent && goal.status.is_open());
-    if !open {
+        .filter(|goal| &goal.owner == agent && goal.status.is_open())
+        .cloned()
+    else {
         return NoteOutcome::Gone;
-    }
+    };
     let existing = memo_of(shared, goal_id).await;
     let chars = text.trim().chars().count();
     match goal::memo_append(&existing, &stamp(crate::model::now_ms()), text) {
@@ -409,6 +436,7 @@ pub(super) async fn add_note(shared: &Shared, goal_id: &str, agent: &AgentId, te
                 return NoteOutcome::Gone;
             }
             note!("goal note: goal={goal_id} agent={agent} chars={chars} outcome=ok");
+            changed(shared, &goal, None);
             NoteOutcome::Written {
                 entries: goal::memo_entries(&next).len(),
                 chars: next.chars().count(),
@@ -417,6 +445,10 @@ pub(super) async fn add_note(shared: &Shared, goal_id: &str, agent: &AgentId, te
         Err(refusal) => {
             if matches!(refusal, MemoRefusal::Full { .. }) {
                 note!("goal note: goal={goal_id} agent={agent} chars={chars} outcome=full");
+                // 利用者がメモを直すまで、同じ目標では 1 回だけ知らせる（契約 14）。
+                if book.memo_full_notified.insert(goal_id.to_owned()) {
+                    changed(shared, &goal, Some(GoalNotice::MemoFull));
+                }
             }
             NoteOutcome::Refused(refusal)
         }
@@ -500,6 +532,9 @@ pub(super) async fn propose(
         message.trim().chars().count(),
         if replaced { "yes" } else { "no" },
     );
+    if let Some(goal) = book.find(goal_id) {
+        changed(shared, goal, Some(GoalNotice::Proposed));
+    }
     save(shared, &book).await;
     ProposeOutcome::Placed {
         at_ms,
@@ -549,6 +584,16 @@ impl Orchestrator {
         self.shared.goals.read().await.goals.clone()
     }
 
+    /// 目標ごとの、完了の検査の直近 1 回の結末（プロセス寿命。予定の `probe_reports` と同じ器）。
+    pub async fn goal_check_reports(&self) -> HashMap<String, crate::schedule_probe::ProbeReport> {
+        self.shared.goals.read().await.last_check.clone()
+    }
+
+    /// 「メモがいっぱい」で追記を断ったままの目標（利用者がメモを直すと外れる。メモリだけ）。
+    pub async fn goals_with_full_memo(&self) -> Vec<String> {
+        self.shared.goals.read().await.memo_full_notified.iter().cloned().collect()
+    }
+
     /// 目標ごとの取り置き（走っている発火が残りから取っている分）。0 の目標は載らない。
     pub async fn goal_reservations(&self) -> HashMap<String, u64> {
         self.shared.goals.read().await.reserved.clone()
@@ -585,6 +630,7 @@ impl Orchestrator {
         let mut book = self.shared.goals.write().await;
         book.goals.push(created.clone());
         self.shared.store.save_goals(&book.goals).await?;
+        changed(&self.shared, &created, None);
         Ok(created)
     }
 
@@ -642,6 +688,9 @@ impl Orchestrator {
         if moved > 0 {
             self.shared.store.save_schedules(&schedules).await?;
         }
+        // 完了の検査を直したら、旧い検査の結末を新しい定義の結果として見せない。
+        book.last_check.remove(id);
+        changed(&self.shared, &updated, None);
         Ok((updated, moved))
     }
 
@@ -719,15 +768,17 @@ impl Orchestrator {
         self.ensure_goals_writable()?;
         let mut schedules = self.shared.schedules.write().await;
         let mut book = self.shared.goals.write().await;
-        if book.find(id).is_none() {
+        let Some(removed) = book.find(id).cloned() else {
             return Err(CoreError::GoalNotFound(id.to_owned()));
-        }
+        };
         let bound = schedules.iter().any(|task| task.goal_id.as_deref() == Some(id));
         if bound {
             self.ensure_schedules_writable_for_goal()?;
         }
         book.goals.retain(|goal| goal.id != id);
         book.reserved.remove(id);
+        book.memo_full_notified.remove(id);
+        book.last_check.remove(id);
         let mut unbound = 0;
         for task in schedules.iter_mut() {
             if task.goal_id.as_deref() == Some(id) {
@@ -745,6 +796,7 @@ impl Orchestrator {
         if let Err(err) = self.shared.store.trash_goal_memo(id).await {
             note!("goal: メモをごみ箱へ送れませんでした（goal={id}）: {err}");
         }
+        changed(&self.shared, &removed, None);
         Ok(unbound)
     }
 
@@ -761,9 +813,10 @@ impl Orchestrator {
             .ok_or_else(|| CoreError::GoalNotFound(id.to_owned()))?;
         let next = decide(goal, crate::model::now_ms()).map_err(|reason| CoreError::InvalidGoal { reason })?;
         goal.status = next;
-        let changed = goal.clone();
+        let after = goal.clone();
         self.shared.store.save_goals(&book.goals).await?;
-        Ok(changed)
+        changed(&self.shared, &after, None);
+        Ok(after)
     }
 
     /// 目標のメモ（`goals/<id>.md`）を読む。無ければ空。
@@ -783,17 +836,21 @@ impl Orchestrator {
     /// 該当 ID が無い・20,000 字を超える場合。
     pub async fn set_goal_memo(&self, id: &str, text: String) -> CoreResult<()> {
         // 目標のロックを持ったまま書く（担当の追記と直列にする）。
-        let book = self.shared.goals.write().await;
-        if book.find(id).is_none() {
+        let mut book = self.shared.goals.write().await;
+        let Some(goal) = book.find(id).cloned() else {
             return Err(CoreError::GoalNotFound(id.to_owned()));
-        }
+        };
         let given = text.chars().count();
         if given > goal::MAX_MEMO_CHARS {
             return Err(CoreError::InvalidGoal {
                 reason: format!("メモは {} 字までです（{given} 字）", goal::MAX_MEMO_CHARS),
             });
         }
-        self.shared.store.write_goal_memo(id, &text).await
+        self.shared.store.write_goal_memo(id, &text).await?;
+        // 利用者がメモを直した。次に上限で断ったら、もう一度知らせる。
+        book.memo_full_notified.remove(id);
+        changed(&self.shared, &goal, None);
+        Ok(())
     }
 
     /// 提案を承認する。**ここで初めて予定になる**（1 回きり・宛先は担当・新しい会話）。
@@ -834,10 +891,12 @@ impl Orchestrator {
             reason: err.to_string(),
         })?;
         goal.pending_proposal = None;
+        let after = goal.clone();
         schedules.push(task.clone());
         self.shared.store.save_goals(&book.goals).await?;
         self.shared.store.save_schedules(&schedules).await?;
         note!("goal proposal: goal={id} decision=approved");
+        changed(&self.shared, &after, None);
         Ok(task)
     }
 
@@ -856,10 +915,11 @@ impl Orchestrator {
                 reason: "この目標に提案はありません".to_owned(),
             });
         }
-        let changed = goal.clone();
+        let after = goal.clone();
         self.shared.store.save_goals(&book.goals).await?;
         note!("goal proposal: goal={id} decision=rejected");
-        Ok(changed)
+        changed(&self.shared, &after, None);
+        Ok(after)
     }
 
     fn ensure_goals_writable(&self) -> CoreResult<()> {

@@ -4977,6 +4977,12 @@ entities:
     # 受け手は会話ペインの印 (メモリだけ)。発話そのものは届いた時点の messageSent が運んでいる
     messageSteered: { agentId, sessionId, messageIds, round }
     nextStepsOffered: { sessionId, messageId, agentId, items }   # Spec 90。利用者へ返した答えに候補ができたとき 1 通。引き直す口は無い
+    # Spec 92 (P4・2026-12-31。加算)。目標が変わるたびに 1 通 — 利用者の操作 (作成・編集・状態・削除・メモの保存・
+    # 提案の承認と却下)・担当の追記と提案・精算 (累計の加算)・自動の遷移 (達成・天井・期限)。受け手は目標の一覧の
+    # 取り直し (state.goals) と、notice があるときの OS の通知とトースト。notice は閉じた 5 つ
+    # (proposed / memo_full / achieved / stopped_budget / stopped_deadline) か null。**目的・メモ・提案の文は運ばない**
+    # (一覧を取り直して読む)。ワイヤ形は ipc_contract の凍結テストが留める (goal_contract の screen)
+    goalChanged: { goalId, title, owner, notice: GoalNotice | null }
     assistProgress: { skill, round, path: String | null }   # Spec 89。呼び出しを始めるとき (path なし) と 1 ファイル受け取ったとき
   observability_rule: |
     ツール実行は会話ログに現れない (結果はプロンプトの中で消える)。
@@ -8198,6 +8204,30 @@ conversation_termination:
         P2 で、転送・ask・波・後判定の再依頼・打ち切り・失敗の 6 経路を結合テストで留める
       - 画面の天井の初期値は 2,000,000 (上位 25% の依頼 × 20 回ぶん。空にすると天井なし)
       - Once の済みは消化の記録で表す (1) / schedules.json の 2 つ目の形 (3) — どちらも P0 の実測から足した
+    screen: |
+      P4 (2026-12-31)。画面と IPC。
+      - **知らせ**: CoreEvent::GoalChanged { goalId, title, owner, notice }。notice のある出来事だけ OS の通知
+        (窓が前面に無いとき) とトースト (常に) にする。notice なしは一覧の取り直しだけ。
+        **memo_full は、同じ目標では利用者がメモを保存するまで 1 回だけ** (印は GoalBook のメモリ。再起動で消える)。
+        「担当がいない」「検査が未承認」は知らせない (一覧の行と右ペインに出す)
+      - **完了の検査の直近の結末**は目標ごとに 1 件、プロセス寿命 (goal_check_reports)。検査を直すと消す
+        (予定の lastProbe と同じ器・同じ理由)
+      - **IPC 10 本**: list_goals (GoalView = 目標 + reserved / ownerExists / doneCheckApproved / lastCheck /
+        memoChars / memoFull / boundSchedules) / create_goal / update_goal (戻りに movedSchedules) /
+        set_goal_status (pause | resume | achieve | stop) / delete_goal (戻りは無効にした予定の数) /
+        get_goal_memo / set_goal_memo / approve_goal_proposal / reject_goal_proposal / approve_goal_check。
+        **提案を承認する口は画面の IPC だけ** (モデルが呼べる口は無い)
+      - **承認の掃除**: create_goal / update_goal は完了の検査を承認してから書き (書いた人 = 承認した人)、
+        create / update / delete の 3 本とも retain_for を通す (予定の 3 本と同じ。走査テスト
+        probe_approval_pruning.rs が名前で固定)
+      - **ScheduleView.done** = ScheduledTask::is_done。画面は「済み」と出し、一時停止のボタンを出さない
+      - **予定のフォーム**: 種別に once (端末の時刻帯の日時 → atMs)。目標を選ぶと宛先は担当に固定。
+        **編集でも goalId を送る** (コアは追加指定を丸ごと差し替えるので、送らないと保存のたびに外れる)
+      - **入口**: スケジュールのダイアログの「予定 / 目標」のタブ。承認待ちの提案の数をタイトルバーの
+        「スケジュール」とタブに出し (同じ関数 pendingProposalCount)、提案があれば「目標」から開く。
+        目標の一覧の源は共有状態 state.goals の 1 つ (起動時と goalChanged で取り直す。読めなくても起動は止めない)
+      - 天井の入力は「置く / 置かない」のチェックと数 (初期値 2,000,000)。P0 の「空にすると天井なし」は
+        チェックに置き換えた (空欄と 0 の取り違えを作らない)
 
   next_steps_contract: |
     次の候補 = 利用者が頼んだ相手の答えの下に、次の頼み方を 0〜3 個出す部品 (Spec 90 rev2、2026-12-28 P0 で凍結)。

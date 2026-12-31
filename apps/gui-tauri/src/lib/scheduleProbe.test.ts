@@ -27,6 +27,7 @@ function view(probe: ScheduleView["probe"]): ScheduleView {
     lastProbe: null,
     acceptanceApproved: true,
     lastAcceptance: null,
+    done: false,
   };
 }
 

@@ -11,6 +11,8 @@ import {
   draftFromSchedule,
   draftValid,
   emptyDraft,
+  msToOnceAt,
+  onceAtToMs,
   optionsFromDraft,
   recurrenceFromDraft,
 } from "./scheduleDraft";
@@ -50,6 +52,7 @@ function fullTask(): ScheduleView {
     lastProbe: null,
     acceptanceApproved: true,
     lastAcceptance: null,
+    done: false,
   };
 }
 
@@ -76,6 +79,7 @@ describe("draftFromSchedule → optionsFromDraft / recurrenceFromDraft の往復
         maxAttempts: 3,
       },
       autoApprovePlans: true,
+      goalId: null,
     });
     expect(draftValid(draft)).toBe(true);
   });
@@ -106,6 +110,7 @@ describe("draftFromSchedule → optionsFromDraft / recurrenceFromDraft の往復
       summarizeAfter: false,
       acceptance: null,
       autoApprovePlans: false,
+      goalId: null,
     });
   });
 
@@ -122,5 +127,42 @@ describe("draftFromSchedule → optionsFromDraft / recurrenceFromDraft の往復
 
   it("新規の初期値はそのままでは送信できない（宛先と依頼が要る）", () => {
     expect(draftValid(emptyDraft())).toBe(false);
+  });
+});
+
+describe("1 回きりの予定と目標（Spec 92）", () => {
+  it("1 回きりの日時は、端末の時刻の入力欄の形と epoch ミリ秒を往復する", () => {
+    // 端末の時刻帯で組む（固定の epoch を書くと、テストが時刻帯に依存する）。
+    const at = new Date(2027, 0, 15, 9, 30).getTime();
+    expect(msToOnceAt(at)).toBe("2027-01-15T09:30");
+    expect(onceAtToMs("2027-01-15T09:30")).toBe(at);
+    expect(onceAtToMs("")).toBeNull();
+    expect(onceAtToMs("あした")).toBeNull();
+  });
+
+  it("1 回きりの予定を開いて保存すると、同じ時刻の 1 回きりのまま", () => {
+    const at = new Date(2027, 0, 15, 9, 30).getTime();
+    const draft = draftFromSchedule({ ...fullTask(), recurrence: { kind: "once", atMs: at } });
+    expect(draft.kind).toBe("once");
+    expect(recurrenceFromDraft(draft)).toEqual({ kind: "once", atMs: at });
+    expect(draftValid(draft)).toBe(true);
+    // 選ばれなかった種別の欄は初期値のまま（切り替えた瞬間から編集できる）。
+    expect(draft.everyMinutes).toBe(60);
+    expect(draft.hour).toBe(17);
+  });
+
+  it("日時を入れていない 1 回きりは送信できない", () => {
+    const draft = { ...draftFromSchedule(fullTask()), kind: "once" as const, onceAt: "" };
+    expect(draftValid(draft)).toBe(false);
+    expect(draftValid({ ...draft, onceAt: "2027-01-15T09:30" })).toBe(true);
+  });
+
+  it("結び付いた目標は、編集して保存しても落ちない", () => {
+    // コアは追加指定を丸ごと差し替える。goalId を送らないと、保存のたびに目標から外れる。
+    const draft = draftFromSchedule({ ...fullTask(), goalId: "g1" });
+    expect(draft.goalId).toBe("g1");
+    expect(optionsFromDraft(draft).goalId).toBe("g1");
+    // 目標を外す選択は、空文字 → null。
+    expect(optionsFromDraft({ ...draft, goalId: "" }).goalId).toBeNull();
   });
 });

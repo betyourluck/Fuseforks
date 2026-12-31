@@ -40,7 +40,8 @@
     "commandApprovalAria": "打开命令审批",
     "skills": "技能",
     "skillsTitle": "管理技能（全村共享的操作手册）",
-    "skillsAria": "技能"
+    "skillsAria": "技能",
+    "goalProposals": "有待批准提议的目标：{count} 个"
   },
   "settings": {
     "title": "系统设置",
@@ -1480,7 +1481,104 @@
     "autoApproveToggle": "自动通过计划确认",
     "autoApproveHint": "由此定时任务开始的工作不等待批准即会分派，即使是开启了计划确认的仆从也一样（委派、转交和验收的重新请求同样适用）。",
     "freshBadge": "开始新对话",
-    "summarizeBadge": "完成后总结"
+    "summarizeBadge": "完成后总结",
+    "tabSchedules": "计划",
+    "tabGoals": "目标",
+    "done": "已完成",
+    "goalBadge": "目标：{title}",
+    "goalBadgeTitle": "绑定到目标“{title}”的计划",
+    "goal": "目标",
+    "goalNone": "无",
+    "goalHint": "绑定到目标后，每次触发都会在请求中附上目标的目的和备注，所用的令牌计入目标的累计。",
+    "goalBoundHint": "接收者固定为目标的负责者。目标暂停、停止或达成期间，此计划不会触发。",
+    "once": "仅一次",
+    "onceHint": "在指定的日期和时间请求一次。已过去的时间也可以保存，会在下一次巡查时触发一次。如果接收者已停止，会在启动后延迟触发。"
+  },
+  "goals": {
+    "new": "＋ 新建",
+    "empty": "还没有目标。目标用来汇总长期工作的目的、负责者、令牌上限和完成检查。",
+    "selectPrompt": "从左侧列表选择目标，即可在这里查看状态并编辑。要新建请按“新建”。",
+    "addHeading": "创建目标",
+    "editHeading": "编辑目标",
+    "statusLabel": "状态：",
+    "status": {
+      "active": "进行中",
+      "paused": "已暂停",
+      "achievedCheck": "已达成（检查一致）",
+      "achievedUser": "已达成（手动）",
+      "stoppedBudget": "已停止（上限）",
+      "stoppedDeadline": "已停止（期限）",
+      "stoppedUser": "已停止（手动）"
+    },
+    "attention": {
+      "proposal": "有提议",
+      "ownerMissing": "没有负责者",
+      "checkUnapproved": "检查未批准",
+      "memoFull": "备注已满"
+    },
+    "spent": "累计 {spent} / 上限 {ceiling}（剩余 {remaining}）",
+    "spentNoCeiling": "累计 {spent}（无上限）",
+    "reserved": "正在执行的触发预留：{reserved}",
+    "deadlineAt": "期限：{time}",
+    "checkLabel": "完成检查：",
+    "checkNeverRan": "尚未执行",
+    "checkOutcome": {
+      "match": "一致（已达成）",
+      "no_match": "不一致",
+      "error": "无法执行",
+      "timeout": "超时",
+      "unapproved": "未批准，未执行"
+    },
+    "boundCount": "绑定的计划：{count} 个",
+    "noSchedules": "还没有绑定任何计划。请在“计划”标签页创建计划并选择此目标。",
+    "proposalHeading": "{name} 的提议：在 {time} 执行下一次",
+    "proposalsReplaced": "未经批准或拒绝就被替换的提议：{count} 个",
+    "proposalHint": "批准后，将成为该时间的仅一次计划。",
+    "proposalReject": "拒绝",
+    "proposalApprove": "批准并加入计划",
+    "ownerMissing": "负责的仆从 {id} 不在村子里。绑定的计划不会触发。请重新选择负责者并保存。",
+    "checkUnapproved": "完成检查的命令尚未在此设备上批准。批准之前不会执行检查。",
+    "title": "名称",
+    "titlePlaceholder": "迁移旧 API",
+    "objective": "目的",
+    "objectivePlaceholder": "怎样才算完成。每次触发都会传给负责者",
+    "objectiveHint": "每次绑定的计划触发时，目的都会附在请求中。",
+    "owner": "负责者",
+    "ownerChangeHint": "保存后，绑定的 {count} 个计划的接收者也会改为新的负责者。",
+    "ceilingToggle": "设置令牌上限",
+    "ceilingHint": "跨触发累计绑定的计划所用的有效令牌。达到上限后目标停止，计划不再触发。它与村子的令牌限制（每个请求）分别生效。",
+    "ceilingOffHint": "无上限。绑定的计划每次触发都会使用令牌，直到你停止。",
+    "deadlineToggle": "设置期限",
+    "deadlineHint": "过了期限，目标停止，绑定的计划不再触发。",
+    "checkToggle": "用命令检查是否完成",
+    "checkHint": "每次触发的工作结束后执行命令，输出的第一行与信号一致时视为达成。不使用令牌。",
+    "checkOffHint": "无检查。只有按下“标记为达成”才会达成。",
+    "checkExpectPlaceholder": "DONE",
+    "action": {
+      "pause": "暂停",
+      "resume": "恢复",
+      "achieve": "标记为达成",
+      "stop": "停止"
+    },
+    "delete": "删除",
+    "add": "创建",
+    "save": "保存",
+    "memoHeading": "备注",
+    "memoChars": "{chars} / {max} 字",
+    "memoHint": "负责者跨触发保留的备忘。每次触发都会附在请求中（过长时从新的条目开始）。可以在这里直接修改。",
+    "memoFull": "备注已达上限，负责者的追加被拒绝。请删减或整理旧条目后保存。",
+    "memoDirty": "有未保存的更改",
+    "memoSave": "保存备注",
+    "movedSchedules": "已将绑定的 {count} 个计划的接收者改为新的负责者",
+    "unboundSchedules": "已停用绑定的 {count} 个计划，并从目标中解除",
+    "confirm": {
+      "achieveTitle": "要将此目标标记为达成吗？",
+      "achieveMessage": "将目标“{title}”标记为达成。绑定的计划不再触发（计划会保留）。",
+      "stopTitle": "要停止此目标吗？",
+      "stopMessage": "停止目标“{title}”。绑定的计划不再触发（计划会保留）。可以用“恢复”恢复。",
+      "deleteTitle": "要删除此目标吗？",
+      "deleteMessage": "删除目标“{title}”。备注会被送入回收站，绑定的 {count} 个计划会被停用并从目标中解除。"
+    }
   },
   "session": {
     "title": "对话",
@@ -1600,7 +1698,10 @@
     "SESSION_BUSY": "该对话仍有未完成的处理，无法删除",
     "INVALID_SESSION_TITLE": "对话名称不能超过 80 个字符，且不能包含换行",
     "INVALID_SKILL": "无法接受该技能",
-    "INVALID_NEXT_STEPS_TEMPLATE": "已关闭工具的模板不能用于后续建议"
+    "INVALID_NEXT_STEPS_TEMPLATE": "已关闭工具的模板不能用于后续建议",
+    "GOAL_NOT_FOUND": "未找到目标",
+    "INVALID_GOAL": "目标的内容不正确",
+    "GOAL_STORE_BLOCKED": "goals.json 已损坏，无法更改目标"
   },
   "orchestrator": {
     "ipcFailed": "IPC 调用失败",
@@ -1796,7 +1897,8 @@
     "handoff": "转交",
     "ask": "询问 {name}",
     "judge": "让 {name} 判断",
-    "transfer": "转交给 {name}"
+    "transfer": "转交给 {name}",
+    "goal": "查看或记录目标"
   },
   "closeConfirm": {
     "title": "退出 Fuseforks？",
@@ -2028,7 +2130,12 @@
   "osNotice": {
     "answered": "{name} 已回复",
     "approval": "{name} 正在等待命令批准",
-    "planReview": "{name} 正在等待计划确认"
+    "planReview": "{name} 正在等待计划确认",
+    "goalProposed": "{name} 为目标“{title}”提议了下一次执行",
+    "goalMemoFull": "目标“{title}”的备注已满，已拒绝 {name} 的追加",
+    "goalAchieved": "目标“{title}”已达成",
+    "goalStoppedBudget": "目标“{title}”已达到令牌上限并停止",
+    "goalStoppedDeadline": "目标“{title}”已过期限并停止"
   },
   "paneToggle": {
     "collapse": {

@@ -51,6 +51,8 @@ const KNOWN_TOOLS = new Set([
   "run",
   "image",
   "fetch",
+  // コアが登録する自前のツール（Spec 92。提示は開いた目標の担当だけ）
+  "goal",
   // orchestrator 合成
   "plan",
   "room_log",

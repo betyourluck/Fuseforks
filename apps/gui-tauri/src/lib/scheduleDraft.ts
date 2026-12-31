@@ -32,6 +32,13 @@ export interface ScheduleDraft {
   hour: number;
   minute: number;
   everyMinutes: number;
+  /**
+   * 1 回きりの日時（Spec 92）。`<input type="datetime-local">` の値そのまま
+   * （端末の時刻帯の `YYYY-MM-DDTHH:MM`）。空は未入力。
+   */
+  onceAt: string;
+  /** 結び付ける目標の id。空文字は「なし」。 */
+  goalId: string;
   probeOn: boolean;
   probeCommand: string;
   /** 引数は **1 行 1 引数** のテキスト（`parseProbeArgs` で配列へ）。 */
@@ -62,6 +69,8 @@ export function emptyDraft(): ScheduleDraft {
     hour: 17,
     minute: 0,
     everyMinutes: 60,
+    onceAt: "",
+    goalId: "",
     probeOn: false,
     probeCommand: "",
     probeArgs: "",
@@ -95,6 +104,8 @@ export function draftFromSchedule(task: ScheduleView): ScheduleDraft {
   draft.kind = recurrence.kind;
   if (recurrence.kind === "interval") {
     draft.everyMinutes = recurrence.everyMinutes;
+  } else if (recurrence.kind === "once") {
+    draft.onceAt = msToOnceAt(recurrence.atMs);
   } else {
     draft.hour = recurrence.hour;
     draft.minute = recurrence.minute;
@@ -121,6 +132,7 @@ export function draftFromSchedule(task: ScheduleView): ScheduleDraft {
   }
   // 既定（偽）はワイヤに現れない（Rust の skip_serializing_if）— undefined を偽として読む。
   draft.autoApprovePlans = task.autoApprovePlans ?? false;
+  draft.goalId = task.goalId ?? "";
   return draft;
 }
 
@@ -149,6 +161,7 @@ export function draftValid(draft: ScheduleDraft): boolean {
     return false;
   }
   if (draft.kind === "interval") return draft.everyMinutes >= 1;
+  if (draft.kind === "once") return onceAtToMs(draft.onceAt) !== null;
   return draft.hour >= 0 && draft.hour <= 23 && draft.minute >= 0 && draft.minute <= 59;
 }
 
@@ -166,7 +179,26 @@ export function recurrenceFromDraft(draft: ScheduleDraft): Recurrence {
         hour: draft.hour,
         minute: draft.minute,
       };
+    case "once":
+      // 未入力は `draftValid` が送信を止める。ここへ来たら 0（過去）にはせず、いまの時刻へ倒す。
+      return { kind: "once", atMs: onceAtToMs(draft.onceAt) ?? Date.now() };
   }
+}
+
+/** epoch ミリ秒 → 時刻の入力欄の値（端末の時刻帯の `YYYY-MM-DDTHH:MM`）。 */
+export function msToOnceAt(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** 時刻の入力欄の値 → epoch ミリ秒（端末の時刻帯で読む）。読めなければ `null`。 */
+export function onceAtToMs(text: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(text.trim());
+  if (!m) return null;
+  const [year, month, day, hour, minute] = m.slice(1).map(Number);
+  const ms = new Date(year, month - 1, day, hour, minute).getTime();
+  return Number.isFinite(ms) ? ms : null;
 }
 
 /** 下書き → 追加指定。**既定のままの欄も送る** — 受け側が既定へ畳む。 */
@@ -194,5 +226,6 @@ export function optionsFromDraft(draft: ScheduleDraft): ScheduleOptions {
         }
       : null,
     autoApprovePlans: draft.autoApprovePlans,
+    goalId: draft.goalId || null,
   };
 }

@@ -40,7 +40,8 @@
     "commandApprovalAria": "コマンド承認を開く",
     "skills": "スキル",
     "skillsTitle": "スキル（村で共有する手順書）を管理",
-    "skillsAria": "スキル"
+    "skillsAria": "スキル",
+    "goalProposals": "承認待ちの提案がある目標: {count} 件"
   },
   "settings": {
     "title": "システム設定",
@@ -1480,7 +1481,104 @@
     "autoApproveToggle": "計画の確認を自動で通す",
     "autoApproveHint": "この予定から始まった作業では、計画の確認をオンにしたサーヴァントでも承認待ちで止まらずに配ります（委譲・転送・検収の再依頼の先まで効きます）。",
     "freshBadge": "新しい会話で開始",
-    "summarizeBadge": "完了後に要約"
+    "summarizeBadge": "完了後に要約",
+    "tabSchedules": "予定",
+    "tabGoals": "目標",
+    "done": "済み",
+    "goalBadge": "目標: {title}",
+    "goalBadgeTitle": "目標「{title}」に結び付いた予定",
+    "goal": "目標",
+    "goalNone": "なし",
+    "goalHint": "目標に結び付けると、発火のたびに目標の目的とメモが依頼文に添えられ、使ったトークンが目標の累計に数えられます。",
+    "goalBoundHint": "宛先は目標の担当に固定されます。目標が一時停止・停止・達成のあいだ、この予定は発火しません。",
+    "once": "1 回きり",
+    "onceHint": "指定した日時に 1 回だけ依頼します。過ぎた日時でも保存でき、次の見回りで 1 回だけ発火します。宛先が停止中なら、起動した後に遅れて発火します。"
+  },
+  "goals": {
+    "new": "＋ 新規作成",
+    "empty": "目標はまだありません。目標は、長く続く仕事の目的・担当・トークンの天井・完了の検査をまとめて持つ入れ物です。",
+    "selectPrompt": "左の一覧から目標を選ぶと、ここで状態を確かめて編集できます。新しく作るには「新規作成」を押してください。",
+    "addHeading": "目標を作る",
+    "editHeading": "目標を編集する",
+    "statusLabel": "状態:",
+    "status": {
+      "active": "進行中",
+      "paused": "一時停止",
+      "achievedCheck": "達成（検査が一致）",
+      "achievedUser": "達成（手動）",
+      "stoppedBudget": "停止（天井）",
+      "stoppedDeadline": "停止（期限）",
+      "stoppedUser": "停止（手動）"
+    },
+    "attention": {
+      "proposal": "提案あり",
+      "ownerMissing": "担当がいません",
+      "checkUnapproved": "検査が未承認",
+      "memoFull": "メモがいっぱい"
+    },
+    "spent": "累計 {spent} / 天井 {ceiling}（残り {remaining}）",
+    "spentNoCeiling": "累計 {spent}（天井なし）",
+    "reserved": "実行中の発火が取り置いている分: {reserved}",
+    "deadlineAt": "期限: {time}",
+    "checkLabel": "完了の検査:",
+    "checkNeverRan": "まだ実行していません",
+    "checkOutcome": {
+      "match": "一致（達成しました）",
+      "no_match": "一致せず",
+      "error": "実行できませんでした",
+      "timeout": "時間切れ",
+      "unapproved": "未承認のため実行せず"
+    },
+    "boundCount": "結び付いた予定: {count} 件",
+    "noSchedules": "予定が 1 件も結び付いていません。「予定」のタブで予定を作り、この目標を選んでください。",
+    "proposalHeading": "{name} の提案: {time} に次の 1 回",
+    "proposalsReplaced": "承認も却下もされないまま置き換えられた提案: {count} 件",
+    "proposalHint": "承認すると、この日時の 1 回きりの予定になります。",
+    "proposalReject": "却下",
+    "proposalApprove": "承認して予定にする",
+    "ownerMissing": "担当のサーヴァント {id} が村にいません。結び付いた予定は発火しません。担当を選び直して保存してください。",
+    "checkUnapproved": "完了の検査のコマンドが、この端末で承認されていません。承認するまで検査は実行されません。",
+    "title": "名前",
+    "titlePlaceholder": "旧 API の移行",
+    "objective": "目的",
+    "objectivePlaceholder": "何がどうなったら終わりか。発火のたびに担当へ渡されます",
+    "objectiveHint": "目的は、結び付いた予定が発火するたびに依頼文へ添えられます。",
+    "owner": "担当",
+    "ownerChangeHint": "保存すると、結び付いた予定 {count} 件の宛先も新しい担当に変わります。",
+    "ceilingToggle": "トークンの天井を置く",
+    "ceilingHint": "結び付いた予定が使った実効トークンを、発火をまたいで数えます。天井に達すると目標は止まり、予定は発火しなくなります。村のトークン制限（依頼 1 件ごと）とは別に効きます。",
+    "ceilingOffHint": "天井なし。結び付いた予定は、止めるまで発火のたびにトークンを使います。",
+    "deadlineToggle": "期限を置く",
+    "deadlineHint": "期限を過ぎると目標は止まり、結び付いた予定は発火しなくなります。",
+    "checkToggle": "完了をコマンドで検査する",
+    "checkHint": "発火した仕事が終わるたびにコマンドを実行し、出力の 1 行目が合図と一致したら達成にします。トークンは使いません。",
+    "checkOffHint": "検査なし。達成にするのは「達成にする」を押したときだけです。",
+    "checkExpectPlaceholder": "DONE",
+    "action": {
+      "pause": "一時停止",
+      "resume": "再開",
+      "achieve": "達成にする",
+      "stop": "止める"
+    },
+    "delete": "削除",
+    "add": "作成",
+    "save": "保存",
+    "memoHeading": "メモ",
+    "memoChars": "{chars} / {max} 字",
+    "memoHint": "担当が発火をまたいで残す覚え書きです。発火のたびに依頼文へ添えられます（長いときは新しい件から）。ここで直接直せます。",
+    "memoFull": "メモが上限に達し、担当の追記を断りました。古い件を削るかまとめ直して保存してください。",
+    "memoDirty": "未保存の変更があります",
+    "memoSave": "メモを保存",
+    "movedSchedules": "結び付いた予定 {count} 件の宛先を新しい担当に変えました",
+    "unboundSchedules": "結び付いていた予定 {count} 件を無効にして、目標から外しました",
+    "confirm": {
+      "achieveTitle": "この目標を達成にしますか？",
+      "achieveMessage": "目標「{title}」を達成にします。結び付いた予定は発火しなくなります（予定は残ります）。",
+      "stopTitle": "この目標を止めますか？",
+      "stopMessage": "目標「{title}」を止めます。結び付いた予定は発火しなくなります（予定は残ります）。「再開」で戻せます。",
+      "deleteTitle": "この目標を削除しますか？",
+      "deleteMessage": "目標「{title}」を削除します。メモはごみ箱へ送られ、結び付いた予定 {count} 件は無効になって目標から外れます。"
+    }
   },
   "session": {
     "title": "会話",
@@ -1600,7 +1698,10 @@
     "SESSION_BUSY": "会話にまだ処理が残っているため消せません",
     "INVALID_SESSION_TITLE": "会話の名前は改行を含まない 80 字以内にしてください",
     "INVALID_SKILL": "スキルを受け付けられません",
-    "INVALID_NEXT_STEPS_TEMPLATE": "ツールを使わないテンプレートは、次の候補には使えません"
+    "INVALID_NEXT_STEPS_TEMPLATE": "ツールを使わないテンプレートは、次の候補には使えません",
+    "GOAL_NOT_FOUND": "目標が見つかりません",
+    "INVALID_GOAL": "目標の内容が不正です",
+    "GOAL_STORE_BLOCKED": "goals.json が壊れているため目標を変更できません"
   },
   "orchestrator": {
     "ipcFailed": "IPC 呼び出しに失敗しました",
@@ -1796,7 +1897,8 @@
     "handoff": "引き継ぐ",
     "ask": "{name} に尋ねる",
     "judge": "{name} に判定させる",
-    "transfer": "{name} へ引き継ぐ"
+    "transfer": "{name} へ引き継ぐ",
+    "goal": "目標を確かめる・記す"
   },
   "closeConfirm": {
     "title": "Fuseforks を終了しますか？",
@@ -2028,7 +2130,12 @@
   "osNotice": {
     "answered": "{name} が答えました",
     "approval": "{name} がコマンドの承認を待っています",
-    "planReview": "{name} が計画の確認を待っています"
+    "planReview": "{name} が計画の確認を待っています",
+    "goalProposed": "{name} が目標「{title}」の次の 1 回を提案しました",
+    "goalMemoFull": "目標「{title}」のメモがいっぱいで、{name} の追記を断りました",
+    "goalAchieved": "目標「{title}」を達成しました",
+    "goalStoppedBudget": "目標「{title}」がトークンの天井に達して止まりました",
+    "goalStoppedDeadline": "目標「{title}」が期限を過ぎて止まりました"
   },
   "paneToggle": {
     "collapse": {
