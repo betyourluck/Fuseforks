@@ -163,6 +163,7 @@ Fuseforks/
             ├── lib/goals.ts         目標のフォームの往復・状態ごとの操作・残り・承認待ちの提案の数（純関数。Spec 92）
             ├── lib/agentFilter.ts   予定と目標の一覧をサーヴァント 1 体で絞る規則（候補は名前と id の前方一致。純関数）
             ├── lib/systemDispatch.ts コアがサーヴァントへ送った依頼文（予定の発火・承認の続行・束ね）を会話ペインで畳む規則（純関数）
+            ├── lib/proposalBanner.ts 会話ペインの入力欄の上に出す「次の回の提案」の帯の規則（予定の時刻が最も早い 1 件・残りの件数。帯の中で承認と却下を押せる。Spec 92）
             ├── lib/contextUsage.ts  コンテキスト使用率の輪の比と色（純関数。[Spec 49](specs/49_context-usage-ring.md)）
             ├── lib/agentGroups.ts   グループの区分け・可視集合・一括起動の門・drop の確定（純関数。[Spec 51](specs/51_agent-groups.md)）
             ├── lib/paneLayout.ts    左と中央を畳む規則（グリッドの列・出す仕切り・縦バーに並べる個体・保存値の読み。純関数）

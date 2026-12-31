@@ -853,11 +853,19 @@ impl Orchestrator {
         Ok(())
     }
 
-    /// 提案を承認する。**ここで初めて予定になる**（1 回きり・宛先は担当・新しい会話）。
+    /// 提案を承認する。**ここで初めて予定になる**（1 回きり・宛先は担当）。
+    ///
+    /// `continue_session` が偽なら新しい会話（既定。発火のたびに目的とメモを添えるので、前の会話に頼らない）。
+    /// 真なら、発火した時点で開いている会話に続ける（予定の `continue` と同じ意味。提案を出した会話を
+    /// 覚えているわけではない）。選ぶのは承認する人で、担当の提案はこれを指定できない。
     ///
     /// # Errors
     /// 該当 ID が無い・提案が無い・担当が未登録の場合。
-    pub async fn approve_goal_proposal(&self, id: &str) -> CoreResult<ScheduledTask> {
+    pub async fn approve_goal_proposal(
+        &self,
+        id: &str,
+        continue_session: bool,
+    ) -> CoreResult<ScheduledTask> {
         self.ensure_goals_writable()?;
         self.ensure_schedules_writable_for_goal()?;
         // ロックの順は schedules → goals。
@@ -880,8 +888,7 @@ impl Orchestrator {
             last_consumed_due_ms: None,
             enabled: true,
             probe: None,
-            // 発火のたびに目的とメモを添えるので、前の会話に頼らない。
-            session_mode: SessionMode::Fresh,
+            session_mode: if continue_session { SessionMode::Continue } else { SessionMode::Fresh },
             summarize_after: false,
             acceptance: None,
             auto_approve_plans: false,

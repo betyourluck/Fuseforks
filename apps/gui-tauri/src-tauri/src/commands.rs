@@ -2152,8 +2152,18 @@ pub async fn set_goal_memo(state: State<'_, AppState>, id: String, text: String)
 
 /// 提案を承認する。**ここで初めて 1 回きりの予定になる。** 人のクリックだけがここへ到達する。
 #[tauri::command]
-pub async fn approve_goal_proposal(state: State<'_, AppState>, id: String) -> CoreResult<()> {
-    state.host.orchestrator.approve_goal_proposal(&id).await.map(|_| ())
+pub async fn approve_goal_proposal(
+    state: State<'_, AppState>,
+    id: String,
+    continue_session: Option<bool>,
+) -> CoreResult<()> {
+    // 省略は新しい会話（既定）。開いている会話に続けるのは、承認の横のチェックを付けたときだけ。
+    state
+        .host
+        .orchestrator
+        .approve_goal_proposal(&id, continue_session.unwrap_or(false))
+        .await
+        .map(|_| ())
 }
 
 /// 提案を却下する。予定は作らない。

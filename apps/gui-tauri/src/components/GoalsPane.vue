@@ -19,6 +19,7 @@ import { formatError } from "../lib/errorText";
 import AgentFilter from "./AgentFilter.vue";
 import { askConfirm } from "../composables/useConfirm";
 import { useOrchestrator } from "../composables/useOrchestrator";
+import { useUiSettings } from "../composables/useUiSettings";
 import { countBy, onlyFor } from "../lib/agentFilter";
 import {
   MAX_MEMO_CHARS,
@@ -98,6 +99,9 @@ watch(
     if (selectedId.value && !memoDirty.value) void loadMemo(selectedId.value);
   },
 );
+
+/** 提案を承認して作る予定を開いている会話に続けるかは、端末の設定（会話ペインの帯と同じ値）。 */
+const { settings } = useUiSettings();
 
 // 選んでいた目標が消えたら（削除・ファイルの差し替え）右ペインを畳む。
 watch(selected, (goal) => {
@@ -208,7 +212,7 @@ async function saveMemo(goal: GoalView): Promise<void> {
 
 /** 提案を承認する（ここで 1 回きりの予定になる）。日時と依頼文は画面に出ているものがそのまま使われる。 */
 async function approveProposal(goal: GoalView): Promise<void> {
-  await run(() => ipc.approveGoalProposal(goal.id), true);
+  await run(() => ipc.approveGoalProposal(goal.id, settings.proposalContinueSession), true);
 }
 
 async function rejectProposal(goal: GoalView): Promise<void> {
@@ -419,6 +423,13 @@ function boundSchedules(goal: GoalView): ScheduleView[] {
               <p v-if="(selected.proposalsReplaced ?? 0) > 0" class="text-ink-dim">
                 {{ $t("goals.proposalsReplaced", { count: selected.proposalsReplaced }) }}
               </p>
+              <label
+                class="flex items-center gap-1.5 text-ink-dim"
+                :title="$t('goals.proposalContinueHint')"
+              >
+                <input v-model="settings.proposalContinueSession" type="checkbox" data-proposal-continue />
+                {{ $t("goals.proposalContinue") }}
+              </label>
               <div class="flex items-center gap-2">
                 <span class="flex-1 text-ink-dim">{{ $t("goals.proposalHint") }}</span>
                 <button

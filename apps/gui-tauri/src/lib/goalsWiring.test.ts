@@ -197,8 +197,21 @@ describe("目標のタブ", () => {
     expect(box![1]).toContain('@click="approveProposal(selected)"');
   });
 
+  it("承認の横で「今の会話に続ける」を選べる。既定は新しい会話で、付けた状態は端末に覚える", () => {
+    const box = /data-goal-proposal([\s\S]*?)<\/div>\s*<\/div>/.exec(goalsPane);
+    expect(box![1]).toMatch(/<input[^>]*v-model="settings\.proposalContinueSession"[^>]*type="checkbox"[^>]*data-proposal-continue/);
+    expect(box![1]).toContain('$t("goals.proposalContinue")');
+    // 付けた状態は端末に覚える（帯と同じ設定）。部品の中に別の状態を持たない。
+    expect(goalsPane).not.toMatch(/continueSession = ref\(/);
+    expect(ipcTs).toMatch(/call<void>\("approve_goal_proposal", \{ id, continueSession \}\)/);
+    for (const [name, dict] of locales) {
+      expect(at(dict, "goals.proposalContinue"), name).toBeTruthy();
+      expect(at(dict, "goals.proposalContinueHint"), name).toBeTruthy();
+    }
+  });
+
   it("承認・削除・保存は予定の側も変えるので、親に取り直させる", () => {
-    expect(goalsPane).toMatch(/run\(\(\) => ipc\.approveGoalProposal\(goal\.id\), true\)/);
+    expect(goalsPane).toMatch(/run\(\(\) => ipc\.approveGoalProposal\(goal\.id, settings\.proposalContinueSession\), true\)/);
     expect(goalsPane).toMatch(/unbound = await ipc\.deleteGoal\(goal\.id\);\s*\}, true\)/);
     expect(goalsPane).toMatch(/updateGoal\(id, goalFormToDraft\(form\)\)\)\.movedSchedules;\s*\}, true\)/);
     expect(scheduleDialog).toMatch(/<GoalsPane[\s\S]{0,120}@changed="load"/);

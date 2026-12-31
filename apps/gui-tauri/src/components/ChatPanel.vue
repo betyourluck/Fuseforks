@@ -43,6 +43,7 @@ import { isNearBottom } from "../lib/chatScroll";
 import { filterAfterSend, type ChatFilter } from "../lib/chatFilter";
 import { usePathMenu } from "../composables/usePathMenu";
 import { approvalBanner } from "../lib/approvalBanner";
+import { proposalBanner } from "../lib/proposalBanner";
 import SessionDialog from "./SessionDialog.vue";
 import CausalTimelineDialog from "./CausalTimelineDialog.vue";
 import ImagePreview from "./ImagePreview.vue";
@@ -87,13 +88,55 @@ const orchestrator = useOrchestrator();
 const { state } = orchestrator;
 
 /** 承認画面を開くのは親（タイトルバーの「コマンド承認」と同じ入口を開く）。 */
-const emit = defineEmits<{ (e: "open-command-approval"): void }>();
+const emit = defineEmits<{
+  (e: "open-command-approval"): void;
+  /** スケジュールのダイアログを開く（提案があれば「目標」のタブから開く）。 */
+  (e: "open-schedules"): void;
+}>();
 
 /**
  * コマンドの承認待ちの帯（2026-10-19）。入力欄の上に、承認待ちがある間だけ出す。
  * 件数は `run` が呼ばれるたびに取り直されている投影を読むだけ（`lib/approvalBanner.ts`）。
  */
 const approval = computed(() => approvalBanner(state.commandRequests));
+
+/**
+ * 担当が出した「次の回」の提案の帯（Spec 92）。承認待ちの提案がある間だけ、入力欄の上に出す。
+ * **帯の中で承認と却下を押せる**（提案は日時と依頼文だけなので帯に収まる。`lib/proposalBanner.ts`）。
+ */
+const proposal = computed(() => proposalBanner(state.goals, state.agents));
+/** 承認か却下の IPC が走っている間（二度押しを止める）。 */
+const proposalBusy = ref(false);
+
+async function approveProposal(goalId: string): Promise<void> {
+  if (proposalBusy.value) return;
+  proposalBusy.value = true;
+  try {
+    await orchestrator.approveGoalProposal(goalId, settings.proposalContinueSession);
+  } finally {
+    proposalBusy.value = false;
+  }
+}
+
+async function rejectProposal(goalId: string): Promise<void> {
+  if (proposalBusy.value) return;
+  proposalBusy.value = true;
+  try {
+    await orchestrator.rejectGoalProposal(goalId);
+  } finally {
+    proposalBusy.value = false;
+  }
+}
+
+/** 提案の日時（目標のタブと同じ書式）。 */
+function proposalTime(ms: number): string {
+  return new Date(ms).toLocaleString("ja-JP", {
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
 const { settings } = useUiSettings();
 const chatClear = useChatClear();
 
@@ -2193,6 +2236,56 @@ async function newChat(): Promise<void> {
         @click="emit('open-command-approval')"
       >
         {{ $t("chat.approvalOpen") }}
+      </button>
+    </div>
+
+    <!--
+      担当が出した「次の回」の提案（Spec 92）。承認待ちの帯と同じく入力欄の上に置き、会話の流れには挿さない。
+      承認と却下はここで押せる。依頼文は先頭の 1 行だけ出し、全文はホバーと目標のタブで読む。
+    -->
+    <div
+      v-if="proposal"
+      class="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-t border-accent/40 bg-accent/10 px-3 py-1.5 text-[11px] text-ink"
+      role="status"
+      data-proposal-banner
+    >
+      <span class="min-w-0 flex-1 basis-48 truncate" :title="proposal.message">
+        {{
+          $t("chat.proposalBanner", {
+            name: proposal.owner,
+            title: proposal.title,
+            time: proposalTime(proposal.atMs),
+          })
+        }}
+        <span class="text-ink-dim">{{ proposal.headline }}</span>
+      </span>
+      <button
+        v-if="proposal.others > 0"
+        class="shrink-0 text-[10px] text-ink-dim underline hover:text-ink"
+        @click="emit('open-schedules')"
+      >
+        {{ $t("chat.proposalMore", { count: proposal.others }) }}
+      </button>
+      <label
+        class="flex shrink-0 items-center gap-1 text-[10px] text-ink-dim"
+        :title="$t('goals.proposalContinueHint')"
+      >
+        <input v-model="settings.proposalContinueSession" type="checkbox" />
+        {{ $t("goals.proposalContinue") }}
+      </label>
+      <button
+        class="shrink-0 rounded border border-line px-1.5 py-0.5 text-[10px] transition hover:border-fail hover:text-fail disabled:opacity-40"
+        :disabled="proposalBusy"
+        @click="rejectProposal(proposal.goalId)"
+      >
+        {{ $t("goals.proposalReject") }}
+      </button>
+      <button
+        class="shrink-0 rounded bg-accent px-1.5 py-0.5 text-[10px] font-medium text-surface-0 disabled:opacity-40"
+        :disabled="proposalBusy"
+        @click="approveProposal(proposal.goalId)"
+      >
+        {{ $t("chat.proposalApprove") }}
       </button>
     </div>
 

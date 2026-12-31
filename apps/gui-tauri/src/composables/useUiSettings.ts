@@ -79,6 +79,12 @@ export interface UiSettings {
    */
   autoFitOnResize: boolean;
   /**
+   * 目標の提案を承認するとき、作る予定を開いている会話に続けるか（Spec 92・2026-12-31 利用者要望 —
+   * 「前回チェックをつけたらチェックになって欲しい」）。既定は偽 = 新しい会話。
+   * 目標のタブの提案の枠と、会話ペインの提案の帯が同じこの値を読む。
+   */
+  proposalContinueSession: boolean;
+  /**
    * OS の通知を出すか（2026-12-07 利用者要望 —「依頼が完了したら他のアプリのように通知を」）。
    *
    * 鳴るのは答えが届いたときと、コマンドの承認待ち・計画の確認待ちで止まったときで、**窓が前面に
@@ -141,6 +147,7 @@ const DEFAULTS: UiSettings = {
   showPresenceNotices: true,
   autoFitOnResize: false,
   osNotifications: true,
+  proposalContinueSession: false,
   // 参照時に評価するため、実体は load() で入れる（モジュール読み込み順に依存しない）。
   theme: "dark",
   statsClosingDay: DEFAULT_CLOSING_DAY,
@@ -177,6 +184,10 @@ function load(): UiSettings {
         typeof parsed.osNotifications === "boolean"
           ? parsed.osNotifications
           : DEFAULTS.osNotifications,
+      proposalContinueSession:
+        typeof parsed.proposalContinueSession === "boolean"
+          ? parsed.proposalContinueSession
+          : DEFAULTS.proposalContinueSession,
       // **保存済みが 2 値のどちらかでなければ OS へ戻す。** 既定値の定数へ
       // 落とすと、手編集で壊れた村が「利用者はダークを選んだ」状態になる。
       theme: parsed.theme === "dark" || parsed.theme === "light" ? parsed.theme : osTheme(),

@@ -163,6 +163,7 @@ Fuseforks/
             ├── lib/goals.ts         Goal form round-trip, actions per status, remainder, count of pending proposals (pure functions; Spec 92)
             ├── lib/agentFilter.ts   Rules for narrowing the schedule and goal lists to one servant (candidates match the start of a name or id; pure functions)
             ├── lib/systemDispatch.ts Rules for folding requests the core sent to a servant (schedule fires, approval resumes, bundles) in the chat pane (pure functions)
+            ├── lib/proposalBanner.ts Rules for the "proposed next run" band above the chat input (the soonest proposal, plus a count of the rest; approve and reject right in the band. Spec 92)
             ├── lib/contextUsage.ts  ratio and tone of the context-usage ring (pure functions, [Spec 49](specs/49_context-usage-ring.md))
             ├── lib/agentGroups.ts   group sections, visible set, batch-start gate, drop commit (pure functions, [Spec 51](specs/51_agent-groups.md))
             ├── lib/paneLayout.ts    collapsing the left and center panes (grid columns, which splitters show, who sits on the rail, reading the saved state; pure functions)

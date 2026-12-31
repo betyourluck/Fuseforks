@@ -351,7 +351,7 @@ async fn a_proposal_becomes_a_one_time_schedule_only_after_approval() {
     assert!(proposal.at_ms >= before + 30 * 60_000 && proposal.at_ms <= before + 31 * 60_000);
     assert!(orchestrator.schedules().await.is_empty(), "承認の前は予定にならない");
 
-    let task = orchestrator.approve_goal_proposal(&goal.id).await.unwrap();
+    let task = orchestrator.approve_goal_proposal(&goal.id, false).await.unwrap();
     assert_eq!(task.recurrence, Recurrence::Once { at_ms: proposal.at_ms });
     assert_eq!(task.to, owner());
     assert_eq!(task.message, "残りの 2 本を移す");
@@ -361,12 +361,26 @@ async fn a_proposal_becomes_a_one_time_schedule_only_after_approval() {
     assert!(task.probe.is_none() && task.acceptance.is_none());
     assert_eq!(orchestrator.schedules().await, vec![task]);
     assert!(find(&orchestrator, &goal.id).await.pending_proposal.is_none(), "承認で提案は消える");
-    assert!(orchestrator.approve_goal_proposal(&goal.id).await.is_err(), "提案が無ければ断る");
+    assert!(orchestrator.approve_goal_proposal(&goal.id, false).await.is_err(), "提案が無ければ断る");
 
     // その時刻に発火し、提案の文が依頼文になる。
     let fired = fire(&orchestrator, &backend, 31).await;
     let body = &fired[0].messages.iter().rev().find(|m| m.role == Role::User).unwrap().content;
     assert!(body.contains("【定期実行: 1 回きり") && body.contains("残りの 2 本を移す"), "{body}");
+}
+
+#[tokio::test]
+async fn approving_can_keep_the_run_in_the_open_conversation() {
+    let dir = TempDir::new("approve-continue");
+    let backend = Arc::new(Recorder::default());
+    let orchestrator = village(&dir, Arc::clone(&backend)).await;
+    let goal = new_goal(&orchestrator, "移行").await;
+
+    goal_call(&orchestrator, &backend, json!({ "op": "propose_next", "after_minutes": 30, "message": "続き" })).await;
+    let task = orchestrator.approve_goal_proposal(&goal.id, true).await.unwrap();
+    assert_eq!(task.session_mode, SessionMode::Continue, "承認で選んだときだけ、開いている会話に続ける");
+    assert_eq!(task.goal_id.as_deref(), Some(goal.id.as_str()));
+    assert!(matches!(task.recurrence, Recurrence::Once { .. }));
 }
 
 #[tokio::test]

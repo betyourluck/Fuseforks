@@ -1090,7 +1090,8 @@ export const getGoalMemo = (id: string) => call<string>("get_goal_memo", { id })
 export const setGoalMemo = (id: string, text: string) => call<void>("set_goal_memo", { id, text });
 
 /** 提案を承認する（ここで初めて 1 回きりの予定になる）。 */
-export const approveGoalProposal = (id: string) => call<void>("approve_goal_proposal", { id });
+export const approveGoalProposal = (id: string, continueSession: boolean) =>
+  call<void>("approve_goal_proposal", { id, continueSession });
 
 /** 提案を却下する。 */
 export const rejectGoalProposal = (id: string) => call<void>("reject_goal_proposal", { id });

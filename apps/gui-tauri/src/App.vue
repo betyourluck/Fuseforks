@@ -502,7 +502,10 @@ onBeforeUnmount(() => {
     <!-- 右ペイン: 会話 -->
     <aside class="min-w-0 overflow-hidden">
       <ErrorBoundary :label="$t('app.regions.chat')">
-        <ChatPanel @open-command-approval="commandApprovalOpen = true" />
+        <ChatPanel
+          @open-command-approval="commandApprovalOpen = true"
+          @open-schedules="schedulesOpen = true"
+        />
       </ErrorBoundary>
     </aside>
 

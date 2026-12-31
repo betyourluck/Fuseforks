@@ -1483,6 +1483,8 @@ enums:
           生ログの直近 room_log_window 件から System 発を拾う別の機構。
           **失敗による停止は隠さない** — カードは「いまの状態」しか示さないので、
           過去に落ちた事実の置き場が会話ログしか無い) /
+          proposalContinueSession (boolean。**既定 false**。目標の提案を承認して作る予定を、開いている会話に
+          続けるか。目標のタブの提案の枠と会話ペインの提案の帯が同じ値を読み、付けた状態を覚える。Spec 92) /
           autoFitOnResize (boolean。**既定 false**。サーヴァントの絆で
           **ペインの大きさが変わった後**に fitView を掛け直すか。2026-08-08 追加。
           **オプトインなのは、既定を変えると既存の村の見え方が黙って変わるから**。
@@ -8157,6 +8159,10 @@ conversation_termination:
           一時停止中の propose_next は断る (note は書ける)。置き換えでメモに書く 1 行は
           「（Fuseforks）前の提案（{日時} に出したもの）を、新しい提案で置き換えた」(提案の本文は写さない)。
           承認 = Orchestrator::approve_goal_proposal (宛先は承認した時点の担当。schedules と goals を一緒に書く)。
+          承認と却下の口は 2 つ = 目標のタブの提案の枠 / 会話ペインの入力欄の上の帯 (proposalBanner。どちらも同じ IPC)。
+          会話は既定で新しい会話 (fresh)。承認する人が「今の会話に続ける」を選んだときだけ continue
+          (approve_goal_proposal の第 2 引数・IPC の continueSession。続ける先は発火時に開いている会話)。担当は指定できない。
+          チェックの状態は端末の設定 proposalContinueSession (settings_contract)。
           却下 = reject_goal_proposal (proposalsReplaced は増やさない)。承認の時点で時刻を過ぎていれば、
           過ぎていた Once と同じ扱い (次の tick で 1 回・5 分を超えていれば遅れの前置き)
       16. **目標を消す** と、結び付いた予定は enabled: false にして goalId を外す (予定は残す)。メモのファイルはごみ箱へ

@@ -213,7 +213,7 @@ async fn the_tool_lines_are_written_in_the_frozen_form() {
     goal_call(&orchestrator, &backend, json!({ "op": "propose_next", "after_minutes": 45, "message": "秘密の二つ目です" })).await;
     orchestrator.reject_goal_proposal(&goal.id).await.unwrap();
     goal_call(&orchestrator, &backend, json!({ "op": "propose_next", "after_minutes": 60, "message": "秘密の三つ目" })).await;
-    orchestrator.approve_goal_proposal(&goal.id).await.unwrap();
+    orchestrator.approve_goal_proposal(&goal.id, false).await.unwrap();
     // 断りのうち、行を出すのは「いっぱい」だけ（空・長すぎは出さない）。
     goal_call(&orchestrator, &backend, json!({ "op": "note", "text": "" })).await;
     orchestrator.set_goal_memo(&goal.id, "あ".repeat(MAX_MEMO_CHARS)).await.unwrap();

@@ -90,6 +90,7 @@ describe("この画面の設定", () => {
       showPresenceNotices: true,
       autoFitOnResize: false,
       osNotifications: true,
+      proposalContinueSession: false,
       theme: "dark",
       statsClosingDay: "eom",
       chatZoom: 1,
@@ -163,6 +164,17 @@ describe("この画面の設定", () => {
     });
     const { useUiSettings } = await freshModule(storage);
     expect(useUiSettings().settings.autoFitOnResize).toBe(true);
+  });
+
+  it("提案の「今の会話に続ける」は既定 OFF で、付けた状態を読み戻せる", async () => {
+    const fresh = await freshModule(fakeStorage());
+    expect(fresh.useUiSettings().settings.proposalContinueSession).toBe(false);
+
+    const storage = fakeStorage({
+      [STORAGE_KEY]: JSON.stringify({ proposalContinueSession: true }),
+    });
+    const { useUiSettings } = await freshModule(storage);
+    expect(useUiSettings().settings.proposalContinueSession).toBe(true);
   });
 
   it("入退室の表示は既定 ON で、OFF を読み戻せる", async () => {

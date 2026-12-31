@@ -1658,6 +1658,28 @@ export function useOrchestrator() {
      * **一覧は引き直さない** — `run.json` はこの経路で 1 文字も変わらない
      * （直前の `approveCommand` が既に引き直している）。
      */
+    /**
+     * 担当が出した「次の回」の提案を承認する（Spec 92）。会話ペインの帯が呼ぶ。
+     *
+     * 目標のタブと同じ IPC。`continueSession` が真なら、作る予定は開いている会話に続ける。
+     * **`mutate` を通さない** — 変わるのは目標と予定だけで、全状態の取り直しは要らない。
+     * 目標は `goalChanged` でも取り直されるが、帯がすぐ消えるようにここでも取り直す。
+     */
+    async approveGoalProposal(goalId: string, continueSession: boolean): Promise<boolean> {
+      const done = await guard("orchestrator.op.approveGoalProposal", () =>
+        ipc.approveGoalProposal(goalId, continueSession),
+      );
+      await refreshGoals();
+      return succeeded(done);
+    },
+    /** 提案を却下する（予定は増えない）。 */
+    async rejectGoalProposal(goalId: string): Promise<boolean> {
+      const done = await guard("orchestrator.op.rejectGoalProposal", () =>
+        ipc.rejectGoalProposal(goalId),
+      );
+      await refreshGoals();
+      return succeeded(done);
+    },
     async resumeAfterApproval(agentId: AgentId): Promise<boolean> {
       const done = await mutate("orchestrator.op.resumeAfterApproval", () =>
         ipc.resumeAfterApproval(agentId),
