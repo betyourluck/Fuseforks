@@ -593,3 +593,10 @@ enum ReasonState {
   Spec 08 の凍結と、`grep` 34% / `file` 20% での偽陽性）。
   **未決の決着**: `remember` は入れる / 説明文は `description` に残す /
   `ok` は意図と成否を分離。
+
+- **続報（2026-12-31・Spec 92 P3）**: 同梱の `goal`（目標のメモと提案）は理由欄を外した。**`AgentTool` を実装する
+  自前のツールで理由欄を外す最初の例**。基準は D2 のまま（メモも提案も目標の一覧にそのまま出る = 引数が既に別の形で
+  画面へ出る）。外しただけだと `registry_reason` が `Unsupported`（画面は「外部ツール」）を返すので、
+  `AgentTool::reason_when_unasked` を足して `goal` は `Excluded`（理由の行を出さない）を返す。`tool.rs` の走査テストは
+  理由欄を外しているファイルを `mcp.rs` と `goal_tool.rs` の 2 つで留める。契約 `tool_reason_contract` の「入れない」の
+  列挙に `goal` を足し、「例外リストは 3 種だけ」の数を消した

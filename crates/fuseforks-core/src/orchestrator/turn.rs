@@ -4211,7 +4211,8 @@ async fn resolve_registry_tool(
 /// 順が食い違うと、**実行したツールと理由を引いたツールが別物になる**。
 ///
 /// - 引けて `wants_reason` = 真 → 引数から読む（`Written` か `Omitted`）
-/// - 引けて偽 → `Unsupported`（[`crate::mcp::McpTool`] だけ）
+/// - 引けて偽 → そのツールが決める（[`crate::tool::AgentTool::reason_when_unasked`]。MCP 由来は `Unsupported`、
+///   自前の `goal` は `Excluded`）
 /// - 引けない → 呼び出し側の既定 `Excluded` のまま（ここへは来ない）
 async fn registry_reason(
     shared: &Arc<Shared>,
@@ -4220,7 +4221,7 @@ async fn registry_reason(
 ) -> (crate::tool_reason::ReasonState, usize) {
     match resolve_registry_tool(shared, agent_id, &call.name).await {
         Some(tool) if tool.wants_reason() => crate::tool_reason::read(&call.args),
-        Some(_) => (crate::tool_reason::ReasonState::Unsupported, 0),
+        Some(tool) => (tool.reason_when_unasked(), 0),
         None => (crate::tool_reason::ReasonState::Excluded, 0),
     }
 }

@@ -23,10 +23,11 @@ use std::path::{Component, Path, PathBuf};
 
 use fuseforks_core::command::CommandPolicy;
 use fuseforks_core::config_store::{
-    AGENTS_DIR, EXTERNAL_DIR, ICON_FILE, JUDGES_DIR, JUDGE_FILE, LEGACY_CONSTRUCT_FILE, LEGACY_SKILL_FILE,
-    MCP_FILE, ORDINANCE_FILE,
+    AGENTS_DIR, EXTERNAL_DIR, GOALS_DIR, GOALS_FILE, ICON_FILE, JUDGES_DIR, JUDGE_FILE, LEGACY_CONSTRUCT_FILE,
+    LEGACY_SKILL_FILE, MCP_FILE, ORDINANCE_FILE,
     SCHEDULES_FILE, USER_DIR, VILLAGE_ID_FILE, WORLD_FILE,
 };
+use fuseforks_core::goal::Goal;
 use fuseforks_core::mcp::{mcp_secret_key, McpConfig, McpServerConfig};
 use fuseforks_core::model::{AgentId, ConfigFileKind, CredentialSource};
 use fuseforks_core::orchestrator::ProbeApprovals;
@@ -140,6 +141,8 @@ pub mod warning_codes {
     pub const PLAINTEXT_HEADER_COPIED: &str = "PLAINTEXT_HEADER_COPIED";
     /// 再 `bake` で、GUI に無くなった予定の消化の記録を落とした。
     pub const CONSUMED_RECORD_DROPPED: &str = "CONSUMED_RECORD_DROPPED";
+    /// 再 `bake` で、GUI に無くなった目標の状態と累計を落とした（Spec 92 D7）。
+    pub const GOAL_STATE_DROPPED: &str = "GOAL_STATE_DROPPED";
     /// 再 `bake` で、写し先の `allow` にあって GUI の `allow` に無い行が消えた。
     pub const ALLOW_LINE_DROPPED: &str = "ALLOW_LINE_DROPPED";
     /// `.env` に書けない文字を含む鍵を印つきコメントにした（Spec 66 D4。名前だけ）。
@@ -319,6 +322,12 @@ pub async fn bake(req: &BakeRequest, secrets: &dyn SecretStore) -> Result<BakeRe
         .await
         .map_err(|err| BakeError::Io(format!("{SCHEDULES_FILE} が読めません: {err}")))?
         .tasks;
+    // 目標（Spec 92 D7）。`goals.json` は同居のファイル — 設計の欄は GUI、実行の欄は写し先。
+    let mut goals = store
+        .load_goals()
+        .await
+        .map_err(|err| BakeError::Io(format!("{GOALS_FILE} が読めません: {err}")))?
+        .goals;
     let village_id = store.read_village_id().await.ok_or_else(|| {
         BakeError::Io(format!(
             "{VILLAGE_ID_FILE} がありません（GUI で一度開いた村から bake してください）"
@@ -334,10 +343,17 @@ pub async fn bake(req: &BakeRequest, secrets: &dyn SecretStore) -> Result<BakeRe
         .chain(world.judges.iter().map(|j| &j.id))
         .filter(|id| !id.is_safe())
         .map(ToString::to_string)
+        // 目標の id は `goals/<id>.md` にそのまま繋ぐ。
+        .chain(
+            goals
+                .iter()
+                .filter(|goal| !fuseforks_core::model::is_safe_identifier(&goal.id))
+                .map(|goal| goal.id.clone()),
+        )
         .collect();
     if !unsafe_ids.is_empty() {
         return Err(BakeError::Io(format!(
-            "{WORLD_FILE} の id が名前の規則（英数字・-・_）の外です（GUI で作り直してください）: {}",
+            "{WORLD_FILE} か {GOALS_FILE} の id が名前の規則（英数字・-・_）の外です（GUI で作り直してください）: {}",
             unsafe_ids.join("; ")
         )));
     }
@@ -345,9 +361,11 @@ pub async fn bake(req: &BakeRequest, secrets: &dyn SecretStore) -> Result<BakeRe
 
     // 5. 承認の運搬に使う元の鍵は、置き換える前の予定で数える（D4）。
     let approvals = ApprovalStore::load(source.data_dir());
+    // 並びは「予定の前判定・後判定 → 目標の完了の検査」。7 の運搬が同じ並びで突き合わせる。
     let originally_approved: Vec<bool> = tasks
         .iter()
         .flat_map(task_probes)
+        .chain(goals.iter().filter_map(|goal| goal.done_check.as_ref()))
         .map(|probe| approvals.is_approved(&probe.approval_key(&village_id)))
         .collect();
 
@@ -355,6 +373,7 @@ pub async fn bake(req: &BakeRequest, secrets: &dyn SecretStore) -> Result<BakeRe
     let mut unmapped = Vec::new();
     map_world_paths(&mut world, &maps, &mut report.mapped_fields, &mut unmapped);
     map_schedule_paths(&mut tasks, &maps, &mut report.mapped_fields, &mut unmapped);
+    map_goal_paths(&mut goals, &maps, &mut report.mapped_fields, &mut unmapped);
     if !unmapped.is_empty() {
         return Err(BakeError::Unmapped(unmapped));
     }
@@ -363,6 +382,7 @@ pub async fn bake(req: &BakeRequest, secrets: &dyn SecretStore) -> Result<BakeRe
     let carried: Vec<String> = tasks
         .iter()
         .flat_map(task_probes)
+        .chain(goals.iter().filter_map(|goal| goal.done_check.as_ref()))
         .zip(&originally_approved)
         .filter(|(_, approved)| **approved)
         .map(|(probe, _)| probe.approval_key(&village_id))
@@ -415,7 +435,7 @@ pub async fn bake(req: &BakeRequest, secrets: &dyn SecretStore) -> Result<BakeRe
     }
 
     // 10. 自由記述の中の Windows パス（警告。書き換えない）。
-    free_text_warnings(&source_ws, &agent_ids, &mcp_files, &source_policies, &tasks, &mut report);
+    free_text_warnings(&source_ws, &agent_ids, &mcp_files, &source_policies, &tasks, &goals, &mut report);
     oauth_warnings(&mcp_files, &mut report);
 
     // 11. 写し先（再 bake のときだけ）を読み、同居のファイルを合流する。
@@ -427,6 +447,12 @@ pub async fn bake(req: &BakeRequest, secrets: &dyn SecretStore) -> Result<BakeRe
             .map_err(|err| BakeError::OutState(format!("写し先の {SCHEDULES_FILE} が読めません: {err}")))?
             .tasks;
         merge_consumed(&mut tasks, &target_tasks, &mut report);
+        let target_goals = out_store
+            .load_goals()
+            .await
+            .map_err(|err| BakeError::OutState(format!("写し先の {GOALS_FILE} が読めません: {err}")))?
+            .goals;
+        merge_goal_state(&mut goals, &target_goals, &mut report);
     } else {
         // 初回は消化の記録を捨てる（コンテナで刻みを始め直す）。**済みの 1 回きりの記録だけは残す** —
         // 捨てると、GUI で走り終えた予定がコンテナで遅れてもう一度発火する（Spec 92）。
@@ -448,6 +474,25 @@ pub async fn bake(req: &BakeRequest, secrets: &dyn SecretStore) -> Result<BakeRe
             .expect("村の型は必ず直列化できる")
             .into_bytes(),
     );
+    // 目標の無い村の写しには作らない。再 `bake` で GUI の目標が 0 になったときは、空の一覧で書き直す
+    // （古い一覧を残すと、GUI で消した目標が写し先でだけ生き続ける）。
+    if !goals.is_empty() || (req.update && out_ws.join(GOALS_FILE).is_file()) {
+        put(
+            &mut plan,
+            ws_rel.join(GOALS_FILE),
+            fuseforks_core::config_store::goals_file_text(&goals)
+                .expect("村の型は必ず直列化できる")
+                .into_bytes(),
+        );
+    }
+    // 目標のメモ（実行）: 写し先に無いときだけ seed する（`Memory.md` と同じ。コンテナで育ったメモに触れない）。
+    for goal in &goals {
+        let rel = Path::new(GOALS_DIR).join(format!("{}.md", goal.id));
+        let source_memo = source_ws.join(&rel);
+        if source_memo.is_file() && !out_ws.join(&rel).exists() {
+            put(&mut plan, ws_rel.join(&rel), read(&source_memo)?);
+        }
+    }
     for name in WORKSPACE_DESIGN {
         mirror(&mut plan, &source_ws.join(name), ws_rel.join(name))?;
     }
@@ -859,6 +904,52 @@ fn map_schedule_paths(
     }
 }
 
+/// 目標の完了の検査の `cwd` を置き換える（前判定と同じ規則。置き換え漏れは集めて止める）。
+fn map_goal_paths(goals: &mut [Goal], maps: &[PathMap], mapped: &mut usize, unmapped: &mut Vec<String>) {
+    for goal in goals {
+        let id = goal.id.clone();
+        let Some(cwd) = goal
+            .done_check
+            .as_mut()
+            .and_then(|probe| probe.cwd.as_mut())
+            .filter(|c| !c.trim().is_empty())
+        else {
+            continue;
+        };
+        match map_path(cwd, maps) {
+            Some(next) => {
+                *cwd = next;
+                *mapped += 1;
+            }
+            None => unmapped.push(format!("goals[{id}].doneCheck.cwd = {cwd}")),
+        }
+    }
+}
+
+/// 写し先の実行の欄（状態・累計・提案・置き換えの数）を目標の id ごとに残す。設計の欄は GUI のまま。
+/// GUI に無くなった目標は落として名指しする（`merge_consumed` と同じ組み方）。
+fn merge_goal_state(goals: &mut [Goal], target: &[Goal], report: &mut BakeReport) {
+    let kept: BTreeMap<&str, &Goal> = target.iter().map(|goal| (goal.id.as_str(), goal)).collect();
+    let live: BTreeSet<String> = goals.iter().map(|goal| goal.id.clone()).collect();
+    for goal in goals.iter_mut() {
+        if let Some(state) = kept.get(goal.id.as_str()) {
+            goal.status = state.status;
+            goal.spent = state.spent;
+            goal.pending_proposal.clone_from(&state.pending_proposal);
+            goal.proposals_replaced = state.proposals_replaced;
+        }
+    }
+    for old in target.iter().filter(|goal| !live.contains(&goal.id)) {
+        report.warnings.push(BakeWarning {
+            code: warning_codes::GOAL_STATE_DROPPED,
+            message: format!(
+                "目標 {} は GUI に無いので、写し先の状態と累計（{} トークン）を落としました（メモのファイルは残ります）",
+                old.id, old.spent
+            ),
+        });
+    }
+}
+
 /// 鍵らしいヘッダーの名前（D2 の 4）。**推測の規則で保証ではない**。
 fn secret_like_header(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
@@ -934,6 +1025,7 @@ fn free_text_warnings(
     mcp_files: &[(String, McpConfig)],
     policies: &BTreeMap<AgentId, Option<CommandPolicy>>,
     tasks: &[ScheduledTask],
+    goals: &[Goal],
     report: &mut BakeReport,
 ) {
     let mut places: Vec<String> = Vec::new();
@@ -989,6 +1081,13 @@ fn free_text_warnings(
             if has_windows_path(&probe.command) || probe.args.iter().any(|a| has_windows_path(a)) {
                 places.push(format!("schedules[{}]: command / args", task.id));
             }
+        }
+    }
+    for goal in goals {
+        if let Some(probe) = &goal.done_check
+            && (has_windows_path(&probe.command) || probe.args.iter().any(|a| has_windows_path(a)))
+        {
+            places.push(format!("goals[{}].doneCheck: command / args", goal.id));
         }
     }
     for place in places {

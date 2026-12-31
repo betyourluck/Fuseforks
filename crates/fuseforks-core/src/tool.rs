@@ -231,6 +231,15 @@ pub trait AgentTool: Send + Sync {
         true
     }
 
+    /// 理由欄を尋ねなかった呼び出しが、画面へ運ぶ状態（[`Self::wants_reason`] が偽のときだけ読まれる）。
+    ///
+    /// **既定は `Unsupported`**（外部のツール = 他人のスキーマなので尋ねられない。画面は「外部ツール」と出す）。
+    /// **自前のツールで理由欄を外すもの（Spec 92 の `goal`）は `Excluded` を返す** — 自前のツールに
+    /// 「外部ツール」と出すと嘘になる（合成側の `ask_*` に `Unsupported` を付けなかったのと同じ理由）。
+    fn reason_when_unasked(&self) -> crate::tool_reason::ReasonState {
+        crate::tool_reason::ReasonState::Unsupported
+    }
+
     /// 返した本文を、関連度で段落単位に落としてよいか（Spec 59 / `tool_prune_contract`）。
     ///
     /// **既定は偽。真を返すのは [`crate::mcp::McpTool`] と同梱の `fetch`（Spec 78 D6）。** `fetch` は枠を
@@ -477,7 +486,10 @@ mod tests {
         assert!(!has_reason("external"));
     }
 
-    /// **理由欄をオプトアウトしているのが `mcp.rs` だけであることを固定する。**
+    /// **理由欄をオプトアウトしているのが `mcp.rs` と `goal_tool.rs` だけであることを固定する。**
+    ///
+    /// `goal`（Spec 92・`goal_contract` 13）は自前のツールで理由欄を外す唯一の例 — メモも提案も目標の一覧に
+    /// そのまま出る（`tool_reason_contract` の基準「引数が既に別の形で画面へ出ているか」）。
     ///
     /// 本数では数えない（`failures.md` #62 — 数の記述は増えた名前で grep しても
     /// 引っかからない）。**名前で突き合わせる**のは
@@ -519,8 +531,8 @@ mod tests {
         opted_out.sort();
         assert_eq!(
             opted_out,
-            vec!["mcp.rs".to_owned()],
-            "理由欄を上書きしてよいのは McpTool だけ（Spec 27 D5 / tool_reason_contract）"
+            vec!["goal_tool.rs".to_owned(), "mcp.rs".to_owned()],
+            "理由欄を外してよいのは McpTool と goal だけ（Spec 27 D5 / tool_reason_contract の対象一覧）"
         );
     }
 }

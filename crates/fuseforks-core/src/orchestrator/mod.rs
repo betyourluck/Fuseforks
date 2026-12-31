@@ -58,6 +58,7 @@ use context::{
 mod schedules;
 use schedules::spawn_schedule_ticker;
 mod goals;
+mod goal_tool;
 mod judging;
 
 // AI による下書き補助（Spec 63）。

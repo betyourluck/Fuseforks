@@ -87,6 +87,8 @@ pub mod codes {
     pub const RUN_APPROVAL_REQUIRED: &str = "RUN_APPROVAL_REQUIRED";
     /// 前判定・後判定がこの棚で未承認（警告。`serve`）。
     pub const PROBE_UNAPPROVED: &str = "PROBE_UNAPPROVED";
+    /// 予定が指す目標が `goals.json` に無い（Spec 92 D7）。目標なしで発火する = 累計の天井も門も効かない。
+    pub const GOAL_MISSING: &str = "GOAL_MISSING";
     /// 判断役か圧縮があるのに Jev の鍵が無い（警告）。
     pub const JEV_TOKEN_MISSING: &str = "JEV_TOKEN_MISSING";
     /// 有効な stdio の MCP サーバーの `command` が見つからない（警告。Spec 65 —
@@ -185,6 +187,8 @@ pub struct HostView<'a> {
     pub secret_present: &'a dyn Fn(&str) -> bool,
     /// この棚（`probe_approvals.json`）の承認で通るか。
     pub probe_approved: &'a dyn Fn(&ScheduleProbe) -> bool,
+    /// 目標の一覧（`goals.json`。Spec 92）。読めなければ空で渡す（`bootstrap` と同じく起動は止めない）。
+    pub goals: &'a [crate::goal::Goal],
     /// Jev の API トークンが選んだストアにあるか。
     pub jev_token_present: bool,
     /// ツール結果の圧縮（Spec 59）が `jev.json` で ON か。
@@ -551,6 +555,61 @@ pub fn headless_preflight(
                         .to_owned(),
                 });
             }
+        }
+    }
+
+    // 7b. 目標（Spec 92 D7）— serve・警告。
+    //     (a) 有効な予定が指す目標が goals.json に無い: 発火は止めない（目標なしで発火する）が、
+    //         累計の天井も門も効かなくなるので名指しする。
+    //     (b) 開いた目標の完了の検査がこの棚で未承認: 精算のたびに unapproved で確定し、達成にならない。
+    if view.mode == HeadlessMode::Serve {
+        for task in schedules.iter().filter(|t| t.enabled) {
+            let Some(goal_id) = task.goal_id.as_deref() else {
+                continue;
+            };
+            if view.goals.iter().any(|goal| goal.id == goal_id) {
+                continue;
+            }
+            out.push(Finding {
+                level: FindingLevel::Warn,
+                code: codes::GOAL_MISSING,
+                message: lang
+                    .pick(
+                        &format!("予定 {} が指す目標 {goal_id} が goals.json にありません。目標なしで発火します（累計の天井も、止まった目標の門も効きません）", task.id),
+                        &format!("Schedule {} points at goal {goal_id}, which is not in goals.json; it fires without a goal (no cumulative ceiling, no gate)", task.id),
+                    )
+                    .to_owned(),
+                fix: lang
+                    .pick(
+                        "GUI で目標を作り直して予定に結び付けるか、予定から目標を外してから bake し直す",
+                        "Recreate the goal in the GUI and bind the schedule to it, or unbind the schedule, then bake again",
+                    )
+                    .to_owned(),
+            });
+        }
+        for goal in view.goals.iter().filter(|goal| goal.status.is_open()) {
+            let Some(probe) = goal.done_check.as_ref() else {
+                continue;
+            };
+            if (view.probe_approved)(probe) {
+                continue;
+            }
+            out.push(Finding {
+                level: FindingLevel::Warn,
+                code: codes::PROBE_UNAPPROVED,
+                message: lang
+                    .pick(
+                        &format!("目標 {} の完了の検査（{}）はこの棚で未承認です。検査が走らず、検査では達成になりません（unapproved）", goal.id, probe.command),
+                        &format!("The completion check of goal {} ({}) is not approved on this shelf; it never runs, so the goal cannot be achieved by the check (unapproved)", goal.id, probe.command),
+                    )
+                    .to_owned(),
+                fix: lang
+                    .pick(
+                        "GUI の目標の画面で承認し、棚の probe_approvals.json を一緒に持っていく",
+                        "Approve it in the GUI goals tab and bring the shelf's probe_approvals.json along",
+                    )
+                    .to_owned(),
+            });
         }
     }
 
@@ -984,6 +1043,7 @@ mod tests {
                 start: &self.start,
                 secret_present,
                 probe_approved,
+                goals: &[],
                 jev_token_present: true,
                 jev_pruning_enabled: false,
                 bypass_plan_review: false,
@@ -1310,6 +1370,72 @@ mod tests {
             view.run_approval = RunApproval::NoApproval;
             assert!(headless_preflight(&world, &[], &view).is_empty());
         }
+    }
+
+    fn goal_of(id: &str, status: &str, done_check: Option<ScheduleProbe>) -> crate::goal::Goal {
+        serde_json::from_value(serde_json::json!({
+            "id": id,
+            "title": "移行",
+            "objective": "旧 API の呼び出しを 0 にする",
+            "owner": "b",
+            "status": { "kind": status },
+            "doneCheck": done_check,
+            "createdAtMs": 1,
+        }))
+        .unwrap()
+    }
+
+    /// 7b. 予定が指す目標が無い / 開いた目標の完了の検査が未承認 — serve だけ・警告（Spec 92）。
+    #[test]
+    fn schedules_pointing_at_missing_goals_and_unapproved_done_checks_warn_for_serve() {
+        let mut world = village();
+        world.set_reception(Some(&AgentId::from("a"))).unwrap();
+        let base = Base {
+            start: ids(&["a", "b"]),
+            stdio: Vec::new(),
+        };
+        let mut bound = task("t1", "b");
+        bound.goal_id = Some("g-here".to_owned());
+        let mut dangling = task("t2", "b");
+        dangling.goal_id = Some("g-gone".to_owned());
+        let mut paused = task("t3", "b");
+        paused.goal_id = Some("g-gone".to_owned());
+        paused.enabled = false;
+        let schedules = [bound, dangling, paused];
+        let goals = [
+            goal_of("g-here", "active", Some(probe("done.py"))),
+            goal_of("g-plain", "paused", None),
+        ];
+
+        // 目標は揃っていて承認もある → 予定 t2 だけが名指しされる（無効の t3 は数えない）。
+        let mut serve = base.view(HeadlessMode::Serve, &yes_secret, &yes_probe);
+        serve.goals = &goals;
+        let findings = headless_preflight(&world, &schedules, &serve);
+        assert_eq!(codes_of(&findings), vec![codes::GOAL_MISSING]);
+        assert_eq!(findings[0].level, FindingLevel::Warn);
+        assert!(findings[0].message.contains("t2") && findings[0].message.contains("g-gone"), "{}", findings[0].message);
+
+        // 完了の検査が未承認 → 目標を名指しする。
+        let mut unapproved = base.view(HeadlessMode::Serve, &yes_secret, &no_probe);
+        unapproved.goals = &goals;
+        let findings = headless_preflight(&world, &schedules[..1], &unapproved);
+        assert_eq!(codes_of(&findings), vec![codes::PROBE_UNAPPROVED]);
+        assert!(findings[0].message.contains("完了の検査") && findings[0].message.contains("g-here"), "{}", findings[0].message);
+
+        // 終わった目標の検査は走らないので、名指ししない。
+        let finished = [goal_of("g-here", "paused", None), {
+            let mut done = goal_of("g-done", "active", Some(probe("done.py")));
+            done.status = crate::goal::GoalStatus::Achieved { by: crate::goal::AchievedBy::User };
+            done
+        }];
+        let mut quiet = base.view(HeadlessMode::Serve, &yes_secret, &no_probe);
+        quiet.goals = &finished;
+        assert!(headless_preflight(&world, &schedules[..1], &quiet).is_empty());
+
+        // ask では予定が走らないので、どちらも出さない。
+        let mut ask = base.view(HeadlessMode::Ask, &yes_secret, &no_probe);
+        ask.goals = &goals;
+        assert!(headless_preflight(&world, &schedules, &ask).is_empty());
     }
 
     /// 7. 前判定・後判定が未承認 — serve だけ・警告（1 予定で 2 件になりうる）。

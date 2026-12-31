@@ -11,11 +11,24 @@ use thiserror::Error;
 
 use crate::model::{AgentId, UnknownFields};
 use crate::schedule_probe::ScheduleProbe;
+use crate::world::Language;
 
 /// 題の上限（文字数）。
 pub const MAX_TITLE_CHARS: usize = 80;
 /// 目的の文の上限（文字数）。
 pub const MAX_OBJECTIVE_CHARS: usize = 2_000;
+/// メモ 1 件の上限（文字数）。
+pub const MAX_NOTE_CHARS: usize = 1_000;
+/// メモのファイル全体の上限（文字数）。書き手（担当・コア・利用者）を問わず 1 つ。
+pub const MAX_MEMO_CHARS: usize = 20_000;
+/// 依頼文に添えるメモの上限（文字数）。越えたら末尾から件の境目で切る。
+pub const MAX_BRIEF_MEMO_CHARS: usize = 4_000;
+/// 提案の本文の上限（文字数）。
+pub const MAX_PROPOSAL_CHARS: usize = 2_000;
+/// 提案できる最も近い時刻（分後）。
+pub const MIN_PROPOSAL_MINUTES: u64 = 5;
+/// 提案できる最も遠い時刻（分後。30 日）。
+pub const MAX_PROPOSAL_MINUTES: u64 = 43_200;
 
 /// 達成にしたのは誰か。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -118,11 +131,34 @@ pub struct Goal {
     /// 完了の検査。前判定と同じ型・同じ端末承認。`None` なら利用者が「達成にする」を押す。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub done_check: Option<ScheduleProbe>,
+    /// 担当が出した「次の 1 回」の提案。**目標ごとに高々 1 つ。** 利用者が承認すると 1 回きりの予定になる。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_proposal: Option<Proposal>,
+    /// 承認も却下もされないまま、新しい提案に置き換えられた数。
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub proposals_replaced: u64,
     /// 作った時刻（epoch ミリ秒）。
     pub created_at_ms: u64,
     /// この版が知らない欄。
     #[serde(flatten)]
     pub unknown: UnknownFields,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde の `skip_serializing_if` は参照を渡す
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
+/// 担当が出した「次の 1 回」の提案（`goal` ツールの `propose_next`）。予定ではない — 利用者が承認して初めて予定になる。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Proposal {
+    /// 実行したい時刻（UTC の epoch ミリ秒）。
+    pub at_ms: u64,
+    /// 依頼文になる本文。
+    pub message: String,
+    /// 提案した時刻（epoch ミリ秒）。
+    pub proposed_at_ms: u64,
 }
 
 /// 目標を作る・直すときに利用者が決める欄。
@@ -383,6 +419,318 @@ pub fn log_amount(amount: Option<u64>) -> String {
     amount.map_or_else(|| "-".to_owned(), |n| n.to_string())
 }
 
+/// 提案として受け付けられない値。文面は `goal` ツールの結果としてモデルが読む（村の言語で書く）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InvalidProposal {
+    /// `after_minutes` も `at` も無い。
+    NoTime,
+    /// `after_minutes` と `at` の両方がある。
+    BothTimes,
+    /// `at` がオフセットつきの RFC 3339 として読めない。
+    AtUnreadable {
+        /// 受け取った文字列。
+        given: String,
+    },
+    /// 近すぎる。
+    TooSoon,
+    /// 遠すぎる。
+    TooFar,
+    /// 本文が空。
+    MessageEmpty,
+    /// 本文が長い。
+    MessageTooLong {
+        /// 受け取った字数。
+        given: usize,
+    },
+}
+
+impl InvalidProposal {
+    /// モデルが読む断りの文。次の手を書く。
+    #[must_use]
+    pub fn message(&self, language: Language) -> String {
+        let ja = language == Language::Ja;
+        match self {
+            Self::NoTime => {
+                if ja {
+                    format!(
+                        "いつ実行するかを `after_minutes`（{MIN_PROPOSAL_MINUTES}〜{MAX_PROPOSAL_MINUTES} の整数）か \
+                         `at`（例: 2027-01-05T09:00:00+09:00）で指定してください。"
+                    )
+                } else {
+                    format!(
+                        "Say when to run it: `after_minutes` (an integer from {MIN_PROPOSAL_MINUTES} to \
+                         {MAX_PROPOSAL_MINUTES}) or `at` (e.g. 2027-01-05T09:00:00+09:00)."
+                    )
+                }
+            }
+            Self::BothTimes => language
+                .pick(
+                    "`after_minutes` と `at` は同時に指定できません。どちらか一方だけにしてください。",
+                    "`after_minutes` and `at` cannot be given together. Give only one of them.",
+                )
+                .to_owned(),
+            Self::AtUnreadable { given } => {
+                if ja {
+                    format!(
+                        "`at` の `{given}` は読めません。オフセットつきの日時（例: 2027-01-05T09:00:00+09:00）で \
+                         書くか、`after_minutes` を使ってください。"
+                    )
+                } else {
+                    format!(
+                        "`at` value `{given}` cannot be read. Write a date-time with an offset \
+                         (e.g. 2027-01-05T09:00:00+09:00), or use `after_minutes`."
+                    )
+                }
+            }
+            Self::TooSoon => {
+                if ja {
+                    format!("提案できるのは {MIN_PROPOSAL_MINUTES} 分後より先です。")
+                } else {
+                    format!("A proposal must be at least {MIN_PROPOSAL_MINUTES} minutes ahead.")
+                }
+            }
+            Self::TooFar => {
+                if ja {
+                    format!("提案できるのは 30 日後（{MAX_PROPOSAL_MINUTES} 分後）までです。")
+                } else {
+                    format!("A proposal can be at most 30 days ({MAX_PROPOSAL_MINUTES} minutes) ahead.")
+                }
+            }
+            Self::MessageEmpty => language
+                .pick(
+                    "`message` に、その回に頼む内容を書いてください。",
+                    "Write what to ask for on that run in `message`.",
+                )
+                .to_owned(),
+            Self::MessageTooLong { given } => {
+                if ja {
+                    format!("`message` は {MAX_PROPOSAL_CHARS} 字までです（{given} 字）。短くしてください。")
+                } else {
+                    format!("`message` can be at most {MAX_PROPOSAL_CHARS} characters ({given} given). Shorten it.")
+                }
+            }
+        }
+    }
+}
+
+/// 提案の時刻を決める。`after_minutes` か `at`（オフセットつきの RFC 3339）のどちらか一方。
+///
+/// 戻り値は（実行したい時刻の epoch ミリ秒, 今から何分後か）。
+///
+/// # Errors
+/// どちらも無い・両方ある・`at` が読めない・5 分後より近い・30 日後より遠い。
+pub fn proposal_due(
+    now_ms: u64,
+    after_minutes: Option<u64>,
+    at: Option<&str>,
+) -> Result<(u64, u64), InvalidProposal> {
+    const MINUTE_MS: u64 = 60_000;
+    let (at_ms, minutes) = match (after_minutes, at) {
+        (None, None) => return Err(InvalidProposal::NoTime),
+        (Some(_), Some(_)) => return Err(InvalidProposal::BothTimes),
+        (Some(minutes), None) => (now_ms.saturating_add(minutes.saturating_mul(MINUTE_MS)), minutes),
+        (None, Some(text)) => {
+            // オフセットの無い日時は読まない（どの時刻帯かをこちらで決めない）。
+            let parsed = chrono::DateTime::parse_from_rfc3339(text.trim())
+                .map_err(|_| InvalidProposal::AtUnreadable { given: text.to_owned() })?;
+            let at_ms = u64::try_from(parsed.timestamp_millis()).unwrap_or(0);
+            (at_ms, at_ms.saturating_sub(now_ms) / MINUTE_MS)
+        }
+    };
+    if minutes < MIN_PROPOSAL_MINUTES {
+        return Err(InvalidProposal::TooSoon);
+    }
+    if at_ms > now_ms.saturating_add(MAX_PROPOSAL_MINUTES * MINUTE_MS) {
+        return Err(InvalidProposal::TooFar);
+    }
+    Ok((at_ms, minutes))
+}
+
+/// 提案の本文の検査。
+///
+/// # Errors
+/// 空・2,000 字を超える。
+pub fn check_proposal_message(message: &str) -> Result<(), InvalidProposal> {
+    if message.trim().is_empty() {
+        return Err(InvalidProposal::MessageEmpty);
+    }
+    let given = message.chars().count();
+    if given > MAX_PROPOSAL_CHARS {
+        return Err(InvalidProposal::MessageTooLong { given });
+    }
+    Ok(())
+}
+
+/// メモに追記できない理由。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MemoRefusal {
+    /// 追記する本文が空。
+    Empty,
+    /// 1 件が長い。
+    NoteTooLong {
+        /// 受け取った字数。
+        given: usize,
+    },
+    /// 追記するとファイル全体の上限を越える。
+    Full {
+        /// いまのメモの字数。
+        current: usize,
+    },
+}
+
+/// メモの 1 件の見出しの印。件の境目はこの印で始まる行。
+pub const MEMO_ENTRY_MARK: &str = "## ";
+
+/// メモに 1 件追記した全文を返す。`stamp` は見出しに書く日時（呼ぶ側が決める — ここでは時計を読まない）。
+///
+/// # Errors
+/// 本文が空・1 件が 1,000 字を超える・追記すると全体が 20,000 字を超える。
+pub fn memo_append(existing: &str, stamp: &str, note: &str) -> Result<String, MemoRefusal> {
+    let note = note.trim();
+    if note.is_empty() {
+        return Err(MemoRefusal::Empty);
+    }
+    let given = note.chars().count();
+    if given > MAX_NOTE_CHARS {
+        return Err(MemoRefusal::NoteTooLong { given });
+    }
+    // 本文の行が件の境目の印で始まると、1 件が 2 件に読める。見出しを 1 段下げて境目にしない。
+    let body: Vec<String> = note
+        .lines()
+        .map(|line| {
+            if line.starts_with(MEMO_ENTRY_MARK) {
+                format!("#{line}")
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect();
+    let entry = format!("{MEMO_ENTRY_MARK}{stamp}\n{}\n", body.join("\n"));
+    let kept = existing.trim_end();
+    let next = if kept.is_empty() {
+        entry
+    } else {
+        format!("{kept}\n\n{entry}")
+    };
+    if next.chars().count() > MAX_MEMO_CHARS {
+        return Err(MemoRefusal::Full {
+            current: existing.chars().count(),
+        });
+    }
+    Ok(next)
+}
+
+/// メモを件に割る。
+#[must_use]
+pub fn memo_entries(memo: &str) -> Vec<&str> {
+    let mut starts: Vec<usize> = vec![0];
+    let mut offset = 0;
+    for line in memo.split_inclusive('\n') {
+        if offset > 0 && line.starts_with(MEMO_ENTRY_MARK) {
+            starts.push(offset);
+        }
+        offset += line.len();
+    }
+    starts.push(memo.len());
+    starts
+        .windows(2)
+        .map(|pair| &memo[pair[0]..pair[1]])
+        .filter(|entry| !entry.trim().is_empty())
+        .collect()
+}
+
+/// 依頼文に添えるメモ。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BriefMemo {
+    /// 添える本文。
+    pub text: String,
+    /// メモ全体の件数。
+    pub total: usize,
+    /// 添えた件数（新しい側から）。`total` より少なければ切っている。
+    pub shown: usize,
+    /// いちばん新しい 1 件だけで上限を越え、その件の末尾だけを添えた。
+    pub clipped: bool,
+}
+
+/// 依頼文に添えるメモを選ぶ。4,000 字を超えるときは、新しい件から入るだけ（件の境目で切る）。
+#[must_use]
+pub fn memo_for_brief(memo: &str) -> BriefMemo {
+    let entries = memo_entries(memo);
+    let total = entries.len();
+    let mut picked: Vec<&str> = Vec::new();
+    let mut used = 0;
+    for entry in entries.iter().rev() {
+        let entry = entry.trim_end();
+        // 件のあいだは空行 1 つ（2 字）。
+        let cost = entry.chars().count() + if picked.is_empty() { 0 } else { 2 };
+        if used + cost > MAX_BRIEF_MEMO_CHARS {
+            break;
+        }
+        used += cost;
+        picked.push(entry);
+    }
+    if picked.is_empty() {
+        // いちばん新しい 1 件だけで上限を越える（見出しなしで長く書かれたメモ）。末尾を添える。
+        let Some(newest) = entries.last() else {
+            return BriefMemo { text: String::new(), total: 0, shown: 0, clipped: false };
+        };
+        let newest = newest.trim_end();
+        let skip = newest.chars().count().saturating_sub(MAX_BRIEF_MEMO_CHARS);
+        return BriefMemo {
+            text: newest.chars().skip(skip).collect(),
+            total,
+            shown: 1,
+            clipped: true,
+        };
+    }
+    picked.reverse();
+    BriefMemo {
+        text: picked.join("\n\n"),
+        total,
+        shown: picked.len(),
+        clipped: false,
+    }
+}
+
+/// 発火の依頼文に添える、目的とメモ（契約 12）。由来の前置きの次に置く。
+#[must_use]
+pub fn brief(language: Language, goal: &Goal, memo: &str) -> String {
+    let ja = language == Language::Ja;
+    let picked = memo_for_brief(memo);
+    let head = if ja {
+        format!("【目標: {}】\n目的: {}", goal.title, goal.objective)
+    } else {
+        format!("【Goal: {}】\nObjective: {}", goal.title, goal.objective)
+    };
+    if picked.total == 0 {
+        return format!(
+            "{head}\n{}",
+            language.pick("メモ: まだありません", "Notes: none yet")
+        );
+    }
+    let label = match (ja, picked.clipped, picked.shown < picked.total) {
+        (true, true, _) => format!(
+            "メモ（全 {} 件のうち、新しい 1 件の末尾 {MAX_BRIEF_MEMO_CHARS} 字。全部は `goal` の `status` で読める）:",
+            picked.total
+        ),
+        (true, false, true) => format!(
+            "メモ（全 {} 件のうち新しい {} 件。全部は `goal` の `status` で読める）:",
+            picked.total, picked.shown
+        ),
+        (true, false, false) => "メモ:".to_owned(),
+        (false, true, _) => format!(
+            "Notes (the last {MAX_BRIEF_MEMO_CHARS} characters of the newest of {} entries; read them all with `goal` `status`):",
+            picked.total
+        ),
+        (false, false, true) => format!(
+            "Notes (the newest {} of {} entries; read them all with `goal` `status`):",
+            picked.shown, picked.total
+        ),
+        (false, false, false) => "Notes:".to_owned(),
+    };
+    format!("{head}\n{label}\n{}", picked.text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -398,6 +746,8 @@ mod tests {
             spent,
             deadline_ms: None,
             done_check: None,
+            pending_proposal: None,
+            proposals_replaced: 0,
             created_at_ms: 1,
             unknown: UnknownFields::default(),
         }
@@ -432,13 +782,13 @@ mod tests {
     #[test]
     fn unknown_fields_survive_a_round_trip() {
         let text = r#"{"id":"g1","title":"t","objective":"o","owner":"agent_01","status":{"kind":"paused"},
-                       "createdAtMs":1,"pendingProposal":{"message":"m"},"proposalsReplaced":2}"#;
+                       "createdAtMs":1,"subGoals":{"message":"m"},"futureCount":2}"#;
         let g: Goal = serde_json::from_str(text).unwrap();
         assert_eq!(g.status, GoalStatus::Paused);
         assert_eq!(g.spent, 0);
         let back = serde_json::to_value(&g).unwrap();
-        assert_eq!(back["pendingProposal"]["message"], "m");
-        assert_eq!(back["proposalsReplaced"], 2);
+        assert_eq!(back["subGoals"]["message"], "m");
+        assert_eq!(back["futureCount"], 2);
     }
 
     #[test]
@@ -549,5 +899,220 @@ mod tests {
     fn an_absent_ceiling_is_logged_as_a_dash() {
         assert_eq!(log_amount(None), "-");
         assert_eq!(log_amount(Some(42)), "42");
+    }
+
+    // ---- P3: 提案・メモ・依頼文の添え書き ----
+
+    const NOW: u64 = 1_800_000_000_000;
+    const MIN: u64 = 60_000;
+
+    #[test]
+    fn a_proposal_takes_minutes_or_an_offset_time_but_not_both() {
+        assert_eq!(proposal_due(NOW, Some(30), None), Ok((NOW + 30 * MIN, 30)));
+        assert_eq!(proposal_due(NOW, None, None), Err(InvalidProposal::NoTime));
+        assert_eq!(
+            proposal_due(NOW, Some(30), Some("2027-01-15T09:00:00+09:00")),
+            Err(InvalidProposal::BothTimes)
+        );
+        // 2027-01-15T08:00:00Z = 1_800_000_000_000 の 0 分後ではないので、今からの差で確かめる。
+        let at = chrono::DateTime::from_timestamp_millis((NOW + 90 * MIN) as i64)
+            .unwrap()
+            .with_timezone(&chrono::FixedOffset::east_opt(9 * 3600).unwrap())
+            .to_rfc3339();
+        assert!(at.ends_with("+09:00"), "{at}");
+        assert_eq!(proposal_due(NOW, None, Some(&at)), Ok((NOW + 90 * MIN, 90)));
+    }
+
+    #[test]
+    fn a_time_without_an_offset_is_refused_by_name() {
+        for given in ["2027-01-05T09:00:00", "2027-01-05 09:00", "明日の朝"] {
+            assert_eq!(
+                proposal_due(NOW, None, Some(given)),
+                Err(InvalidProposal::AtUnreadable { given: given.to_owned() }),
+                "{given}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_proposal_must_fall_between_five_minutes_and_thirty_days() {
+        assert_eq!(proposal_due(NOW, Some(4), None), Err(InvalidProposal::TooSoon));
+        assert_eq!(proposal_due(NOW, Some(5), None), Ok((NOW + 5 * MIN, 5)));
+        assert_eq!(proposal_due(NOW, Some(43_200), None), Ok((NOW + 43_200 * MIN, 43_200)));
+        assert_eq!(proposal_due(NOW, Some(43_201), None), Err(InvalidProposal::TooFar));
+        let past = chrono::DateTime::from_timestamp_millis((NOW - MIN) as i64).unwrap().to_rfc3339();
+        assert_eq!(proposal_due(NOW, None, Some(&past)), Err(InvalidProposal::TooSoon));
+    }
+
+    #[test]
+    fn a_proposal_message_is_counted_in_characters() {
+        assert_eq!(check_proposal_message("  \n"), Err(InvalidProposal::MessageEmpty));
+        assert_eq!(check_proposal_message(&"あ".repeat(MAX_PROPOSAL_CHARS)), Ok(()));
+        assert_eq!(
+            check_proposal_message(&"あ".repeat(MAX_PROPOSAL_CHARS + 1)),
+            Err(InvalidProposal::MessageTooLong { given: MAX_PROPOSAL_CHARS + 1 })
+        );
+    }
+
+    #[test]
+    fn every_refusal_has_text_in_both_languages() {
+        let all = [
+            InvalidProposal::NoTime,
+            InvalidProposal::BothTimes,
+            InvalidProposal::AtUnreadable { given: "明日".into() },
+            InvalidProposal::TooSoon,
+            InvalidProposal::TooFar,
+            InvalidProposal::MessageEmpty,
+            InvalidProposal::MessageTooLong { given: 2_001 },
+        ];
+        for refusal in all {
+            assert!(!refusal.message(Language::Ja).is_empty(), "{refusal:?}");
+            let en = refusal.message(Language::En);
+            assert!(!en.is_empty(), "{refusal:?}");
+            let en = en.replace("明日", "");
+            assert!(en.is_ascii(), "英語の文に日本語が混ざらない: {en}");
+        }
+    }
+
+    #[test]
+    fn a_note_becomes_one_dated_entry() {
+        let first = memo_append("", "2026-12-31 10:05", "移行スクリプトを 3 本書いた").unwrap();
+        assert_eq!(first, "## 2026-12-31 10:05\n移行スクリプトを 3 本書いた\n");
+        let second = memo_append(&first, "2026-12-31 11:00", "残りは 2 本").unwrap();
+        assert_eq!(
+            second,
+            "## 2026-12-31 10:05\n移行スクリプトを 3 本書いた\n\n## 2026-12-31 11:00\n残りは 2 本\n"
+        );
+        assert_eq!(memo_entries(&second).len(), 2);
+    }
+
+    #[test]
+    fn a_note_cannot_forge_an_entry_boundary() {
+        let memo = memo_append("", "2026-12-31 10:05", "一行目\n## 2026-01-01 00:00\n偽の件").unwrap();
+        assert_eq!(memo_entries(&memo).len(), 1, "{memo}");
+        assert!(memo.contains("偽の件"));
+    }
+
+    #[test]
+    fn a_note_is_refused_when_empty_too_long_or_over_the_file_limit() {
+        assert_eq!(memo_append("", "s", " \n "), Err(MemoRefusal::Empty));
+        assert_eq!(
+            memo_append("", "s", &"あ".repeat(MAX_NOTE_CHARS + 1)),
+            Err(MemoRefusal::NoteTooLong { given: MAX_NOTE_CHARS + 1 })
+        );
+        assert!(memo_append("", "s", &"あ".repeat(MAX_NOTE_CHARS)).is_ok());
+
+        // 追記した後の全体が 20,000 字ちょうどなら通り、1 字越えたら断る（日本語で数える = code point）。
+        let entry_overhead = "\n\n## s\n\n".chars().count();
+        let existing = "あ".repeat(MAX_MEMO_CHARS - entry_overhead - 10);
+        let fits = memo_append(&existing, "s", &"い".repeat(10)).unwrap();
+        assert_eq!(fits.chars().count(), MAX_MEMO_CHARS);
+        assert_eq!(
+            memo_append(&existing, "s", &"い".repeat(11)),
+            Err(MemoRefusal::Full { current: existing.chars().count() })
+        );
+    }
+
+    #[test]
+    fn text_before_the_first_heading_counts_as_an_entry() {
+        assert!(memo_entries("").is_empty());
+        assert!(memo_entries("  \n").is_empty());
+        assert_eq!(memo_entries("利用者が書いた前書き\n\n## a\n1\n\n## b\n2\n").len(), 3);
+    }
+
+    #[test]
+    fn a_short_memo_is_carried_whole() {
+        let memo = "## a\n1\n\n## b\n2\n";
+        let brief = memo_for_brief(memo);
+        assert_eq!((brief.total, brief.shown, brief.clipped), (2, 2, false));
+        assert_eq!(brief.text, memo.trim_end());
+    }
+
+    #[test]
+    fn a_long_memo_keeps_the_newest_entries_cut_at_entry_boundaries() {
+        // 1 件 約 1,500 字 × 4 件 = 6,000 字。入るのは新しい 2 件。
+        let mut memo = String::new();
+        for n in 1..=4 {
+            memo = memo_append(&memo, &format!("day{n}"), &format!("{n}{}", "あ".repeat(990))).unwrap();
+            memo = memo_append(&memo, &format!("day{n}b"), &format!("{n}b{}", "い".repeat(480))).unwrap();
+        }
+        let total = memo_entries(&memo).len();
+        assert_eq!(total, 8);
+        let brief = memo_for_brief(&memo);
+        assert!(brief.text.chars().count() <= MAX_BRIEF_MEMO_CHARS);
+        assert!(brief.shown < total && brief.shown >= 2, "{}", brief.shown);
+        assert!(brief.text.starts_with(MEMO_ENTRY_MARK), "件の境目から始まる");
+        assert!(brief.text.contains("## day4b"), "いちばん新しい件が入る");
+        assert!(!brief.text.contains("## day1\n"), "古い件は入らない");
+        assert!(!brief.clipped);
+        // もう 1 件足すと入らない、という境目まで詰めている。
+        let entries = memo_entries(&memo);
+        let next_older = entries[total - brief.shown - 1];
+        assert!(
+            brief.text.chars().count() + next_older.trim_end().chars().count() + 2 > MAX_BRIEF_MEMO_CHARS,
+            "入るだけ入れる"
+        );
+    }
+
+    #[test]
+    fn the_blank_lines_between_entries_count_toward_the_limit() {
+        // 999 字の件が 4 つ。件だけなら 3,996 字で入るが、あいだの空行 3 つ（6 字）で 4,002 字になる。
+        let memo: String = (1..=4).map(|n| format!("## {n}\n{}\n\n", "あ".repeat(994))).collect();
+        let brief = memo_for_brief(&memo);
+        assert_eq!(brief.shown, 3);
+        assert!(brief.text.chars().count() <= MAX_BRIEF_MEMO_CHARS);
+    }
+
+    #[test]
+    fn one_entry_longer_than_the_limit_is_clipped_to_its_tail() {
+        // 利用者が見出しなしで長く書いたメモ。件の境目が無いので、末尾の 4,000 字を添える。
+        let memo = format!("{}末尾", "あ".repeat(5_000));
+        let brief = memo_for_brief(&memo);
+        assert_eq!((brief.total, brief.shown, brief.clipped), (1, 1, true));
+        assert_eq!(brief.text.chars().count(), MAX_BRIEF_MEMO_CHARS);
+        assert!(brief.text.ends_with("末尾"));
+    }
+
+    #[test]
+    fn the_brief_names_the_goal_and_says_when_the_memo_was_cut() {
+        let goal = goal(GoalStatus::Active, None, 0);
+        let empty = brief(Language::Ja, &goal, "");
+        assert!(empty.starts_with("【目標: 移行】\n目的: 旧 API の呼び出しを 0 にする\n"), "{empty}");
+        assert!(empty.contains("メモ: まだありません"), "{empty}");
+
+        let whole = brief(Language::Ja, &goal, "## a\n1\n");
+        assert!(whole.contains("メモ:\n## a\n1"), "{whole}");
+        assert!(!whole.contains("のうち"), "切っていないのに切ったと書かない: {whole}");
+
+        let mut memo = String::new();
+        for n in 1..=6 {
+            memo = memo_append(&memo, &format!("day{n}"), &"あ".repeat(995)).unwrap();
+        }
+        let cut = brief(Language::Ja, &goal, &memo);
+        assert!(cut.contains("全 6 件のうち新しい 3 件"), "{cut}");
+        assert!(cut.contains("`goal` の `status`"), "全部を読む手を書く: {cut}");
+
+        let en = brief(Language::En, &goal, &memo.replace('あ', "a"));
+        assert!(en.starts_with("【Goal: 移行】\nObjective: "), "{en}");
+        assert!(en.contains("newest 3 of 6 entries"), "{en}");
+        assert!(en.contains("`status`"), "{en}");
+    }
+
+    #[test]
+    fn a_goal_without_a_proposal_is_written_without_the_new_fields() {
+        let plain = goal(GoalStatus::Active, None, 0);
+        let json = serde_json::to_value(&plain).unwrap();
+        assert!(json.get("pendingProposal").is_none(), "{json}");
+        assert!(json.get("proposalsReplaced").is_none(), "{json}");
+        let back: Goal = serde_json::from_value(json).unwrap();
+        assert_eq!(back, plain);
+
+        let mut proposed = plain;
+        proposed.pending_proposal = Some(Proposal { at_ms: 5, message: "続き".into(), proposed_at_ms: 1 });
+        proposed.proposals_replaced = 2;
+        let json = serde_json::to_value(&proposed).unwrap();
+        assert_eq!(json["pendingProposal"]["atMs"], 5);
+        assert_eq!(json["proposalsReplaced"], 2);
+        assert_eq!(serde_json::from_value::<Goal>(json).unwrap(), proposed);
     }
 }

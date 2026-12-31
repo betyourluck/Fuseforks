@@ -41,6 +41,8 @@ pub const SCHEDULES_FILE: &str = "schedules.json";
 pub const GOALS_FILE: &str = "goals.json";
 /// `goals.json` の版。
 pub const GOALS_SCHEMA_VERSION: u64 = 1;
+/// 目標のメモの置き場（`goals/<id>.md`）。
+pub const GOALS_DIR: &str = "goals";
 
 /// 村の識別子のファイル名（Spec 28）。
 ///
@@ -1242,6 +1244,64 @@ impl ConfigStore {
         self.write_atomic(GOALS_FILE, &goals_file_text(goals)?).await
     }
 
+    /// 目標のメモの置き場（`{workspace}/goals/<id>.md`。Spec 92）。作業フォルダには置かない。
+    ///
+    /// # Errors
+    /// id がファイル名として安全でない場合（`goals.json` を手で直した id でパスを組まない）。
+    pub fn goal_memo_path(&self, id: &str) -> CoreResult<PathBuf> {
+        if !crate::model::is_safe_identifier(id) {
+            return Err(CoreError::InvalidGoal {
+                reason: format!("目標の id `{id}` はファイル名に使えません"),
+            });
+        }
+        Ok(self.root.join(GOALS_DIR).join(format!("{id}.md")))
+    }
+
+    /// 目標のメモを読む。無ければ空。
+    ///
+    /// # Errors
+    /// 読み込みに失敗した場合（UTF-8 でない場合を含む）。
+    pub async fn read_goal_memo(&self, id: &str) -> CoreResult<String> {
+        let path = self.goal_memo_path(id)?;
+        match tokio::fs::read_to_string(&path).await {
+            Ok(text) => Ok(text),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+            Err(err) => Err(Self::io_err(&path, err)),
+        }
+    }
+
+    /// 目標のメモを書く（一時ファイル + rename）。
+    ///
+    /// # Errors
+    /// 書き込みに失敗した場合。
+    pub async fn write_goal_memo(&self, id: &str, text: &str) -> CoreResult<()> {
+        let path = self.goal_memo_path(id)?;
+        let dir = self.root.join(GOALS_DIR);
+        tokio::fs::create_dir_all(&dir).await.map_err(|e| Self::io_err(&dir, e))?;
+        let temp = dir.join(format!("{id}.md.tmp"));
+        tokio::fs::write(&temp, text).await.map_err(|e| Self::io_err(&temp, e))?;
+        tokio::fs::rename(&temp, &path).await.map_err(|e| Self::io_err(&path, e))
+    }
+
+    /// 目標のメモを OS のごみ箱へ送る（完全削除の経路を作らない）。無ければ何もしない。戻り値は送ったか。
+    ///
+    /// # Errors
+    /// ごみ箱へ送れなかった場合。
+    pub async fn trash_goal_memo(&self, id: &str) -> CoreResult<bool> {
+        let path = self.goal_memo_path(id)?;
+        if !tokio::fs::try_exists(&path).await.unwrap_or(false) {
+            return Ok(false);
+        }
+        let target = path.clone();
+        tokio::task::spawn_blocking(move || trash::delete(&target))
+            .await
+            .map_err(|e| CoreError::Compute(e.to_string()))?
+            .map_err(|e| CoreError::InvalidGoal {
+                reason: format!("メモをごみ箱へ送れませんでした: {e}"),
+            })?;
+        Ok(true)
+    }
+
     /// 一時ファイルへ書いてから rename する共通経路。
     async fn write_atomic(&self, file_name: &str, json: &str) -> CoreResult<()> {
         tokio::fs::create_dir_all(&self.root)
@@ -1762,6 +1822,24 @@ mod tests {
             prompt.contains("代筆") || prompt.contains("代弁"),
             "他人の発言を書かない規則が入ること: {prompt}"
         );
+    }
+}
+
+#[cfg(test)]
+mod goal_memo_tests {
+    //! 目標のメモの置き場（Spec 92 P3）。
+
+    use super::*;
+
+    /// 目標の id はファイル名になる。`goals.json` を手で直した id で、置き場の外を指させない。
+    #[test]
+    fn a_goal_memo_path_refuses_ids_that_are_not_plain_names() {
+        let store = ConfigStore::new(std::env::temp_dir().join("fuseforks-goal-memo-path"));
+        let path = store.goal_memo_path("0b6c1e0e-goal").unwrap();
+        assert!(path.ends_with(std::path::Path::new("goals").join("0b6c1e0e-goal.md")), "{}", path.display());
+        for bad in ["../world", "a/b", "a\\b", "", "a.md"] {
+            assert!(store.goal_memo_path(bad).is_err(), "{bad}");
+        }
     }
 }
 

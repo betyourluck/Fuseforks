@@ -103,6 +103,8 @@ impl ApprovalStore {
     /// （`schedule.rs` の「内部で `Local::now()` を呼ばない」と同じ規律）。
     /// **予定を消せば承認も消える**ので、肥大化はこれで止まる。
     ///
+    /// **目標の完了の検査も生存に数える**（Spec 92）。目標を作る・直す・消す IPC（P4）もここを通す。
+    ///
     /// **呼び出し元は列挙する**（`create_schedule` / `update_schedule` /
     /// `delete_schedule`。増えたら行を足すことが更新になる — `failures.md` #67）。
     /// 初版は「保存のたびに呼ぶ」とだけ書いて `create_schedule` からしか
@@ -112,7 +114,13 @@ impl ApprovalStore {
     ///
     /// # Errors
     /// ファイルが読めていない、または書き込みに失敗した場合。
-    pub fn retain_for(&self, tasks: &[ScheduledTask], village_id: &str) -> Result<(), String> {
+    pub fn retain_for(
+        &self,
+        tasks: &[ScheduledTask],
+        goals: &[fuseforks_core::goal::Goal],
+        village_id: &str,
+    ) -> Result<(), String> {
+
         // **前判定と後判定の両方を生存に数える**（Spec 46）。後判定を数え
         // 忘れると、予定を 1 件作るたびの掃除が検収の承認を落とし、
         // 次の発火が `unapproved` で確定する — 人が押したのに走らない形。
@@ -123,6 +131,9 @@ impl ApprovalStore {
                     .iter()
                     .chain(task.acceptance.as_ref().map(|acceptance| &acceptance.probe))
             })
+            // 目標の完了の検査も数える（Spec 92・`goal_contract` 17）。終わった目標の検査も残す —
+            // 再開すれば、次の精算でまた走る。
+            .chain(goals.iter().filter_map(|goal| goal.done_check.as_ref()))
             .map(|probe| probe.approval_key(village_id))
             .collect();
         self.mutate(|set| set.retain(|key| live.contains(key)))
@@ -309,7 +320,7 @@ mod tests {
         store.approve(stale.clone()).unwrap();
 
         store
-            .retain_for(&[task_with(Some(probe("python")))], "v1")
+            .retain_for(&[task_with(Some(probe("python")))], &[], "v1")
             .unwrap();
 
         assert!(store.is_approved(&live), "使われている承認は残ること");
@@ -335,7 +346,7 @@ mod tests {
             probe: acceptance_probe,
             max_attempts: 2,
         });
-        store.retain_for(&[task], "v1").unwrap();
+        store.retain_for(&[task], &[], "v1").unwrap();
 
         assert!(
             store.is_approved(&key),
@@ -343,12 +354,40 @@ mod tests {
         );
     }
 
+    /// 目標の完了の検査の承認は掃除で消えない（Spec 92・`goal_contract` 17）。数え忘れると、予定を 1 件
+    /// 触るたびの掃除が承認を落とし、精算のたびの検査が `unapproved` で確定して、目標が達成にならない。
+    #[test]
+    fn cleanup_keeps_goal_done_check_approvals_alive() {
+        let dir = temp_dir("cleanup-goal");
+        let store = ApprovalStore::load(&dir);
+        let done_check = probe("done.py の中身");
+        let key = done_check.approval_key("v1");
+        let stale = probe("curl").approval_key("v1");
+        store.approve(key.clone()).unwrap();
+        store.approve(stale.clone()).unwrap();
+
+        let goal: fuseforks_core::goal::Goal = serde_json::from_value(serde_json::json!({
+            "id": "g1",
+            "title": "移行",
+            "objective": "旧 API の呼び出しを 0 にする",
+            "owner": "agent_01",
+            "status": { "kind": "achieved", "by": "user" },
+            "doneCheck": done_check,
+            "createdAtMs": 1,
+        }))
+        .unwrap();
+        store.retain_for(&[task_with(None)], &[goal], "v1").unwrap();
+
+        assert!(store.is_approved(&key), "目標の完了の検査の承認は残る（終わった目標でも、再開すれば検査が走る）");
+        assert!(!store.is_approved(&stale), "どこからも使われない承認は落ちる");
+    }
+
     #[test]
     fn cleanup_with_no_probes_empties_the_ledger() {
         let dir = temp_dir("cleanup-empty");
         let store = ApprovalStore::load(&dir);
         store.approve(probe("python").approval_key("v1")).unwrap();
-        store.retain_for(&[task_with(None)], "v1").unwrap();
+        store.retain_for(&[task_with(None)], &[], "v1").unwrap();
         assert!(!store.is_approved(&probe("python").approval_key("v1")));
     }
 

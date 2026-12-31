@@ -279,6 +279,13 @@ impl Orchestrator {
 
         // 目標の精算の係（Spec 92）。送り口は `Shared` が持つので、`Shared` が落ちれば係も終わる。
         goals::spawn_goal_settler(Arc::downgrade(&shared), goal_settle_rx);
+        // `goal` ツール（Spec 92）。目標の一覧は `Shared` が持つので、ホストではなくここで登録する。
+        // 提示するのは開いた目標の担当だけ（`spec_for`）— 目標の無い村では誰にも出ない。
+        shared
+            .tools
+            .write()
+            .await
+            .register(Arc::new(super::goal_tool::GoalTool::new(Arc::downgrade(&shared))));
         let stats_task = spawn_stats_ticker(Arc::downgrade(&shared));
         let schedule_runtime = Arc::new(ScheduleRuntime::default());
         // 予定のティッカー（Spec 07）。`run_schedules` が偽なら起こさない（Spec 64 D6 —

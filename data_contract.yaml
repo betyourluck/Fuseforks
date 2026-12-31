@@ -5286,6 +5286,10 @@ entities:
          有無が問えない) / RECEPTION_UNSET / RECEPTION_MISSING (直し方が違う)、警告
          SCHEDULE_TARGET_OUTSIDE / RUN_APPROVAL_REQUIRED / PROBE_UNAPPROVED / JEV_TOKEN_MISSING
          (判断役と圧縮の 2 つの理由で同じ識別子)、情報 RECEPTION_TARGETS_OUTSIDE / MCP_STDIO。
+         **Spec 92 P3 (2026-12-31) で足したもの** (serve だけ・警告): GOAL_MISSING = 有効な予定が指す目標が
+         goals.json に無い (目標なしで発火する = 累計の天井も門も効かない) / PROBE_UNAPPROVED に
+         「開いた目標の完了の検査が未承認」の腕 (終わった目標の検査は名指ししない)。材料は HostView.goals
+         (ホストが goals.json を読んで渡す。読めなければ空)
          **RUN_APPROVAL_REQUIRED の理由文は Spec 72 P0 (2026-10-30) で書き換える** — 旧「待ちには
          ならない (未承認は拒否文が返ってターンは進む)」は Spec 72 で嘘になる。新「required で run を
          持つ個体は未承認のコマンドで承認待ちのまま止まる (ask は終了コード 12)。--run-approval で
@@ -7021,13 +7025,18 @@ conversation_termination:
         chatRows.ts が from.kind === "agent" の行を描く)。
         入れない = McpTool 由来 (**他人のスキーマ**。こちらが宣言していない欄を
         生やして転送すると additionalProperties: false のサーバーが拒否する)
+        入れない = goal (Spec 92・goal_contract 13。2026-12-31 に足した。**メモも提案も目標の一覧に
+        そのまま出る** = 引数が既に別の形で画面へ出る側。AgentTool を実装する自前のツールで理由欄を
+        外す唯一の例で、ReasonState は Excluded — AgentTool::reason_when_unasked が返す。Unsupported に
+        すると画面が「外部ツール」と出して嘘になる)
       - **remember は境界例ではなく対象の中心。** AgentMessage を 1 通も生まないので
         画面に出ず、しかも**書いた内容が以後の全ターンのプロンプトに残る**。
         **カバレッジを呼び出し回数で測らない** — fd 136 回は読むだけで痕跡を
         残さないが remember 26 回は Memory.md へ書く。
         **静かで重い副作用ほど、回数で測ると軽く見える**
-      - **新しい自前ツールは既定で対象。** 外すのは発話を生むツールを足したときだけ。
-        **例外リストは 3 種だけ**
+      - **新しい自前ツールは既定で対象。** 外すのは、引数が別の形で画面へ出るツールを足したときだけ。
+        ~~例外リストは 3 種だけ~~ 例外は上の「入れない」の列挙が正 (数を書かない — #67。Spec 92 で goal が増えた)。
+        AgentTool の側で外しているファイルは tool.rs の走査テストが名前で留める (mcp.rs / goal_tool.rs)
       - **上限 60 字。手順はトリム → 数える → 切り詰め。** 切り詰めは
         **59 字 + `…` で最終長がちょうど 60 字**。数えるのは chars().count()
         (**len() で実装すると日本語 20 字で切れ、テストが ASCII だけなら通る** —
@@ -8009,7 +8018,11 @@ conversation_termination:
                                     読まない)。所有者はメモリ・ファイルは投影 (schedules.json と同じ規律。読めないときは
                                     目標なしで起動し、書き込みを GOAL_STORE_BLOCKED で拒む)。bake では同居 (設計の欄は GUI・実行の欄 status / spent /
                                     pendingProposal / proposalsReplaced は写し先を残す。merge_consumed と同じ組み方)
-      {workspace}/goals/<id>.md     進み具合のメモ。bake では実行 (写し先に無いときだけ seed)。作業フォルダには置かない
+      {workspace}/goals/<id>.md     進み具合のメモ。bake では実行 (写し先に無いときだけ seed)。作業フォルダには置かない。
+                                    P3: 1 件は「## <日時>」の行で始まる (日時は端末の時刻帯の YYYY-MM-DD HH:MM。コアが付ける)。
+                                    件の境目は行頭の「## 」だけで決める (goal::memo_entries。最初の見出しより前の文も 1 件)。
+                                    担当の本文の行が「## 」で始まるときは「### 」に下げて書く (1 件が 2 件に読めないように)。
+                                    id がファイル名として安全でなければパスを組まない (ConfigStore::goal_memo_path)
       取り置き (reserved)           メモリだけ。ファイルに書かない
     limits: |
       目的 objective 2,000 字 / 題 title 80 字 / メモ 1 件 1,000 字・ファイル全体 20,000 字 /
@@ -8102,20 +8115,51 @@ conversation_termination:
           残る漏れは、発火の途中でプロセスが落ちた分だけ
       12. **依頼文**: 発火のとき、由来の前置きと同じ場所に目的とメモを添える (システムプロンプトは変えない)。
           メモを切ったときは「全 N 件のうち新しい M 件。全部は goal の status で読める」と書く
+          P3 の形 (goal::brief の 1 実装。deliver_scheduled が由来の前置きの次の行に置く):
+            【定期実行: …】 / 【目標: {題}】 / 目的: {目的} / メモ: … / (空行) / 依頼文
+          メモが無ければ「メモ: まだありません」。4,000 字を超えるメモは新しい件から入るだけ添える
+          (件のあいだの空行も数える)。いちばん新しい 1 件だけで 4,000 字を超えるときは、その件の末尾 4,000 字を
+          添えてそう書く。添えるのは予定の発火だけ (承認の続行・計画の承認の根には添えない)。
+          目標を引けない予定と、目標に結び付かない予定の依頼文は 1 バイトも変わらない
       13. **ツール goal** は AgentTool (enabledTools の外・spec_for が提示を決める・wants_reason = 偽)。
           提示するのは active か paused の目標の担当だけ。op は status / note / propose_next の閉じた 3 つ。
           goal_id を省いたとき: 担当が 1 つならその目標 / 2 つ以上なら status は一覧を返し、note と propose_next は
           一覧を添えて断る。**目的・完了の検査・天井・期限・状態を書き換える op は持たない**
+          P3: 置き場は tools/ ではなく orchestrator/goal_tool.rs (目標の一覧を Shared が持つため)。登録は bootstrap
+          (ホストの登録に依らない = GUI でも CLI でも同じ)。担当でない目標の goal_id は、選べる一覧を添えて断る。
+          省略できる欄の空の値 ("" / null / 0) は「指定なし」(failures.md #170)。
+          **理由欄を外した自前のツールなので、ReasonState は Excluded** (AgentTool::reason_when_unasked。
+          Unsupported だと画面が「外部ツール」と出す)。tool_reason_contract の対象一覧に goal を足した
       14. **note**: active と paused で書ける。日時はコアが付ける。上限 (20,000 字) を超える追記は断り、OS の通知を 1 回
           (利用者がメモを直すまで同じ目標では出さない)。まとめ直す op は持たない
+          P3: 1 件 1,000 字 (前後の空白を落としてから数える)。断りの文に「利用者に整理を頼む」と書く。
+          ログの goal note: は ok と full だけ (空・長すぎの断りは行を出さない)。
+          追記は目標のロックを持ったまま「読む → 足す → 書く」(利用者の編集 set_goal_memo と直列)。
+          利用者の編集も同じ 20,000 字の上限。**OS の通知は P4** (コアは断りとログまで)
       15. **propose_next**: active のときだけ。after_minutes (整数) か at (オフセットつきの RFC 3339 だけ。オフセットの無い
           日時は断る) のどちらか一方。前の提案が残っていれば置き換え、proposalsReplaced を 1 増やし、メモにコアが 1 行書く
           (メモが上限ならその 1 行だけ飛ばす)。**予定になるのは利用者が承認した後だけ**。自動で通す設定は持たない。
           承認で作る予定 = Once・宛先は担当・本文は提案の message・goalId つき・sessionMode fresh・
           autoApprovePlans 偽・summarizeAfter 偽・前判定と後判定なし
+          P3: 提案の形は pendingProposal { atMs, message, proposedAtMs } (目標の欄。0 件・0 回のときは書かない)。
+          at は UTC の epoch ミリ秒で持つ。after_minutes が 0 以下・null は「指定なし」。
+          一時停止中の propose_next は断る (note は書ける)。置き換えでメモに書く 1 行は
+          「（Fuseforks）前の提案（{日時} に出したもの）を、新しい提案で置き換えた」(提案の本文は写さない)。
+          承認 = Orchestrator::approve_goal_proposal (宛先は承認した時点の担当。schedules と goals を一緒に書く)。
+          却下 = reject_goal_proposal (proposalsReplaced は増やさない)。承認の時点で時刻を過ぎていれば、
+          過ぎていた Once と同じ扱い (次の tick で 1 回・5 分を超えていれば遅れの前置き)
       16. **目標を消す** と、結び付いた予定は enabled: false にして goalId を外す (予定は残す)。メモのファイルはごみ箱へ
+          (P3: ConfigStore::trash_goal_memo。送れなくても目標の削除は取り消さない — ログに 1 行)
       17. **完了の検査の承認**は前判定と同じ鍵 (village_id を salt にした SHA-256)。端末承認の生存集合 (retain_for) に
           目標の doneCheck を数える。掃除を通す口に、目標の作成・編集・削除を足す
+          (P3: ApprovalStore::retain_for(tasks, goals, village_id)。終わった目標の検査も数える — 再開すれば
+          また走る。予定の IPC 3 本は目標の一覧を渡すようになった。目標の IPC から通すのは P4)。
+          **bake (P3)**: goals.json は「予定の前判定・後判定 → 目標の完了の検査」の並びで承認を数えて運ぶ。
+          完了の検査の cwd は --map を通す (漏れは goals[<id>].doneCheck.cwd で止める)。
+          再 bake は id ごとに status / spent / pendingProposal / proposalsReplaced を写し先から残す。
+          GUI に無い目標は落として GOAL_STATE_DROPPED で名指しする。初回は GUI の値で始める。
+          目標の無い村の写しに goals.json は作らない (再 bake で 0 件になったときは空の一覧で書き直す)。
+          目標の id が名前の規則の外なら、パスを組む前に止める
       18. **目標を 1 つも持たない村は、モデルへ送るものもログも変わらない。** goal ツールは提示されず、
           schedules.json は配列のまま
     instruments: |

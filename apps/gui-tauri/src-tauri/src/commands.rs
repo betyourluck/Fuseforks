@@ -1790,7 +1790,11 @@ pub async fn create_schedule(
     // 失敗しても登録は成立しているので、警告に留める。
     if let Err(reason) = state
         .host.probe_approvals
-        .retain_for(&state.host.orchestrator.schedules().await, &village_id)
+        .retain_for(
+            &state.host.orchestrator.schedules().await,
+            &state.host.orchestrator.goals().await,
+            &village_id,
+        )
     {
         fuseforks_core::note!("WARN probe approvals: 掃除に失敗しました: {reason}");
     }
@@ -1850,7 +1854,11 @@ pub async fn update_schedule(
     // 同じ掃除。失敗しても更新は成立しているので警告に留める）。
     if let Err(reason) = state
         .host.probe_approvals
-        .retain_for(&state.host.orchestrator.schedules().await, &village_id)
+        .retain_for(
+            &state.host.orchestrator.schedules().await,
+            &state.host.orchestrator.goals().await,
+            &village_id,
+        )
     {
         fuseforks_core::note!("WARN probe approvals: 掃除に失敗しました: {reason}");
     }
@@ -1926,7 +1934,11 @@ pub async fn delete_schedule(state: State<'_, AppState>, id: String) -> CoreResu
     let village_id = state.host.orchestrator.village_id().await;
     if let Err(reason) = state
         .host.probe_approvals
-        .retain_for(&state.host.orchestrator.schedules().await, &village_id)
+        .retain_for(
+            &state.host.orchestrator.schedules().await,
+            &state.host.orchestrator.goals().await,
+            &village_id,
+        )
     {
         fuseforks_core::note!("WARN probe approvals: 掃除に失敗しました: {reason}");
     }

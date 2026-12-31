@@ -140,6 +140,9 @@ pub async fn preflight(
         .filter(|task| world.agent(&task.to).is_ok())
         .collect();
 
+    // 目標（Spec 92）。`goals.json` も `bootstrap` と同じく起動を止める理由にしない。
+    let goals = store.load_goals().await.map(|loaded| loaded.goals).unwrap_or_default();
+
     // 前判定・後判定の承認。鍵は村の識別子を含むので、識別子が無ければどれも未承認
     // （実際に開いたときも作り直された識別子では一致しない — 同じ結論）。
     let village_id = store.read_village_id().await;
@@ -167,6 +170,7 @@ pub async fn preflight(
         start: &start_set,
         secret_present: &secret_present,
         probe_approved: &probe_approved,
+        goals: &goals,
         jev_token_present,
         jev_pruning_enabled: jev.config().enabled,
         bypass_plan_review: req.bypass_plan_review,

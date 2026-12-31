@@ -423,16 +423,26 @@ async fn deliver_scheduled(
     let late_note = |language| {
         late_by_secs.map(|secs| crate::schedule::late_label(secs, language))
     };
+    // 目標に結び付いた予定は、由来の前置きの次に目的とメモを添える（Spec 92・`goal_contract` 12）。
+    // システムプロンプトには入れない（入力キャッシュの安定部分を動かさない）。目標に結び付かない予定の
+    // 依頼文は 1 バイトも変わらない。
+    let brief = match task.goal_id.as_deref() {
+        Some(goal_id) => super::goals::brief_for(shared, goal_id, language)
+            .await
+            .map(|brief| format!("{brief}\n\n"))
+            .unwrap_or_default(),
+        None => String::new(),
+    };
     let base = match language {
         crate::world::Language::Ja => format!(
-            "【定期実行: {}{}】\n{}",
+            "【定期実行: {}{}】\n{brief}{}",
             task.recurrence.label_ja(),
             late_note(language).map(|note| format!("（{note}）")).unwrap_or_default(),
             task.message
         ),
         // 【】は封筒と同じく両言語で共通（構造の印。Spec 35 D5 と同じ判断）。
         crate::world::Language::En => format!(
-            "【Scheduled run: {}{}】\n{}",
+            "【Scheduled run: {}{}】\n{brief}{}",
             task.recurrence.label_en(),
             late_note(language).map(|note| format!(" ({note})")).unwrap_or_default(),
             task.message

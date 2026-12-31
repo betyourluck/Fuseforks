@@ -785,3 +785,148 @@ async fn one_time_schedules_stay_done_across_bakes() {
     assert!(by(&rebaked, "t-once-done").is_done(), "GUI で済んだ記録も残る");
     assert!(by(&rebaked, "t-once-waiting").enabled, "enabled は GUI の値のまま");
 }
+
+fn goal_json(title: &str, ceiling: u64, cwd: &str) -> serde_json::Value {
+    serde_json::json!({
+        "id": "goal-1",
+        "title": title,
+        "objective": "旧 API の呼び出しを 0 にする",
+        "owner": "agent_1",
+        "status": { "kind": "active" },
+        "tokenCeiling": ceiling,
+        "spent": 100,
+        "doneCheck": { "command": "python", "args": ["done.py"], "expect": "ok", "timeoutSecs": 10, "cwd": cwd },
+        "createdAtMs": 1,
+    })
+}
+
+fn goal_from(value: serde_json::Value) -> fuseforks_core::goal::Goal {
+    serde_json::from_value(value).unwrap()
+}
+
+/// 目標（Spec 92 D7）: `goals.json` は同居（設計の欄は GUI・実行の欄は写し先）、メモは実行（初回だけ seed）。
+/// 完了の検査の `cwd` は置き換えを通り、承認は置き換えた後の鍵で運ばれる。
+#[tokio::test]
+async fn goals_follow_the_gui_in_design_and_the_copy_in_state() {
+    let src = TempDir::new("src");
+    let village_id = make_source(&src.0).await;
+    let src_store = ConfigStore::new(HostPaths::new(&src.0).workspace());
+    let source_goal = goal_from(goal_json("移行", 2_000_000, WORK));
+    src_store.save_goals(std::slice::from_ref(&source_goal)).await.unwrap();
+    src_store.write_goal_memo("goal-1", "GUI のメモ\n").await.unwrap();
+    ApprovalStore::load(&src.0)
+        .approve(source_goal.done_check.as_ref().unwrap().approval_key(&village_id))
+        .unwrap();
+    let out_dir = TempDir::new("out");
+    let out = out_dir.0.join("copy");
+    let out_store = ConfigStore::new(HostPaths::new(&out).workspace());
+
+    // 初回: 写し先に状態が無いので、GUI の値で始める。
+    let report = bake(&request(&src.0, &out, maps(), false), &InMemorySecretStore::new()).await.unwrap();
+    assert_eq!(report.mapped_fields, 5, "今までの 4 + 完了の検査の cwd");
+    assert_eq!(report.carried_approvals, 5, "今までの 4 + 完了の検査");
+    let goals = out_store.load_goals().await.unwrap().goals;
+    assert_eq!(goals.len(), 1);
+    let check = goals[0].done_check.as_ref().unwrap();
+    assert_eq!(check.cwd.as_deref(), Some("/work/mathlab"));
+    assert!(ApprovalStore::load(&out).is_approved(&check.approval_key(&village_id)), "置き換えた後の鍵で運ぶ");
+    assert_eq!(goals[0].spent, 100);
+    assert_eq!(out_store.read_goal_memo("goal-1").await.unwrap(), "GUI のメモ\n", "メモは初回だけ seed");
+
+    // コンテナで進む: 累計が増え、天井で止まり、提案が出て、メモが育つ。
+    let mut grown = goals[0].clone();
+    grown.spent = 500;
+    grown.status = fuseforks_core::goal::GoalStatus::Stopped {
+        reason: fuseforks_core::goal::StopReason::Budget,
+    };
+    grown.pending_proposal = Some(fuseforks_core::goal::Proposal {
+        at_ms: 9,
+        message: "続き".into(),
+        proposed_at_ms: 1,
+    });
+    grown.proposals_replaced = 3;
+    out_store.save_goals(&[grown]).await.unwrap();
+    out_store.write_goal_memo("goal-1", "コンテナのメモ\n").await.unwrap();
+    // GUI で設計を直す: 名前と天井とメモ。
+    src_store.save_goals(&[goal_from(goal_json("移行（改）", 3_000_000, WORK))]).await.unwrap();
+    src_store.write_goal_memo("goal-1", "GUI で書き直したメモ\n").await.unwrap();
+
+    bake(&request(&src.0, &out, maps(), true), &InMemorySecretStore::new()).await.unwrap();
+    let goals = out_store.load_goals().await.unwrap().goals;
+    assert_eq!(goals[0].title, "移行（改）", "設計の欄は GUI");
+    assert_eq!(goals[0].token_ceiling, Some(3_000_000));
+    assert_eq!(goals[0].done_check.as_ref().unwrap().cwd.as_deref(), Some("/work/mathlab"));
+    assert_eq!(goals[0].spent, 500, "実行の欄は写し先");
+    assert!(matches!(goals[0].status, fuseforks_core::goal::GoalStatus::Stopped { .. }));
+    assert_eq!(goals[0].pending_proposal.as_ref().unwrap().message, "続き");
+    assert_eq!(goals[0].proposals_replaced, 3);
+    assert_eq!(out_store.read_goal_memo("goal-1").await.unwrap(), "コンテナのメモ\n", "育ったメモに触れない");
+
+    // GUI で目標を消す → 写し先の一覧からも消える（ファイルは空の一覧で書き直す）。
+    src_store.save_goals(&[]).await.unwrap();
+    bake(&request(&src.0, &out, maps(), true), &InMemorySecretStore::new()).await.unwrap();
+    assert!(out_store.load_goals().await.unwrap().goals.is_empty());
+}
+
+/// 完了の検査の `cwd` が置き換えられなければ止める。目標の無い村の写しに `goals.json` は作らない。
+#[tokio::test]
+async fn an_unmapped_done_check_stops_and_a_village_without_goals_gets_no_file() {
+    let src = TempDir::new("src");
+    make_source(&src.0).await;
+    let out_dir = TempDir::new("out");
+    let out = out_dir.0.join("copy");
+    bake(&request(&src.0, &out, maps(), false), &InMemorySecretStore::new()).await.unwrap();
+    assert!(!HostPaths::new(&out).workspace().join("goals.json").exists());
+    assert!(!HostPaths::new(&out).workspace().join("goals").exists());
+
+    let src_store = ConfigStore::new(HostPaths::new(&src.0).workspace());
+    src_store
+        .save_goals(&[goal_from(goal_json("移行", 2_000_000, "E:\\Elsewhere"))])
+        .await
+        .unwrap();
+    let out2 = out_dir.0.join("copy2");
+    match bake(&request(&src.0, &out2, maps(), false), &InMemorySecretStore::new()).await {
+        Err(BakeError::Unmapped(places)) => {
+            assert!(places.iter().any(|p| p.contains("goals[goal-1].doneCheck.cwd")), "{places:?}");
+        }
+        other => panic!("置き換え漏れで止まること: {other:?}"),
+    }
+    assert!(!out2.exists(), "1 バイトも書かない");
+}
+
+/// 起動前検査は `goals.json` を読む（Spec 92 D7）: 予定が指す目標が無い・完了の検査が未承認を名指しする。
+#[tokio::test]
+async fn preflight_reads_goals_json() {
+    use fuseforks_core::command::RunApproval;
+    use fuseforks_core::headless::HeadlessMode;
+    use fuseforks_host::{preflight, PreflightRequest, SecretSource, StartSpec};
+
+    let src = TempDir::new("src");
+    make_source(&src.0).await;
+    let store = ConfigStore::new(HostPaths::new(&src.0).workspace());
+    store.save_goals(&[goal_from(goal_json("移行", 2_000_000, WORK))]).await.unwrap();
+    let mut dangling = task("t-goal", None);
+    dangling.probe = None;
+    dangling.acceptance = None;
+    dangling.goal_id = Some("goal-gone".to_owned());
+    store.save_schedules(&[dangling]).await.unwrap();
+
+    let report = preflight(
+        &HostPaths::new(&src.0),
+        &PreflightRequest {
+            mode: HeadlessMode::Serve,
+            start: StartSpec::Ids(vec!["agent_1".to_owned()]),
+            secrets: SecretSource::Env,
+            bypass_plan_review: false,
+            run_approval: RunApproval::NoApproval,
+            door_port: None,
+        },
+    )
+    .await
+    .unwrap();
+    let said = |code: &str, needle: &str| {
+        report.findings.iter().any(|f| f.code == code && f.message.contains(needle))
+    };
+    assert!(said("GOAL_MISSING", "goal-gone"), "{:?}", report.findings);
+    assert!(said("PROBE_UNAPPROVED", "goal-1"), "{:?}", report.findings);
+}

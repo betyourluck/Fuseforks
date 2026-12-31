@@ -9,7 +9,11 @@
 use super::*;
 
 use crate::budget::Settlement;
-use crate::goal::{self, AchievedBy, Gate, GateReason, Goal, GoalDraft, GoalStatus, StopReason};
+use crate::goal::{
+    self, AchievedBy, Gate, GateReason, Goal, GoalDraft, GoalStatus, InvalidProposal, MemoRefusal, Proposal,
+    StopReason,
+};
+use crate::schedule_probe::SessionMode;
 
 /// 目標の一覧と、取り置き。
 ///
@@ -30,7 +34,7 @@ impl GoalBook {
         }
     }
 
-    fn reserved_of(&self, id: &str) -> u64 {
+    pub(super) fn reserved_of(&self, id: &str) -> u64 {
         self.reserved.get(id).copied().unwrap_or(0)
     }
 
@@ -329,6 +333,181 @@ async fn announce(shared: &Shared, notice: Notice) {
         .await;
 }
 
+/// その個体が担当している、開いた（`active` か `paused`）目標。`goal` ツールの提示と実行が同じ列を読む。
+pub(super) async fn owned_open(shared: &Shared, agent: &AgentId) -> Vec<Goal> {
+    shared
+        .goals
+        .read()
+        .await
+        .goals
+        .iter()
+        .filter(|goal| &goal.owner == agent && goal.status.is_open())
+        .cloned()
+        .collect()
+}
+
+/// 目標のメモを読む（ツールと添え書き用）。読めなければ空として扱い、ログに 1 行残す。
+pub(super) async fn memo_of(shared: &Shared, goal_id: &str) -> String {
+    match shared.store.read_goal_memo(goal_id).await {
+        Ok(memo) => memo,
+        Err(err) => {
+            note!("goal: メモを読めませんでした（goal={goal_id}）: {err}");
+            String::new()
+        }
+    }
+}
+
+/// 発火の依頼文に添える、目的とメモ（契約 12）。目標を引けなければ添えない。
+pub(super) async fn brief_for(
+    shared: &Shared,
+    goal_id: &str,
+    language: crate::world::Language,
+) -> Option<String> {
+    let goal = shared.goals.read().await.find(goal_id)?.clone();
+    let memo = memo_of(shared, goal_id).await;
+    Some(goal::brief(language, &goal, &memo))
+}
+
+/// メモの見出しに書く日時（この端末の時刻帯）。
+fn stamp(ms: u64) -> String {
+    local(ms).format("%Y-%m-%d %H:%M").to_string()
+}
+
+/// epoch ミリ秒を、この端末の時刻帯の日時へ。
+pub(super) fn local(ms: u64) -> chrono::DateTime<chrono::Local> {
+    chrono::DateTime::from_timestamp_millis(i64::try_from(ms).unwrap_or(i64::MAX))
+        .unwrap_or_default()
+        .with_timezone(&chrono::Local)
+}
+
+/// `note` の結果。
+pub(super) enum NoteOutcome {
+    /// 書いた。値は（メモ全体の件数, メモ全体の字数）。
+    Written { entries: usize, chars: usize },
+    /// 断った。
+    Refused(MemoRefusal),
+    /// 呼んでいる間に、目標が消えた・担当でなくなった・終わった。
+    Gone,
+}
+
+/// 担当がメモに 1 件追記する（`goal` ツールの `note`）。日時はここで付ける。
+pub(super) async fn add_note(shared: &Shared, goal_id: &str, agent: &AgentId, text: &str) -> NoteOutcome {
+    // 目標のロックを持ったまま読んで書く（同じメモへの追記を直列にする）。
+    let book = shared.goals.write().await;
+    let open = book
+        .find(goal_id)
+        .is_some_and(|goal| &goal.owner == agent && goal.status.is_open());
+    if !open {
+        return NoteOutcome::Gone;
+    }
+    let existing = memo_of(shared, goal_id).await;
+    let chars = text.trim().chars().count();
+    match goal::memo_append(&existing, &stamp(crate::model::now_ms()), text) {
+        Ok(next) => {
+            if let Err(err) = shared.store.write_goal_memo(goal_id, &next).await {
+                note!("goal: メモを書けませんでした（goal={goal_id}）: {err}");
+                return NoteOutcome::Gone;
+            }
+            note!("goal note: goal={goal_id} agent={agent} chars={chars} outcome=ok");
+            NoteOutcome::Written {
+                entries: goal::memo_entries(&next).len(),
+                chars: next.chars().count(),
+            }
+        }
+        Err(refusal) => {
+            if matches!(refusal, MemoRefusal::Full { .. }) {
+                note!("goal note: goal={goal_id} agent={agent} chars={chars} outcome=full");
+            }
+            NoteOutcome::Refused(refusal)
+        }
+    }
+}
+
+/// `propose_next` の結果。
+pub(super) enum ProposeOutcome {
+    /// 提案を置いた。
+    Placed {
+        /// 実行したい時刻（epoch ミリ秒）。
+        at_ms: u64,
+        /// 今から何分後か。
+        minutes: u64,
+        /// 前の提案を置き換えたか。
+        replaced: bool,
+    },
+    /// 値が受け付けられない。
+    Invalid(InvalidProposal),
+    /// 目標が `active` でない（一時停止中）。
+    NotActive,
+    /// 呼んでいる間に、目標が消えた・担当でなくなった・終わった。
+    Gone,
+}
+
+/// 担当が次の 1 回を提案する（`goal` ツールの `propose_next`）。**予定にはしない** — 利用者が承認して初めて予定になる。
+pub(super) async fn propose(
+    shared: &Shared,
+    goal_id: &str,
+    agent: &AgentId,
+    after_minutes: Option<u64>,
+    at: Option<&str>,
+    message: &str,
+) -> ProposeOutcome {
+    let language = shared
+        .world
+        .read()
+        .await
+        .language()
+        .unwrap_or(crate::world::Language::Ja);
+    let mut book = shared.goals.write().await;
+    let Some(goal) = book
+        .find_mut(goal_id)
+        .filter(|goal| &goal.owner == agent && goal.status.is_open())
+    else {
+        return ProposeOutcome::Gone;
+    };
+    if goal.status != GoalStatus::Active {
+        return ProposeOutcome::NotActive;
+    }
+    let now_ms = crate::model::now_ms();
+    let due = goal::check_proposal_message(message).and_then(|()| goal::proposal_due(now_ms, after_minutes, at));
+    let (at_ms, minutes) = match due {
+        Ok(due) => due,
+        Err(invalid) => return ProposeOutcome::Invalid(invalid),
+    };
+    let previous = goal.pending_proposal.replace(Proposal {
+        at_ms,
+        message: message.trim().to_owned(),
+        proposed_at_ms: now_ms,
+    });
+    let replaced = previous.is_some();
+    if let Some(previous) = previous {
+        // 置き換えを黙って行わない: 数とメモとログに残す。メモが上限なら、この 1 行だけ飛ばす
+        // （上限は書き手を問わず 1 つ。提案そのものは断らない）。
+        goal.proposals_replaced = goal.proposals_replaced.saturating_add(1);
+        let when = local(previous.proposed_at_ms).format("%Y-%m-%d %H:%M");
+        let line = match language {
+            crate::world::Language::Ja => format!("（Fuseforks）前の提案（{when} に出したもの）を、新しい提案で置き換えた"),
+            crate::world::Language::En => format!("(Fuseforks) The earlier proposal (made {when}) was replaced by a new one"),
+        };
+        let existing = memo_of(shared, goal_id).await;
+        if let Ok(next) = goal::memo_append(&existing, &stamp(now_ms), &line)
+            && let Err(err) = shared.store.write_goal_memo(goal_id, &next).await
+        {
+            note!("goal: メモを書けませんでした（goal={goal_id}）: {err}");
+        }
+    }
+    note!(
+        "goal propose: goal={goal_id} agent={agent} after_minutes={minutes} chars={} replaced={}",
+        message.trim().chars().count(),
+        if replaced { "yes" } else { "no" },
+    );
+    save(shared, &book).await;
+    ProposeOutcome::Placed {
+        at_ms,
+        minutes,
+        replaced,
+    }
+}
+
 /// 保存。失敗しても状態は巻き戻さない（メモリが所有者。次の保存で書き直す）。
 async fn save(shared: &Shared, book: &GoalBook) {
     if shared.goals_blocked.is_some() {
@@ -396,6 +575,8 @@ impl Orchestrator {
             spent: 0,
             deadline_ms: draft.deadline_ms,
             done_check: draft.done_check,
+            pending_proposal: None,
+            proposals_replaced: 0,
             created_at_ms: now_ms,
             unknown: crate::model::UnknownFields::default(),
         };
@@ -559,6 +740,11 @@ impl Orchestrator {
         if unbound > 0 {
             self.shared.store.save_schedules(&schedules).await?;
         }
+        // メモは OS のごみ箱へ（契約 16）。送れなくても目標の削除は取り消さない — ファイルが残るだけで、
+        // 同じ id の目標は二度と作られない（UUID）。
+        if let Err(err) = self.shared.store.trash_goal_memo(id).await {
+            note!("goal: メモをごみ箱へ送れませんでした（goal={id}）: {err}");
+        }
         Ok(unbound)
     }
 
@@ -577,6 +763,102 @@ impl Orchestrator {
         goal.status = next;
         let changed = goal.clone();
         self.shared.store.save_goals(&book.goals).await?;
+        Ok(changed)
+    }
+
+    /// 目標のメモ（`goals/<id>.md`）を読む。無ければ空。
+    ///
+    /// # Errors
+    /// 該当 ID が無い場合 [`CoreError::GoalNotFound`]。
+    pub async fn goal_memo(&self, id: &str) -> CoreResult<String> {
+        if self.shared.goals.read().await.find(id).is_none() {
+            return Err(CoreError::GoalNotFound(id.to_owned()));
+        }
+        self.shared.store.read_goal_memo(id).await
+    }
+
+    /// 利用者がメモを直す（全文の置き換え）。
+    ///
+    /// # Errors
+    /// 該当 ID が無い・20,000 字を超える場合。
+    pub async fn set_goal_memo(&self, id: &str, text: String) -> CoreResult<()> {
+        // 目標のロックを持ったまま書く（担当の追記と直列にする）。
+        let book = self.shared.goals.write().await;
+        if book.find(id).is_none() {
+            return Err(CoreError::GoalNotFound(id.to_owned()));
+        }
+        let given = text.chars().count();
+        if given > goal::MAX_MEMO_CHARS {
+            return Err(CoreError::InvalidGoal {
+                reason: format!("メモは {} 字までです（{given} 字）", goal::MAX_MEMO_CHARS),
+            });
+        }
+        self.shared.store.write_goal_memo(id, &text).await
+    }
+
+    /// 提案を承認する。**ここで初めて予定になる**（1 回きり・宛先は担当・新しい会話）。
+    ///
+    /// # Errors
+    /// 該当 ID が無い・提案が無い・担当が未登録の場合。
+    pub async fn approve_goal_proposal(&self, id: &str) -> CoreResult<ScheduledTask> {
+        self.ensure_goals_writable()?;
+        self.ensure_schedules_writable_for_goal()?;
+        // ロックの順は schedules → goals。
+        let mut schedules = self.shared.schedules.write().await;
+        let mut book = self.shared.goals.write().await;
+        let goal = book
+            .find_mut(id)
+            .ok_or_else(|| CoreError::GoalNotFound(id.to_owned()))?;
+        let proposal = goal.pending_proposal.clone().ok_or_else(|| CoreError::InvalidGoal {
+            reason: "この目標に提案はありません".to_owned(),
+        })?;
+        // 宛先は、承認した時点の担当（提案の後に担当が変わっていれば新しい担当）。
+        self.shared.world.read().await.agent(&goal.owner)?;
+        let task = ScheduledTask {
+            id: uuid::Uuid::new_v4().to_string(),
+            to: goal.owner.clone(),
+            message: proposal.message,
+            recurrence: Recurrence::Once { at_ms: proposal.at_ms },
+            created_at_ms: crate::model::now_ms(),
+            last_consumed_due_ms: None,
+            enabled: true,
+            probe: None,
+            // 発火のたびに目的とメモを添えるので、前の会話に頼らない。
+            session_mode: SessionMode::Fresh,
+            summarize_after: false,
+            acceptance: None,
+            auto_approve_plans: false,
+            goal_id: Some(id.to_owned()),
+        };
+        task.validate().map_err(|err| CoreError::InvalidSchedule {
+            reason: err.to_string(),
+        })?;
+        goal.pending_proposal = None;
+        schedules.push(task.clone());
+        self.shared.store.save_goals(&book.goals).await?;
+        self.shared.store.save_schedules(&schedules).await?;
+        note!("goal proposal: goal={id} decision=approved");
+        Ok(task)
+    }
+
+    /// 提案を却下する。予定は作らない。
+    ///
+    /// # Errors
+    /// 該当 ID が無い・提案が無い場合。
+    pub async fn reject_goal_proposal(&self, id: &str) -> CoreResult<Goal> {
+        self.ensure_goals_writable()?;
+        let mut book = self.shared.goals.write().await;
+        let goal = book
+            .find_mut(id)
+            .ok_or_else(|| CoreError::GoalNotFound(id.to_owned()))?;
+        if goal.pending_proposal.take().is_none() {
+            return Err(CoreError::InvalidGoal {
+                reason: "この目標に提案はありません".to_owned(),
+            });
+        }
+        let changed = goal.clone();
+        self.shared.store.save_goals(&book.goals).await?;
+        note!("goal proposal: goal={id} decision=rejected");
         Ok(changed)
     }
 
