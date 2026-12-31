@@ -1040,3 +1040,11 @@ schedule probe: id=… outcome=match|no_match|error|timeout|unapproved
   層に閉じ、可視性を境界にする。**なお rev2 査読の案 A（パス salt）の前提を
   実測で訂正した経緯は、査読側も追認**（「私の案 A は配置モデルの前提を
   取り違えていました」）— 前提の訂正が双方向で確定した形。
+
+## 続報（2026-12-31・[Spec 92](92_goals-and-one-shot-schedules.md)）
+
+- **`ScheduleProbe` の 3 つ目の使い道 = 目標の完了の検査**（`Goal.doneCheck`）。型・実行・判定（出力の 1 行目の完全一致・
+  exit code は見ない）・承認鍵は前判定と同じ 1 実装
+- **端末承認の生存集合（`retain_for`）は目標の完了の検査も数える。** 掃除を通す IPC は予定の 3 本に目標の 3 本
+  （`create_goal` / `update_goal` / `delete_goal`）が加わった。数え落とすと、掃除が目標の検査の承認を落とす
+- 目標が止まっている予定は、前判定も走らせない（門が前判定より先）

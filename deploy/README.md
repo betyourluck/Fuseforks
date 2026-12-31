@@ -118,6 +118,10 @@ docker compose -f deploy\compose.yaml up -d
   server). Whether or not the lock holds, rebuilding without stopping replaces files underneath a running village
 - Only design files are replaced (`world.json`, the ordinance, `Soul.md`, `skills/`, `mcp.json`, …).
   **Conversations, `Memory.md`, consumed schedule records and pending command approvals stay as the container left them**
+- **Goals** (`goals.json`): the objective, owner, ceiling, deadline and completion check come from the GUI; the status,
+  running total and pending proposal stay as the container left them. Notes (`goals/<id>.md`) are copied only on the
+  first `bake`. **The container has no screen to approve a proposal** — an owner's proposal stays in the copy's
+  `goals.json` and does not become a schedule. A schedule whose goal is missing is reported as `GOAL_MISSING` and does not fire
 - Lines that "auto-approve and allow" added to `run.json`'s `allow` inside the container disappear on re-`bake`
   (the GUI owns `allow`). They are named on stderr; copy them into the GUI's village if you want to keep them
 - `--update --env-out` **does not rewrite lines already in `.env`**. It only adds missing names and fills a gap line once its value is available.

@@ -40,6 +40,8 @@ Fuseforks/
 │       │   │   ├── session_ref.rs   References to a conversation (carried and copied by each request's root; a conversation with work left cannot be deleted. [Spec 75](specs/75_session-bound-roots.md))
 │       │   │   ├── steer.rs         The slot for mid-task messages (hands a user's message to the turn in progress. [Spec 84](specs/84_mid-turn-steering.md))
 │       │   │   ├── schedules.rs     Schedule firing (ticker, pre-check, delivery, acceptance check)
+│       │   │   ├── goals.rs         Goal wiring (gate, ceiling and set-aside, settlement, completion check, deadline, proposals and notes; Spec 92)
+│       │   │   ├── goal_tool.rs     The goal tool (status / note / propose_next; offered only to the owner of an open goal)
 │       │   │   ├── turn.rs          Running a turn (phases 1-8; **kept whole as the core file** — see the note below)
 │       │   │   ├── delegation.rs    Delegation and handoff (ask / plan / transfer)
 │       │   │   ├── reply_text.rs    Result text the requester reads (ask / plan / judge results and replies; in the village language)
@@ -51,6 +53,7 @@ Fuseforks/
 │       │   │   └── context.rs       Context that goes into the prompt (public square log, presence)
 │       │   ├── compute.rs           ★ CPU-bound processing and Tokio↔Rayon bridging
 │       │   ├── schedule.rs          Schedule types and firing rules (pure functions. time and timezone as args)
+│       │   ├── goal.rs              Goal types and rules (pure functions: gate, firing ceiling, proposal time, notes limit and brief; Spec 92)
 │       │   ├── schedule_probe.rs    Schedule pre-check and acceptance check (pure functions: judgement, appendix, approval key, redelivery branch. Spec 28 / 46)
 │       │   ├── process.rs           Spawning and awaiting a child process (shared by the run tool and pre-checks)
 │       │   ├── doc_index.rs         Markdown heading index (pure functions; the PageIndex idea)
@@ -157,6 +160,7 @@ Fuseforks/
             ├── lib/skillFiles.ts    Rows of the skill file list, the path input check (a copy of the core rules), newline normalization, character count (pure functions; Spec 85)
             ├── lib/scheduleProbe.ts Pre-check display rules (pure functions; returns dictionary keys)
             ├── lib/scheduleDraft.ts Schedule form draft ⇄ wire round-trip (pure functions; the editing entry)
+            ├── lib/goals.ts         Goal form round-trip, actions per status, remainder, count of pending proposals (pure functions; Spec 92)
             ├── lib/contextUsage.ts  ratio and tone of the context-usage ring (pure functions, [Spec 49](specs/49_context-usage-ring.md))
             ├── lib/agentGroups.ts   group sections, visible set, batch-start gate, drop commit (pure functions, [Spec 51](specs/51_agent-groups.md))
             ├── lib/paneLayout.ts    collapsing the left and center panes (grid columns, which splitters show, who sits on the rail, reading the saved state; pure functions)
@@ -217,6 +221,7 @@ Fuseforks/
                 ├── LocalPlacementNote.vue             One line saying where a local model is running (GPU / CPU; Spec 87)
                 ├── BatchWorkDirDialog.vue             Modal: change work folders together (from the list footer)
                 ├── OrdinanceDialog.vue / McpDialog.vue / ScheduleDialog.vue   Modal: ordinance / MCP / schedule
+                ├── GoalsPane.vue        The "Goals" tab of the Schedules dialog (list, state, approving and rejecting proposals, form, notes; Spec 92)
                 ├── SettingsDialog.vue / SessionDialog.vue    Modal: system settings / conversation list
                 ├── DialogSizeButton.vue               Maximize / restore a dialog (left of `✕`; the 7 title-bar dialogs, servant settings, model templates, conversation list, judge editor. Maximized fills the window below the title bar; each opening starts at the normal size)
                 ├── CausalTimelineDialog.vue           Modal: one request's flow chart (opened from a request message in the conversation pane; Spec 80)
@@ -297,7 +302,7 @@ The bridge is established via `compute::spawn_rayon` using a `oneshot` channel, 
 | Modal | Role list, add, edit, and delete (from "Roles" in the title bar, [Spec 14](specs/14_role-label.md)) | Opened occasionally |
 | Modal | Skill list, create, import, edit the files inside, and delete (from "Skills" in the title bar, [Spec 83](specs/83_soul-and-skills.md), [Spec 85](specs/85_skill-file-editing.md)) | Opened occasionally |
 | Modal | Command approval (from "Commands" in the title bar, [Spec 20](specs/20_command-approval.md)) | Opened occasionally |
-| Modal | Schedule list, addition, **editing**, deletion, pre-checks, acceptance checks and approvals (from "Schedule" in the title bar; two panes — list on the left, form on the right. 2026-08-30) | Opened occasionally |
+| Modal | Schedule list, addition, **editing**, deletion, pre-checks, acceptance checks and approvals (from "Schedule" in the title bar; two panes — list on the left, form on the right. 2026-08-30). The "Goals" tab lists goals and lets you create, edit, change status, approve or reject proposals, and edit notes (Spec 92) | Opened occasionally |
 | Modal | System settings (from "System Settings" in the title bar, [Spec 13](specs/13_settings-dialog.md)) | Opened occasionally |
 | Modal | Conversation list, renaming, forking, and export (from "Conversations" in the chat pane, [Spec 12](specs/12_session-persistence.md); two panes — the list on the left, the selected conversation on the right, [Spec 79](specs/79_session-dialog-two-pane.md)) | Opened occasionally |
 | **Full screen** | **Stats** (the bar chart icon to the left of the clock, in the bottom bar, toggles it with the three panes; [Spec 39](specs/39_stats-view.md)) — what this village has paid, by conversation × **servant × model** × how each turn ended (**a servant that switched models gets one row per model** — prices differ per model, so folding them together makes any cost estimate wrong). **Hovering the cache-rate cell shows the input breakdown** (cache read / cache write / fresh; [Spec 40](specs/40_cache-write-accounting.md) — **no extra column**: a ninth column in an eight-column table makes horizontal scrolling permanent). **In a village with registered rates, two lines of `≈ $` appear at the top** ([Spec 41](specs/41_model-pricing.md): the amount and the rate date, then the coverage). **Coverage has two axes** (rows and tokens) because **either one alone misleads** — a real run showed `5/7 rows · 99.9% of tokens`: by rows it looks a third short, by tokens it looks complete. **Not a modal: it replaces the three panes wholesale** (they are only hidden — a half-typed message and the current selection survive). The title bar and the status bar stay, but **the title bar's dialog entries are disabled while it is open** (the window controls are not). **"All conversations" shows one month at a time, cut at the closing day** ([Spec 42](specs/42_stats-period.md): with closing day 25 you see "2026-08 (7/26–8/25)"; with end of month, the 1st through the last day. `◀ ▶` page through earlier months — `▶` stops at the current period, `◀` at the month holding the first record. **"All time" restores the lifetime totals.** When a period is applied, only conversations that paid within it are listed). **What AI drafting paid appears in a separate "AI drafting" table** ([Spec 63](specs/63_ai-draft-assist.md): per template; "calls" counts LLM calls). It is not in the totals tiles or the servant table above, but it is in `≈ $` | Opened occasionally |
@@ -2420,6 +2425,8 @@ Agent settings reside in the OS application-data area.
   fuseforks.log               Diagnostic log (below; rotates one generation to fuseforks.log.old at 8 MB)
   .fuseforks.lock             Village lock (empty; an OS lock so that two processes never open the same village. Spec 64)
   schedules.json              Schedules (time-triggered requests; managed from "Schedule" in the title bar)
+  goals.json                  Goals (objective, owner, total and ceiling, deadline, completion check, pending proposal; Spec 92; absent until you create a goal)
+  goals/<id>.md               Notes per goal (the owner adds entries with the goal tool; you edit them in the "Goals" tab)
   village_id                  This village's identifier (Spec 28; a random value that binds pre-check approvals to this village)
   Ordinance.md                Village ordinance (rules shared by all agents; edit from "Ordinance" in the title bar)
   mcp.json                    Shared MCP server declaration (presented to every agent; edit from "MCP" in the title bar)
@@ -2956,7 +2963,7 @@ running gpt). It is always shown, whatever the number of servants.
 
 ### Scheduling
 
-From "Schedule" in the title bar, you can register **requests that fire at specified times** ([Spec 07](specs/07_scheduled-tasks.md)). The three forms are "every Thursday at 17:00," "daily at 09:00," and "every 10 minutes"; cron expressions are intentionally not used, since they are unreadable to anyone unfamiliar with them and leave the UI as a free-text input. When fired, the request reaches that agent and the result appears in the conversation pane. The body begins with `[Scheduled: Every Thursday 17:00]`, distinguishing it from human utterances in both the UI and model context.
+From "Schedule" in the title bar, you can register **requests that fire at specified times** ([Spec 07](specs/07_scheduled-tasks.md)). There are four forms; the three recurring ones are "every Thursday at 17:00," "daily at 09:00," and "every 10 minutes"; cron expressions are intentionally not used, since they are unreadable to anyone unfamiliar with them and leave the UI as a free-text input. When fired, the request reaches that agent and the result appears in the conversation pane. The body begins with `[Scheduled: Every Thursday 17:00]`, distinguishing it from human utterances in both the UI and model context.
 
 **Limits (the UI says the same):**
 
@@ -3004,6 +3011,47 @@ Keeping one conversation for a long-running monitor makes the log sent each time
 - **Summarise memories when finished** — summarises only the servants involved in that request, never charging the schedule for uninvolved ones.
 
 **The two run in opposite directions, so do not read them as one.** A new conversation *does not carry* history over (it starts empty, and the previous conversation stays as it was). A summary *stays*, and unlike the sliding window it never falls off — so it is a fixed cost carried by every later turn.
+
+#### One-time schedules
+
+There is a fourth form, "**Once**" ([Spec 92](specs/92_goals-and-one-shot-schedules.md)). You pick one date and time, and the request is delivered once at that time.
+
+- **A fired one-time schedule is kept, not deleted** (the list shows "Done"). Whether it is done is decided by the record of the consumed firing, separately from enabled/disabled.
+- **A past time can be saved and fires once on the next check.** When it fires more than 5 minutes late, the request's prefix says so. A one-time schedule that came due while the app was closed also runs once after you start the app.
+- **A one-time schedule whose recipient is stopped waits instead of being consumed.** It fires late on a check after the servant starts (recurring schedules are still skipped). One line in the conversation log says it is waiting.
+- **Versions up to v0.9.4 cannot read this form.** As soon as the village has a one-time schedule or a schedule bound to a goal, `schedules.json` is written as `{"schemaVersion": 2, "tasks": [...]}` instead of an array. An old version cannot read that file: it starts with no schedules and refuses schedule changes (it does not rewrite the file).
+
+#### Goals — a running total ceiling and a completion check for long work
+
+Each firing of a schedule is a separate request, and the token limit starts fresh for every request. Work that "moves forward a little every day" on schedules alone has **no brake on the total across firings and no test for being finished**. A goal is the container for those two ([Spec 92](specs/92_goals-and-one-shot-schedules.md)). The entry is the "**Goals**" tab of the Schedules dialog.
+
+A goal holds an objective, one owner servant, a ceiling on the running total (effective tokens), a deadline, a completion check, and notes. Choosing a goal in the schedule form binds that schedule to it. **Only a person creates goals and writes schedules.**
+
+| What happens | Rule |
+|---|---|
+| A bound schedule fires | After the request's prefix, `【Goal: title】`, the objective and the notes are added. The recipient is fixed to the goal's owner |
+| The goal is paused, stopped or achieved | Bound schedules do not fire (their enabled flag is not rewritten). A one-time schedule is kept unconsumed and fires after the goal resumes |
+| Token limit of a firing | The smaller of the village token limit and the goal's remainder (ceiling − total − what running firings have set aside) |
+| Adding to the total | When all the work started by that firing has finished (handoffs, delegation, fan-outs, acceptance re-requests, approval resumes and approved plans all count toward the same goal) |
+| Ceiling reached / deadline passed | The goal stops; one line appears in the conversation log and a notification is shown. Change the ceiling or deadline and press "Resume" to bring it back |
+| Completion check | Runs the command each time fired work finishes; the goal is achieved when the first line of output matches the signal (same shape and same device approval as the pre-check; uses no tokens) |
+
+**The owner gets the `goal` tool** (offered only to the owner of an active or paused goal). It does three things — `status` (read the objective, the total and remainder, and the notes) / `note` (add one entry to the notes; 1,000 characters per entry, 20,000 in all) / `propose_next` (propose the time and request of the next run). **A proposal does not become a schedule by itself** — it appears in the "Goals" tab, and becomes a one-time schedule only when you approve it. The number of proposals waiting for approval is shown on "Schedules" in the title bar.
+
+**Notes** live in `goals/<goal id>.md`. They are what the owner keeps across firings, and they are added to the request on every firing (newest entries first when over 4,000 characters; the whole text is readable with `goal`'s `status`). You can edit them in the "Goals" tab. At the limit the owner's entry is refused and one notification is shown (not repeated for the same goal until you save the notes).
+
+**Notifications** (OS notification and an in-app toast) are shown for five events: the owner proposed, the notes are full, the goal was achieved, and the goal stopped at its ceiling or deadline.
+
+Things to know:
+
+- **The ceiling does not stop work before it is exceeded; it lets work run only within the remainder** — each firing sets aside from the remainder, and a firing whose remainder is less than one call runs its first call and stops. The goal stops a little before or a little past the ceiling, not exactly at it.
+- **The deadline is checked only by the schedule check (every minute).** Work that started just before the deadline runs to its end.
+- **The achieved/stopped line is a System line in the conversation log**, so it enters every servant's prompt (the goal's title is visible to them).
+- **Changing the owner also changes the recipient of bound schedules.** Deleting the owner servant deletes the schedules addressed to it.
+- **Deleting a goal** sends its notes to the trash and disables and unbinds its schedules (the schedules are kept).
+- A village with no goals sends the model the same things and writes the same log lines as before.
+
+Log lines: `goal fire:` / `goal gate:` / `goal settle:` / `goal check:` / `goal stop:` / `goal achieved:` / `goal note:` / `goal propose:` / `goal proposal:` and `schedule once:`. The objective, notes and proposal text are not written.
 
 ### System Settings
 
@@ -3235,6 +3283,7 @@ are named here:
 | Reject | A starting servant's template is a local model (`LOCAL_MODEL_UNAVAILABLE`; only the GUI starts the inference server). Switch it to another template, or leave that servant out of the start set |
 | Warn | A schedule's target is outside the start set / command approval is "approval required" and a servant has `run` (an unapproved command stops the turn and `ask` exits 12; change it with `--run-approval`) / a pre- or post-check is unapproved on this machine / judges or pruning exist but there is no Jev key |
 | Warn | A `rag` declaration folder does not exist / the command of an enabled stdio MCP server cannot be found / a command allowed for `run` is not on PATH (**a different program with the same name is not told apart**) / there are daily or weekly schedules and the time zone differs from `sourceTimeZone` in `bake.json` |
+| Warning | An enabled schedule points at a goal that is not in `goals.json` (`GOAL_MISSING`; `serve` only; that schedule does not fire) |
 | Info | The reception's delegates are outside the start set (for `ask`, shown only with `--verbose` — repeated on every cron run, it would bury the real warnings) |
 
 Every finding says **how to fix it**. `check --json` prints one line, `{"findings":[…],"start":[…]}`; `start` is the resolved start set

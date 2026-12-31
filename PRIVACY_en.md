@@ -61,6 +61,8 @@ is transmitted anywhere.
 | `sessions.redb` | Conversation history |
 | `Ordinance.md` | Shared rules you wrote |
 | `schedules.json` | Time-triggered request settings |
+| `goals.json` | Goal settings and state — the objective, the owner agent, the running token total and ceiling, the deadline, the command that checks completion, and a proposal waiting for approval |
+| `goals/<id>.md` | Notes per goal (written by the owner agent; you can also edit them in the app) |
 | `mcp.json` | Declarations of MCP servers to connect to |
 | `agents/<id>/` | Per-agent persona, memory, icon, and the list of commands you allowed |
 | `skills/<name>/` | Skills you created or imported (procedure text and accompanying files) |
@@ -77,7 +79,7 @@ is transmitted anywhere.
 | Location | Contents |
 |---|---|
 | `mcp_server.json` | Enable/disable, port, and access token for the local intake feature described below |
-| `probe_approvals.json` | Record of which pre-check commands you allowed to run on this device |
+| `probe_approvals.json` | Record of which schedule pre-check and acceptance commands, and goal completion-check commands, you allowed to run on this device |
 | `pricing.json` | The URL the price table is fetched from |
 | `jev.json` | Jev settings (see 4-4) — enable/disable, account ID, and strength for tool-result pruning |
 | `image_gen.json` | Image-generation settings (see 4-5) — the chosen provider, each provider's model, URL and timeout, the default aspect ratio and resolution (no API keys) |
@@ -185,6 +187,7 @@ When you register a model, the following is sent to that provider:
 - The requests you type
 - Conversation history (a recent window)
 - Rules, personas, and memory text you wrote
+- A goal's objective and notes (to the owner agent's model, when a schedule bound to that goal fires)
 - Skill names and descriptions (only skills chosen for that agent). A skill's body and accompanying files
   are sent when the agent reads them, or when you attach the skill to a request with `/name` in the input box
 - Results of tools the agent ran (which may include file contents and search results)
