@@ -113,6 +113,12 @@ watch(agents, (list) => {
   filterAgent.value = keepSelection(list, filterAgent.value);
 });
 
+/** 結び付いた目標が動いていない（一時停止・停止・達成）か。目標が無い・引けない予定は偽。 */
+function goalBlocks(task: ScheduleView): boolean {
+  const goal = state.goals.find((candidate) => candidate.id === task.goalId);
+  return goal !== undefined && goal.status.kind !== "active";
+}
+
 /** 一覧の行に出す目標の題。消えた目標は id のまま出す。 */
 function goalTitle(id: string): string {
   return state.goals.find((goal) => goal.id === id)?.title ?? id;
@@ -126,7 +132,8 @@ const valid = computed(() => draftValid(draft));
 function startNew(): void {
   selectedId.value = null;
   panel.value = "new";
-  Object.assign(draft, emptyDraft());
+  // 絞り込み中は、その個体を宛先に入れておく（「ルナの分」を見ている人が作るのはルナ宛ての予定）。変えられる。
+  Object.assign(draft, emptyDraft(), { to: filterAgent.value });
 }
 
 /** 一覧の予定を選んで編集を始める。 */
@@ -341,6 +348,9 @@ function agentLabel(id: string): string {
 function formatNextDue(task: ScheduleView): string {
   // 済みの 1 回きりは、有効・無効より先に言う（もう発火しない理由がこれ）。
   if (task.done) return t("schedule.done");
+  // 目標が止まっている予定は、時刻が来ても発火しない（1 回きりは残って、再開した後に発火する）。
+  // 次回の時刻だけ出すと「時刻を過ぎたのに動かない」に見える。
+  if (task.enabled && goalBlocks(task)) return t("schedule.goalHeld");
   if (!task.enabled) return t("schedule.paused");
   if (task.nextDueMs === null) return "—";
   return new Date(task.nextDueMs).toLocaleString("ja-JP", {

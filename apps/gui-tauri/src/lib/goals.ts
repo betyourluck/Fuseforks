@@ -155,6 +155,17 @@ export function goalActions(status: GoalStatus): GoalAction[] {
   }
 }
 
+/**
+ * 止まった目標を戻す手順の案内の鍵。天井か期限で止まった目標は、その欄を直して保存してから「再開」。
+ * 直さずに「再開」を押すとコアが断る。手動で止めた目標・達成した目標は「再開」だけで戻るので案内しない。
+ */
+export function resumeHintKey(goal: GoalView): string | null {
+  if (goal.status.kind !== "stopped") return null;
+  if (goal.status.reason === "budget") return "goals.resumeHint.budget";
+  if (goal.status.reason === "deadline") return "goals.resumeHint.deadline";
+  return null;
+}
+
 /** 残り（天井 − 累計 − 走っている発火の取り置き）。天井が無ければ `null`。0 より下へは行かない。 */
 export function goalRemaining(goal: GoalView): number | null {
   if (goal.tokenCeiling == null) return null;

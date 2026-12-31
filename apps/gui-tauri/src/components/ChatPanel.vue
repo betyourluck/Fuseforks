@@ -1880,16 +1880,17 @@ async function newChat(): Promise<void> {
           <button
             v-if="isSystemDispatch(entry.row.message)"
             type="button"
-            class="mb-1 inline-flex max-w-full items-center gap-1.5 rounded-2xl bg-surface-2 px-3 py-1.5 text-left text-[11px] ring-1 ring-line transition hover:ring-accent/60"
+            class="flex max-w-full items-center gap-1.5 py-0.5 text-left text-[10px] text-ink-dim hover:text-ink"
             :aria-expanded="expandedPrompts.has(entry.row.message.id)"
             :title="$t('chat.dispatch.toggle')"
             data-dispatch-chip
             @click="togglePrompt(entry.row.message.id)"
           >
+            <!-- 並びはツール行と同じ（開閉の矢印 → 印 → 文）。枠は付けない — 吹き出しに見えると、畳んだ意味が薄れる。 -->
             <svg
-              viewBox="0 0 24 24"
-              class="size-3 shrink-0 text-ink-dim transition-transform"
+              class="size-2.5 shrink-0 transition-transform"
               :class="expandedPrompts.has(entry.row.message.id) ? 'rotate-90' : ''"
+              viewBox="0 0 16 16"
               fill="none"
               stroke="currentColor"
               stroke-width="2"
@@ -1897,10 +1898,27 @@ async function newChat(): Promise<void> {
               stroke-linejoin="round"
               aria-hidden="true"
             >
-              <path d="m9 6 6 6-6 6" />
+              <path d="m6 4 4 4-4 4" />
             </svg>
-            <span class="truncate text-ink-dim">{{ dispatchHeadline(entry.row.message.content) }}</span>
-            <span class="shrink-0 text-[10px] text-ink-dim tabular-nums">
+            <!-- アンテナ。ツール行の成否の丸の席に置く（コアが送った文で、成否を持たない）。 -->
+            <svg
+              class="size-3 shrink-0 text-accent"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+              data-dispatch-icon
+            >
+              <circle cx="12" cy="9" r="1.5" />
+              <path d="M12 10.5V21" />
+              <path d="M8.5 12.5a5 5 0 0 1 0-7M15.5 5.5a5 5 0 0 1 0 7" />
+              <path d="M5.5 15.5a9.5 9.5 0 0 1 0-13M18.5 2.5a9.5 9.5 0 0 1 0 13" />
+            </svg>
+            <span class="truncate">{{ dispatchHeadline(entry.row.message.content) }}</span>
+            <span class="shrink-0 tabular-nums">
               {{ $t("chat.toolDetail.chars", { count: formatCount(shownChars(entry.row.message.content)) }) }}
             </span>
           </button>

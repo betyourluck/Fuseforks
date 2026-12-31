@@ -56,6 +56,7 @@ describe("実行時に組む辞書の鍵", () => {
     ["goals.action", ["pause", "resume", "achieve", "stop"]],
     ["goals.confirm", ["achieveTitle", "achieveMessage", "stopTitle", "stopMessage", "deleteTitle", "deleteMessage"]],
     ["goals.checkOutcome", ["match", "no_match", "error", "timeout", "unapproved"]],
+    ["goals.resumeHint", ["budget", "deadline"]],
     ["osNotice", ["goalProposed", "goalMemoFull", "goalAchieved", "goalStoppedBudget", "goalStoppedDeadline"]],
     ["errors", ["GOAL_NOT_FOUND", "INVALID_GOAL", "GOAL_STORE_BLOCKED"]],
     ["tools", ["goal"]],
@@ -174,7 +175,8 @@ describe("予定のフォーム", () => {
   });
 
   it("済みの 1 回きりは「済み」と出し、一時停止のボタンを出さない", () => {
-    expect(scheduleDialog).toMatch(/if \(task\.done\) return t\("schedule\.done"\);\s*if \(!task\.enabled\)/);
+    // 「済み」が最初（間に、目標が止まっている予定の「待機中」が入る）。
+    expect(scheduleDialog).toMatch(/if \(task\.done\) return t\("schedule\.done"\);[\s\S]{0,400}if \(!task\.enabled\)/);
     expect(scheduleDialog).toMatch(/v-if="!task\.done"\s+:disabled="busy"\s+@click\.stop="toggleEnabled\(task\)"/);
   });
 });
@@ -245,5 +247,23 @@ describe("サーヴァントで絞る", () => {
 
   it("村から消えた個体で絞ったままにしない", () => {
     expect(scheduleDialog).toMatch(/watch\(agents, \(list\) => \{\s*filterAgent\.value = keepSelection\(list, filterAgent\.value\);/);
+  });
+});
+
+describe("実機の指摘から足した表示（2026-12-31）", () => {
+  it("絞り込み中の新規作成は、その個体を宛先・担当に入れておく", () => {
+    expect(scheduleDialog).toContain("Object.assign(draft, emptyDraft(), { to: filterAgent.value });");
+    expect(goalsPane).toContain("Object.assign(form, emptyGoalForm(), { owner: props.filterAgent });");
+  });
+
+  it("目標が止まっている予定は、次回の時刻ではなく待機中と出す（済みの次・一時停止より前）", () => {
+    expect(scheduleDialog).toMatch(
+      /if \(task\.done\) return t\("schedule\.done"\);[\s\S]{0,260}if \(task\.enabled && goalBlocks\(task\)\) return t\("schedule\.goalHeld"\);\s*if \(!task\.enabled\)/,
+    );
+    expect(scheduleDialog).toMatch(/return goal !== undefined && goal\.status\.kind !== "active";/);
+  });
+
+  it("天井か期限で止まった目標に、戻す手順を出す", () => {
+    expect(goalsPane).toMatch(/v-if="resumeHintKey\(selected\)"[^>]*data-goal-resume-hint/);
   });
 });

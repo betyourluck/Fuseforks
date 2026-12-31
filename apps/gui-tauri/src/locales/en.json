@@ -1501,7 +1501,8 @@
     "filterPlaceholder": "Type the start of a name",
     "filterClear": "Clear the filter",
     "filterNoMatch": "No servant starts with that",
-    "filterEmpty": "No schedules are addressed to this servant."
+    "filterEmpty": "No schedules are addressed to this servant.",
+    "goalHeld": "Waiting — the goal is not active"
   },
   "goals": {
     "new": "+ New",
@@ -1588,7 +1589,11 @@
       "deleteTitle": "Delete this goal?",
       "deleteMessage": "Deletes the goal \"{title}\". Its notes go to the trash, and {count} bound schedule(s) are disabled and unbound."
     },
-    "filterEmpty": "This servant owns no goals."
+    "filterEmpty": "This servant owns no goals.",
+    "resumeHint": {
+      "budget": "Stopped at the ceiling. Raise the ceiling, press \"Save\", then press \"Resume\" — bound schedules fire again.",
+      "deadline": "Stopped at the deadline. Move the deadline later, press \"Save\", then press \"Resume\" — bound schedules fire again."
+    }
   },
   "session": {
     "title": "Conversations",

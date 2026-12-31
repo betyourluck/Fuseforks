@@ -16,6 +16,7 @@ import {
   goalStatusKey,
   isOpen,
   pendingProposalCount,
+  resumeHintKey,
 } from "./goals";
 import type { GoalStatus, GoalView } from "../types";
 
@@ -151,5 +152,18 @@ describe("残りと利用者の手番", () => {
   it("完了の検査のコマンド行は、コマンドと引数を並べた原文", () => {
     expect(doneCheckCommandLine(fullGoal())).toBe("python check.py --strict");
     expect(doneCheckCommandLine(bareGoal())).toBe("");
+  });
+});
+
+describe("止まった目標を戻す案内", () => {
+  it("天井と期限で止まったときだけ、直してから再開する手順を出す", () => {
+    const goal = (status: GoalStatus): GoalView => ({ ...fullGoal(), status });
+    expect(resumeHintKey(goal({ kind: "stopped", reason: "budget" }))).toBe("goals.resumeHint.budget");
+    expect(resumeHintKey(goal({ kind: "stopped", reason: "deadline" }))).toBe("goals.resumeHint.deadline");
+    // 手動の停止・達成・動いている目標は「再開」だけで足りるか、案内が要らない。
+    expect(resumeHintKey(goal({ kind: "stopped", reason: "user" }))).toBeNull();
+    expect(resumeHintKey(goal({ kind: "achieved", by: "check" }))).toBeNull();
+    expect(resumeHintKey(goal({ kind: "active" }))).toBeNull();
+    expect(resumeHintKey(goal({ kind: "paused" }))).toBeNull();
   });
 });

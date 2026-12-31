@@ -32,6 +32,7 @@ import {
   goalRemaining,
   goalStatusKey,
   isOpen,
+  resumeHintKey,
 } from "../lib/goals";
 import { goalCheckDisplay } from "../lib/scheduleProbe";
 import type { GoalAction, GoalView, ScheduleView } from "../types";
@@ -111,7 +112,8 @@ watch(selected, (goal) => {
 function startNew(): void {
   selectedId.value = null;
   panel.value = "new";
-  Object.assign(form, emptyGoalForm());
+  // 絞り込み中は、その個体を担当に入れておく。変えられる。
+  Object.assign(form, emptyGoalForm(), { owner: props.filterAgent });
   memoText.value = "";
   memoLoaded.value = "";
 }
@@ -388,6 +390,10 @@ function boundSchedules(goal: GoalView): ScheduleView[] {
                   {{ task.recurrenceLabel }}
                 </button>
               </div>
+              <!-- 天井か期限で止まった目標は、「再開」だけでは戻らない（直してから）。次の手を書く。 -->
+              <p v-if="resumeHintKey(selected)" class="text-warn" data-goal-resume-hint>
+                {{ $t(resumeHintKey(selected)!) }}
+              </p>
               <p v-if="!selected.boundSchedules && isOpen(selected.status)" class="text-warn">
                 {{ $t("goals.noSchedules") }}
               </p>

@@ -59,8 +59,17 @@ describe("会話ペインの配線", () => {
     );
   });
 
+  it("畳んだ札は枠を持たず、ツール行と同じ小さい字で、アンテナの印を出す", () => {
+    const chip = /<button\s+v-if="isSystemDispatch\(entry\.row\.message\)"[\s\S]*?<\/button>/.exec(panel);
+    expect(chip).not.toBeNull();
+    const classes = /class="([^"]*)"/.exec(chip![0])![1];
+    expect(classes).toContain("text-[10px]");
+    expect(classes).not.toMatch(/ring-|rounded-2xl|bg-surface/);
+    expect(chip![0]).toContain("data-dispatch-icon");
+  });
+
   it("畳みは高さを測らない（会話ペインは zoom の場所）", () => {
-    const chip = /data-dispatch-chip[\s\S]{0,900}<\/button>/.exec(panel);
+    const chip = /data-dispatch-chip[\s\S]*?<\/button>/.exec(panel);
     expect(chip).not.toBeNull();
     expect(chip![0]).not.toMatch(/getBoundingClientRect|offsetHeight|scrollHeight/);
   });

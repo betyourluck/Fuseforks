@@ -1501,7 +1501,8 @@
     "filterPlaceholder": "输入名称的开头",
     "filterClear": "取消筛选",
     "filterNoMatch": "没有以此开头的仆从",
-    "filterEmpty": "没有发给这名仆从的计划。"
+    "filterEmpty": "没有发给这名仆从的计划。",
+    "goalHeld": "目标未在进行，等待中"
   },
   "goals": {
     "new": "＋ 新建",
@@ -1588,7 +1589,11 @@
       "deleteTitle": "要删除此目标吗？",
       "deleteMessage": "删除目标“{title}”。备注会被送入回收站，绑定的 {count} 个计划会被停用并从目标中解除。"
     },
-    "filterEmpty": "这名仆从没有负责的目标。"
+    "filterEmpty": "这名仆从没有负责的目标。",
+    "resumeHint": {
+      "budget": "已达到上限并停止。提高上限并“保存”后，再按“恢复”，绑定的计划会再次触发。",
+      "deadline": "已过期限并停止。把期限改到更晚并“保存”后，再按“恢复”，绑定的计划会再次触发。"
+    }
   },
   "session": {
     "title": "对话",
