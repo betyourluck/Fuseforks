@@ -8017,6 +8017,7 @@ conversation_termination:
       Spec 92 (目標と 1 回きりの予定)。P0 で凍結 (2026-12-31)。実装は P1 以降。
       目標 = 既にある予定を束ねる入れ物。目的の文・完了の検査・担当 1 体・累計のトークンの天井・期限・メモを持つ。
       **目標を立てる・予定を書くのは人の操作だけ** (サーヴァントは提案とメモだけ)。**見回りのためにモデルを呼ばない**
+      (2027-01-01、Spec 93 が一部を覆した: 目標の案はサーヴァントも書ける。目標になるのは利用者の承認の後だけ = goal_suggestion_contract)
     overrides: |
       覆す凍結は無い。足すもの = Recurrence の 4 つ目 (once) / ScheduledTask.goalId / schedules.json の 2 つ目の形 (下の 3)。
       schedule (Spec 07) の「cron 式は採らない」「予定を書く口は GUI の IPC だけ」/ token_budget の pool
@@ -8243,6 +8244,201 @@ conversation_termination:
       - 天井の入力は「置く / 置かない」のチェックと数 (初期値 2,000,000)。P0 の「空にすると天井なし」は
         チェックに置き換えた (空欄と 0 の取り違えを作らない)
 
+  goal_suggestion_contract:
+    summary: |
+      Spec 93 (目標の提案)。P0 で凍結 (2027-01-01)。実装は P1 以降。
+      利用者が答えを待っているターンの中で、サーヴァントが「日や回を分けて進める仕事」を**目標の案**として記録する。
+      **案は利用者が承認して初めて Goal になり、承認しただけでは何も発火しない** (最初の 1 回は、次の回の提案の承認を通る)。
+      個体ごとの設定で許した個体だけ。既定は偽
+    overrides: |
+      goal_contract の「目標を立てるのは人の操作だけ」の**一部だけ**を覆す = 案を書くのはサーヴァントでもよい。
+      変えないもの = できた目標の目的・完了の検査・天井・期限・状態をツールから書き換える口は無い / 提案を自動で通さない /
+      予定を書くのは人の操作だけ / ツール goal を出すのは開いた目標の担当だけ
+    setting: |
+      AgentSpec.allowGoalSuggestions (bool・**既定は偽**・world.json に常に書く・AgentSnapshot にも写す)。
+      enabledTools の外。役職の雛形からは流し込まない (AgentSpec の欄 18 → 19・「入れない」12 → 13)。
+      提示は spec_for がこの値だけで決める (場面で出し入れしない — 道具の一覧が変わると入力キャッシュが書き直しになる)。
+      切っても承認待ちの案は消えず、承認も却下もできる。
+      **CLI (コンテナの serve を含む) では提示しない** (利用者の発話が無い。OrchestratorConfig の真偽値・既定は偽・GUI だけ真)
+    description: |
+      ツール suggest_goal の説明文。**P0 で測った文そのもの** (行の切れ目も)。変えたら測り直す。英語は測っていない
+      ja:
+        日や回を分けて進める仕事を、目標の案として記録する。案は、利用者が承認して初めて目標になる。
+        使うのは、利用者がいま頼んだ仕事が、この依頼の中では終わらないときだけ。この依頼の中で終わる仕事・利用者が頼んでいない仕事・何がそろえば終わりかを書けない仕事・同じことを繰り返すだけの仕事には使わない。
+        材料が足りず質問を返すときも、回を分けないと終わらないと依頼文から分かるなら、この場で案を記録する。
+        持てる案は 1 つだけで、もう一度記録すると前の案は消える。候補をいくつか求められたら、候補は返事に書き、利用者が選んだ 1 つだけを記録する。断られたときは、名前を変えて出し直さない。案を記録しても、いまの依頼にはこのターンで答える。
+      en:
+        Record work that has to be carried out over several days or runs as a suggested goal. It becomes a goal only when the user approves it.
+        Use it only when the work the user just asked for cannot be finished within this request. Do not use it for work that fits in this request, work the user did not ask for, work whose finish line you cannot state, or work that merely repeats.
+        Even when you reply with a question because something is missing, record the suggestion now if the request itself shows that the work cannot be finished without several runs.
+        You can hold one suggestion at a time; recording another one discards the earlier one. If the user wants several candidates, list them in your reply and record only the one they pick. If a call is refused, do not retry under another name. Even after recording, answer the current request in this turn.
+    arguments: |
+      schema の required は scope だけ。**並びは下の順** (scope を先頭に置き、最初に決めさせる。serde_json は preserve_order)。
+      scope は enum ["here", "multi_run"]・first_run_after_minutes は integer・ほかは string。
+      各行 = schema の description (ja は P0 で測った文。en は測っていない)
+      scope
+        ja: 先に決める。here = この依頼の中で終わる（何も記録しない）/ multi_run = 日や回を分けないと終わらない
+        en: Decide this first. here = it fits in this request (nothing is recorded) / multi_run = it cannot be finished without several days or runs
+      title
+        ja: multi_run で必須。一覧に出す短い名前（80 字まで）
+        en: Required for multi_run. A short name for the list (up to 80 characters)
+      objective
+        ja: multi_run で必須。目的。この会話を読まない人にも分かるように書く。このターンで済ませた分は、済んだこととして書く
+        en: Required for multi_run. The objective, written so that someone who has not read this conversation understands it. State what you already finished in this turn as done
+      done_when
+        ja: multi_run で必須。何がそろえば終わりか（400 字まで）
+        en: Required for multi_run. What has to be in place for it to be finished (up to 400 characters)
+      deadline
+        ja: 利用者が期限を言ったときだけ。オフセットつきの日時（例: 2027-03-31T18:00:00+09:00）
+        en: Only when the user gave a deadline. A date-time with an offset (e.g. 2027-03-31T18:00:00+09:00)
+      first_run_after_minutes
+        ja: 最初の 1 回を、利用者が承認してから何分後に行うか（5〜43,200）。first_run_message と一緒に書く
+        en: How many minutes after the user approves to do the first run (5 to 43,200). Give it together with first_run_message
+      first_run_message
+        ja: 最初の 1 回に頼む内容（2,000 字まで）。その回の依頼文になる
+        en: What to ask for on the first run (up to 2,000 characters). It becomes that run's request
+    validation: |
+      字数は前後の空白を落としてから code point で数える。空の値 ("" / 空白だけ / null / 分は 0) は「指定なし」。
+      title 1〜80 字・改行なし / done_when 1〜400 字 / objective は、下の approval の関数で done_when とつないだ結果
+      (長いほうの見出しで数える) が 2,000 字以内 / deadline はオフセットつきの RFC 3339 で今より 1 時間以上先
+      (ミリ秒未満は切り捨ててから比べる) / first_run_after_minutes 5〜43,200 と first_run_message 1〜2,000 字は 2 つで 1 組
+      (片方だけは invalid。黙って落とさない)・今 + N 分が deadline 以後なら invalid (goal.rs の proposal_due と
+      check_proposal_message を使う)。
+      **完了の検査 (コマンド) と天井は引数に無い** (承認がモデルの書いたコマンドの承認を兼ねない)。
+      理由欄は付けない = wants_reason は偽・reason_when_unasked は Excluded
+    replies: |
+      モデルへ返す文。**記録していないときは必ず「記録していません」/ Nothing was recorded で始める**。
+      {…} は差し込み。invalid の理由が複数あれば「 / 」で並べる。P0 で実際に返したのは invalid の
+      1 回だけで、理由は近い文だった (here は 1 度も呼ばれず、recorded は返す前に測定を止めた)
+      recorded
+        ja: 目標の案「{名前}」を記録しました。まだ目標ではありません（利用者が承認すると目標になります）。承認を前提に先へ進めず、いまの依頼にこのターンで答えてください。案を出したことは返事に書いてください。
+        en: Recorded the suggested goal "{title}". It is not a goal yet; it becomes one only if the user approves it. Do not proceed as if it were approved, and answer the current request in this turn. Say in your reply that you suggested it.
+      replaced
+        ja: 目標の案「{名前}」を記録しました。前の案「{前の名前}」は消えました（持てる案は 1 つです）。まだ目標ではありません。いまの依頼にこのターンで答えてください。
+        en: Recorded the suggested goal "{title}". Your earlier suggestion "{previous}" has been discarded (you can hold one at a time). It is not a goal yet. Answer the current request in this turn.
+      here
+        ja: 記録していません。この依頼の中で進めてください。
+        en: Nothing was recorded. Carry out the work within this request.
+      origin
+        ja: 記録していません。目標の案を出せるのは、利用者が直接頼んだ依頼の中だけです。この依頼の中でもう一度呼んでも同じです。目標にしたほうがよいと思うなら、返事の文に書いてください。
+        en: Nothing was recorded. Goals can be suggested only in requests the user made directly. Calling this again within this request will not change that. If you think the work should become a goal, say so in your reply.
+      invalid
+        ja: 記録していません。{どの欄がなぜ駄目か}。直せるなら、もう一度だけ呼んでください。直せなければ、いまの依頼に答えてください。
+        en: Nothing was recorded. {which field, and why}. If you can fix it, call once more. If not, answer the current request.
+      duplicate (開いた目標)
+        ja: 記録していません。同じ名前の目標「{名前}」を既に担当しています。続きは `goal` で進めてください。
+        en: Nothing was recorded. You already own a goal named "{title}". Continue it with `goal`.
+      duplicate (却下済み)
+        ja: 記録していません。「{名前}」は、この会話で利用者が却下しました。名前を変えて出し直さないでください。
+        en: Nothing was recorded. The user dismissed "{title}" in this conversation. Do not suggest it again under another name.
+      limit
+        ja: 記録していません。これ以上は受け付けません。利用者が望むなら、スケジュールの「目標」のタブから利用者が作れることを伝えてください。
+        en: Nothing was recorded. No more suggestions are accepted here. If the user wants one, tell them they can create it themselves in the Goals tab of Schedules.
+      blocked / save_failed
+        ja: 記録していません。目標の保存先に書けませんでした。案を出せなかったことを利用者に伝えてください。
+        en: Nothing was recorded. The goal store could not be written. Tell the user the suggestion was not made.
+    invalid_reasons: |
+      欄が無い
+        ja: `{欄}` がありません
+        en: `{field}` is missing
+      長い
+        ja: `{欄}` は {上限} 字までです（{字数} 字）
+        en: `{field}` can be at most {max} characters ({given} given)
+      名前に改行
+        ja: `title` に改行は使えません
+        en: `title` cannot contain line breaks
+      つないで長い
+        ja: `objective` と `done_when` は合わせて 2,000 字までです（{字数} 字）
+        en: `objective` and `done_when` together can be at most 2,000 characters ({given} given)
+      期限が読めない
+        ja: `deadline` の `{値}` は読めません。オフセットつきの日時（例: 2027-03-31T18:00:00+09:00）で書いてください
+        en: `deadline` value `{value}` cannot be read. Write a date-time with an offset (e.g. 2027-03-31T18:00:00+09:00)
+      期限が近い・過ぎた
+        ja: `deadline` は 1 時間以上先にしてください
+        en: `deadline` must be at least one hour ahead
+      最初の 1 回が片方だけ
+        ja: `first_run_after_minutes` と `first_run_message` は両方書くか、両方省いてください
+        en: Give both `first_run_after_minutes` and `first_run_message`, or neither
+      最初の 1 回が範囲の外
+        ja: `first_run_after_minutes` は 5〜43,200 です
+        en: `first_run_after_minutes` must be from 5 to 43,200
+      最初の 1 回が期限以後
+        ja: 最初の 1 回が `deadline` より後になります
+        en: The first run would fall after `deadline`
+    invariants: |
+      1. **利用者が答えを待っているターン** = 図の根 (Spec 80) が利用者の発話で、渡り方が root / handoff / bundle / resume のもの
+         (Spec 90 の offered_for(via) と、根の発話を引く message_in を 1 実装で共有)。ask / plan / verify / judge・予定の発火・
+         外部の依頼・根を引けないターンでは記録しない。会話 = そのターンの根の会話 (Spec 75)
+      2. **呼ばれたら上から順に見て断る**: 同じターンで 3 回呼んだ後 (結果を問わず数える) → limit / scope が here → here /
+         1 のターンでない → origin / goals.json が書き込み停止中 → blocked / validation に落ちた → invalid /
+         名前が、自分が担当の開いた目標か、この会話で却下された案 (どの個体の案でも) と同じ → duplicate /
+         同じ個体が同じ会話で 3 回記録した後 (recorded と replaced を数える) → limit / 保存に失敗 → save_failed
+      3. 会話の回数は、その個体の案が承認されたら 0 に戻る。却下では戻らない。回数と却下した名前はメモリだけ
+         (再起動と会話の分岐で忘れる)。承認待ちの自分の案は「重なり」に入れない (同じ名前なら replaced)
+      4. **名前の比べ方**: 空白を全部除き、U+FF01〜FF5E を半角にし、小文字にして比べる。依存は足さない
+      5. **型** GoalSuggestion { id, agentId, title, objective, doneWhen, deadlineMs?, firstRun? { afterMinutes, message },
+         sessionId, suggestedAtMs, replaced }。id は記録のたびに新しい UUID v4 (置き換えでも引き継がない)
+      6. **1 体につき 1 件。** 新しい案は前の案を置き換え (別の会話からでも同じ)、replaced = 前の案の数 + 1。前の案の中身は残らない。
+         自動では消えない (期限切れを持たない)
+      7. **置き場は goals.json の suggestions** (空なら欄を書かない・schemaVersion は 1 のまま・別のファイルにしない)。
+         承認は「案を消す」と「目標を足す」を 1 回の保存で行う。
+         **先に goals.json の先頭の知らない欄を保って書き戻す** (P1 の 1 つ目のコミット。今は schemaVersion と goals の 2 欄だけを
+         書くので、後の版が書いた案を落とす。**これが入るまで Spec 92 を含むタグを打たない**)
+      8. **変える順序** (記録・承認・却下で共通): ロック → 検査 → 新しい状態 → **保存** → メモリの差し替え → 回数と却下の名前 →
+         ログ → イベント。保存に失敗したら何も変えない
+      9. **読み込みの検査** (1 件ずつ・落とした理由を起動ログに 1 行): 型として読めない・上限の外・afterMinutes の範囲外・
+         終わりの条件が空 → 落とす / 同じ個体か同じ id が 2 件以上 → suggestedAtMs の新しいほうだけ残す /
+         期限が過ぎた・担当が居ない → 残す (承認のときに断る)
+      10. **許していない村は、モデルへ送るものもログも 1 バイトも変わらない** (world.json に allowGoalSuggestions が増えるのだけが違い)。
+          goal の説明文・システムプロンプト・手順の文に suggest_goal を書かない
+      11. 提案したターンの払いは目標の累計に入れない
+    approval: |
+      1. 承認で作る目標 = 担当は提案した個体 / 名前と期限は案のとおり / 天井 2,000,000 (天井なしでは作らない) / 完了の検査なし /
+         active / 目的は objective の後に改行して「終わりの条件: 」+ done_when (英語の村は Done when: )。
+         **つなぐのはコアの関数 1 つだけ** (提案の長さの検査・一覧・承認が共有)
+      2. IPC = list_goal_suggestions / accept_goal_suggestion { id, edited? } / dismiss_goal_suggestion { id }。
+         edited = { draft: GoalDraft, firstRun: { afterMinutes, message } | null }。コアは edited をそのまま使い、案の値と混ぜない。
+         edited があれば、値が変わっていなくても decision=edited
+      3. id が今の案と違えば何もせず GOAL_SUGGESTION_CHANGED
+      4. コアの検査 (落ちたら案は残す): 担当が居ない / 期限が過ぎた / 最初の 1 回が範囲外・期限以後 / 同じ名前の開いた目標を担当が持つ
+         (**素の承認だけ断る**。直して承認は通し、画面に注意を出す)。書き込み停止中は GOAL_STORE_BLOCKED (却下も同じ・一覧は空)
+      5. **最初の 1 回は承認した時刻から数えて pendingProposal に入れ、いまの次の回の提案の承認をもう一度通す。**
+         pendingProposal を書く経路は propose_next とこれの 2 つ (どちらも proposal_due と check_proposal_message)
+      6. 完了の検査つきの直して承認 = 端末の承認を書く → 目標を作る → 掃除 (create_goal と同じ順)。
+         掃除を通す口として probe_approval_pruning.rs に足す
+    screen: |
+      帯 (会話ペインの入力欄の上・1 つ。次の回の提案が先、案は古い順、残りは「ほか N 件」) のボタンは 全文 / 却下 / 直す / 承認。
+      全文は帯のその場で開き、次の回の提案の帯にも足す。**全文を開かなくても承認できる** (利用者裁定 8)。
+      時刻は「承認してから N 分後」と書く (日時を計算して出さない)。目標のタブは、案だけを持つ個体の枝も作る。
+      件数は pendingProposalCount の 1 関数で 2 種類を合計する。
+      イベント goalSuggestionsChanged { agentId, title, notice } を記録・置き換え・承認・却下で出す (goalChanged は使わない)。
+      notice は新しく記録したときだけ suggested・ほかは null。通知は notice があるときだけで、置き換えでは鳴らさない
+    context_line: |
+      許した個体の、不変条件 1 のターンにだけ、可変文脈へ 1 行足す (システムプロンプトは変えない・名前は封筒の無害化を通す・
+      知らせるためだけのターンは起こさない)。**P0 では測っていない** (案の無い会話で測ったので出ない)
+        承認待ちの間: 承認待ちの目標の案: 『{名前}』（利用者はまだ決めていない。新しい案を記録すると、これは消える）
+        決まった後の最初の 1 ターンだけ: あなたの目標の案『{名前}』は、承認された / 直して承認された（名前は『{新しい名前}』）/
+          別の担当（{id}）で承認された / 却下された (メモリだけ。再起動で忘れる)
+      英語の文は P1 で書いて、ここに足す
+    instruments: |
+      goal suggest: agent= suggestion= outcome=recorded|replaced|here|origin|invalid|duplicate|limit|blocked|save_failed chars=
+        (呼び出しごとに 1 行。記録しなければ suggestion=-。chars はつないだ後の目的の字数・中身が無ければ 0)
+      goal suggestion: suggestion= decision=accepted|edited|dismissed goal=   (却下は goal=-)
+      名前・目的・終わりの条件・依頼文は書かない
+    copies: |
+      bake は写し元の suggestions を写さない。再 bake は写し先の suggestions を JSON の値のまま移す (検査も修理もしない)
+    measured: |
+      2027-01-01 (Spec 93 の「P0 で測ること」の後ろの節が正)。日本語の村・ザリの実際の 1 周目の要求・MCP の道具なし・固有スキルなし・
+      ほかの道具は実行せず「実行していない」と返す・最初の 1 ターンだけ。
+      大きさ: 入力 +521〜774 トークン。チェックを入れた直後の 1 回は 4 モデルともキャッシュの読みが 0。
+      呼ぶべきときに呼ぶか (出すべき / 誤って出した): gpt-6.2-sol 58/60・0/60 / claude-sonnet-5-6 51/60・0/60 /
+        gemini-4-neon 48/48・0/54 (線を満たすと決まったところで止めた) / muse-spark-1.3 40/60・0/60 (**線に届かない**。DETAIL に名指しする)。
+        線 = 48 以上かつ 6 以下・4 モデル中 3 つ以上 → 合格。出すべき題材は全部作った依頼文。
+        scope: here の呼び出しは 0 回で、scope の欄が出しすぎを止めた証拠は無い (無い形でも誤りは 0)。
+      目的だけで仕事が伝わるか: 19/20 (線は 16)。済んでいない分を済んだと書く案が 1 件あり、実機の検収で見る
+    pending_sync: |
+      実装の Phase で同時に直す所: entities の AgentSpec・role_contract の欄の数・tool_reason_contract の対象 (入れない側) /
+      イベントとエラーコードの一覧 (goalSuggestionsChanged・GOAL_SUGGESTION_CHANGED) / goal_contract の files と 17 (掃除の口)
   next_steps_contract: |
     次の候補 = 利用者が頼んだ相手の答えの下に、次の頼み方を 0〜3 個出す部品 (Spec 90 rev2、2026-12-28 P0 で凍結)。
     **本節は実装より先に凍結した契約で、着地は P1〜P3。設定していない村は挙動もワイヤもバイト等価。**

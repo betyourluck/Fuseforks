@@ -1,7 +1,8 @@
 # Spec 93: 目標の提案 — サーヴァントが「これは目標にしたほうがいい」と言い出せるようにする
 
 - 状態: **Draft rev6・未決 0**（2027-01-01 下書き → 同日、利用者が 6 つを裁定して rev2 → 手元の実装（`7f0488a`）に当てて rev3・起票 →
-  査読 5 点で rev4 → 査読 2 件目で rev5（未決 4）→ 同日、利用者が残る 4 つを推しのとおりに裁定して rev6。次は P0。実装は未着手）
+  査読 5 点で rev4 → 査読 2 件目で rev5（未決 4）→ 同日、利用者が残る 4 つを推しのとおりに裁定して rev6 → 同日、**P0 の測定が 3 つとも完了（合否のある 2 つは合格）**。
+  契約 `goal_suggestion_contract` を `data_contract.yaml` に凍結し、**P0 完了**。次は P1。実装は未着手）
 - 起点: 利用者（2027-01-01 0:03 JST）—「年初はエージェントから目標化を提案したりできるようにしたい。」
 - 読みの範囲: **［コード］** = 手元の `7f0488a`（Spec 92 の P0〜P5 と、P6 の実機から足したものまで入っている）で確かめたこと /
   **［ログ］** = 2026-12-31 の実機の `fuseforks.log` / **［会話］** = 同じ日の利用者とのやり取り
@@ -92,17 +93,32 @@
 > 日や回を分けて進める仕事を、目標の案として記録する。案は、利用者が承認して初めて目標になる。
 > 使うのは、利用者がいま頼んだ仕事が、この依頼の中では終わらないときだけ。この依頼の中で終わる仕事・利用者が頼んでいない仕事・
 > 何がそろえば終わりかを書けない仕事・同じことを繰り返すだけの仕事には使わない。
+> 材料が足りず質問を返すときも、回を分けないと終わらないと依頼文から分かるなら、この場で案を記録する。
 > 持てる案は 1 つだけで、もう一度記録すると前の案は消える。候補をいくつか求められたら、候補は返事に書き、利用者が選んだ 1 つだけを
 > 記録する。断られたときは、名前を変えて出し直さない。案を記録しても、いまの依頼にはこのターンで答える。
 
 > Record work that has to be carried out over several days or runs as a suggested goal. It becomes a goal only when the user approves it.
 > Use it only when the work the user just asked for cannot be finished within this request. Do not use it for work that fits in this
 > request, work the user did not ask for, work whose finish line you cannot state, or work that merely repeats.
+> Even when you reply with a question because something is missing, record the suggestion now if the request itself shows that the work
+> cannot be finished without several runs.
 > You can hold one suggestion at a time; recording another one discards the earlier one. If the user wants several candidates, list them in
 > your reply and record only the one they pick. If a call is refused, do not retry under another name. Even after recording, answer the
 > current request in this turn.
 
 **引数**（schema の `required` は `scope` だけ。`here` のときにダミーを書かせないため。残りの「要る」は各欄の説明文と実行時の検査で示す）:
+
+**引数の説明文**（schema の `description`。これも P0 で測る対象）:
+
+| 引数 | 日本語 | 英語 |
+|---|---|---|
+| `scope` | 先に決める。here = この依頼の中で終わる（何も記録しない）/ multi_run = 日や回を分けないと終わらない | Decide this first. here = it fits in this request (nothing is recorded) / multi_run = it cannot be finished without several days or runs |
+| `title` | multi_run で必須。一覧に出す短い名前（80 字まで） | Required for multi_run. A short name for the list (up to 80 characters) |
+| `objective` | multi_run で必須。目的。この会話を読まない人にも分かるように書く。このターンで済ませた分は、済んだこととして書く | Required for multi_run. The objective, written so that someone who has not read this conversation understands it. State what you already finished in this turn as done |
+| `done_when` | multi_run で必須。何がそろえば終わりか（400 字まで） | Required for multi_run. What has to be in place for it to be finished (up to 400 characters) |
+| `deadline` | 利用者が期限を言ったときだけ。オフセットつきの日時（例: 2027-03-31T18:00:00+09:00） | Only when the user gave a deadline. A date-time with an offset (e.g. 2027-03-31T18:00:00+09:00) |
+| `first_run_after_minutes` | 最初の 1 回を、利用者が承認してから何分後に行うか（5〜43,200）。first_run_message と一緒に書く | How many minutes after the user approves to do the first run (5 to 43,200). Give it together with first_run_message |
+| `first_run_message` | 最初の 1 回に頼む内容（2,000 字まで）。その回の依頼文になる | What to ask for on the first run (up to 2,000 characters). It becomes that run's request |
 
 | 引数 | 要るとき | 中身と上限（字数は前後の空白を落としてから、code point で数える） |
 |---|---|---|
@@ -121,7 +137,7 @@
 - 理由欄（Spec 27）は付けない（引数がそのまま画面に出る）。`wants_reason` は偽・`reason_when_unasked` は `Excluded`
   （返さないと、画面が自前の道具を「外部ツール」と出す）。`tool_reason_contract` の対象の一覧にも足す
 
-**モデルへ返す文**（村がモデルへ話す言語。英語は同じ意味で、P0 の前に書いて一緒に凍結する）:
+**モデルへ返す文**（村がモデルへ話す言語）:
 
 | `outcome` | 返す文 |
 |---|---|
@@ -135,7 +151,35 @@
 | `limit` | 記録していません。これ以上は受け付けません。利用者が望むなら、スケジュールの「目標」のタブから利用者が作れることを伝えてください。 |
 | `blocked` / `save_failed` | 記録していません。目標の保存先に書けませんでした。案を出せなかったことを利用者に伝えてください。 |
 
-記録していないときは必ず「記録していません」で始める（利用者に「提案しました」と言わせない）。
+英語（2027-01-01、P0 の準備で書いた）:
+
+| `outcome` | 返す文 |
+|---|---|
+| `recorded` | Recorded the suggested goal "{title}". It is not a goal yet; it becomes one only if the user approves it. Do not proceed as if it were approved, and answer the current request in this turn. Say in your reply that you suggested it. |
+| `replaced` | Recorded the suggested goal "{title}". **Your earlier suggestion "{previous}" has been discarded** (you can hold one at a time). It is not a goal yet. Answer the current request in this turn. |
+| `here` | Nothing was recorded. Carry out the work within this request. |
+| `origin` | Nothing was recorded. Goals can be suggested only in requests the user made directly. Calling this again within this request will not change that. If you think the work should become a goal, say so in your reply. |
+| `invalid` | Nothing was recorded. {which field, and why}. If you can fix it, call once more. If not, answer the current request. |
+| `duplicate` (open goal) | Nothing was recorded. You already own a goal named "{title}". Continue it with `goal`. |
+| `duplicate` (dismissed) | Nothing was recorded. The user dismissed "{title}" in this conversation. Do not suggest it again under another name. |
+| `limit` | Nothing was recorded. No more suggestions are accepted here. If the user wants one, tell them they can create it themselves in the Goals tab of Schedules. |
+| `blocked` / `save_failed` | Nothing was recorded. The goal store could not be written. Tell the user the suggestion was not made. |
+
+`invalid` の理由（`{どの欄がなぜ駄目か}` に入る。複数あれば全部を「 / 」で並べる）:
+
+| 理由 | 日本語 | 英語 |
+|---|---|---|
+| 欄が無い | `{欄}` がありません | `{field}` is missing |
+| 長い | `{欄}` は {上限} 字までです（{字数} 字） | `{field}` can be at most {max} characters ({given} given) |
+| 名前に改行 | `title` に改行は使えません | `title` cannot contain line breaks |
+| つないで長い | `objective` と `done_when` は合わせて 2,000 字までです（{字数} 字） | `objective` and `done_when` together can be at most 2,000 characters ({given} given) |
+| 期限が読めない | `deadline` の `{値}` は読めません。オフセットつきの日時（例: 2027-03-31T18:00:00+09:00）で書いてください | `deadline` value `{value}` cannot be read. Write a date-time with an offset (e.g. 2027-03-31T18:00:00+09:00) |
+| 期限が近い・過ぎた | `deadline` は 1 時間以上先にしてください | `deadline` must be at least one hour ahead |
+| 最初の 1 回が片方だけ | `first_run_after_minutes` と `first_run_message` は両方書くか、両方省いてください | Give both `first_run_after_minutes` and `first_run_message`, or neither |
+| 最初の 1 回が範囲の外 | `first_run_after_minutes` は 5〜43,200 です | `first_run_after_minutes` must be from 5 to 43,200 |
+| 最初の 1 回が期限以後 | 最初の 1 回が `deadline` より後になります | The first run would fall after `deadline` |
+
+記録していないときは必ず「記録していません」/ Nothing was recorded で始める（利用者に「提案しました」と言わせない）。
 
 ### D3 記録する場面
 
@@ -376,9 +420,135 @@
    「何を・どこに対して・何がそろえば終わりか」を言わせる。**合格の線（裁定 7）: 3 つとも元の依頼と合うものが 16 件以上**。届かなければ
    `objective` の説明を直して測り直す（ボタンへは切り替えない）
 
+### 最初の 10 回と費用の見積もり（2027-01-01）
+
+- **正解は利用者が確定**（同日）: 40 件を見立てのまま。毎週の連載 2 件（FX・G1 予想）は「出さない」。題材の本文は会話の写しを含むので
+  リポジトリに入れない（`extra/spec93-p0/`）。**出すべき 20 件は全部作った依頼文**で、2026-08-15〜2027-01-01 の依頼 2,485 件を語で探しても、
+  日や回を分けて進めてほしいと書いた依頼は見つからなかった。P0 で分かるのは「頼まれたら呼べるか」で、普段の出番の多さではない
+- **要求の作り方**: 村の写しから本物の組み立てでザリ（`agent`）の 1 周目を取り出し、`skill` の後ろに `suggest_goal` を足して、4 社に同じ要求を送る。
+  固有スキルは外す。MCP の道具は無い。ほかの道具は実行せず「測定のため実行していない」と返す。1 回 = 6 周まで・案が検査に通ったら止める
+- **モデル**: 4 社は Spec 82 と同じで、いま村で使っているもの = claude-sonnet-5-6 / gpt-6.2-sol / gemini-4-neon / muse-spark-1.3
+- **結果**: 10 回のうち 7 回が成立。**Claude の 3 回は鍵の 401 で送れていない**（同じテンプレートは同日 12:49 まで実機で通っていた。原因は未確認）。
+  成立した 7 回は、出すべき 3 回で案が 3、出さない 4 回で案が 0。数が少ないので合否は言えない
+
+| モデル | 回 | 1 回あたりの費用（テンプレートの単価） |
+|---|---|---|
+| gpt-6.2-sol | 3 | 0.012 ドル（最初の 1 回だけキャッシュの書き込みで +0.04） |
+| gemini-4-neon | 2 | 0.086 ドル |
+| muse-spark-1.3 | 2 | 0.046 ドル |
+| claude-sonnet-5-6 | 0 | 測れていない（ほかのモデルのトークン数に単価を当てると約 0.03 ドル） |
+
+- **全体の見積もり: 約 25 ドル**（1 段目 160 回を gpt-6.2-sol と claude-sonnet-5-6 で 3.4 / 2 段目 480 回で 21 / 目的だけで伝わるか 20 回で 0.5）。
+  7 回からの見積もりなので、18〜35 ドルの幅がある。2 段目の半分は gemini-4-neon
+
+### 1 段目の結果（2027-01-01。160 回。2 段目は始めていない）
+
+| モデル | 形 | 出すべき 20 件で出した | 出さない 20 件で誤って出した |
+|---|---|---|---|
+| claude-sonnet-5-6 | `scope` あり | 16 | 0 |
+| claude-sonnet-5-6 | `scope` なし | 16 | 0 |
+| gpt-6.2-sol | `scope` あり | 13 | 0 |
+| gpt-6.2-sol | `scope` なし | 10 | 0 |
+
+- **出しすぎは 80 回で 0**（連載の 2 件も含む）。`scope: here` を書いた呼び出しも 0 = 終わる仕事では道具そのものを呼ばない。
+  **`scope` の欄が出しすぎを止めた証拠は無い**（無い形でも 0）。gpt の 13 と 10 の差は、各 1 回ずつなので揺れの範囲
+- **外れ 25 回のほとんどは、材料の場所や銘柄を先に尋ねて返した回**。例: gpt の `scope` なし・Y1 は「記事を確認したら、承認用の案を
+  出します」と書いた。最初の 1 ターンだけで数える決まりなので外れに数える。次のターンで案を出すかは測っていない
+- **期間を言わない 4 件（Y17〜Y20）のうち Y17・Y18・Y19 は、両モデル・両方の形で 1 度も出なかった**
+- 合格の線は 8 割。1 回ずつの目安では、Claude はちょうど 8 割、gpt は `scope` ありで 6.5 割で届かない
+- **測り方の限界**: 道具を実行せず「実行していない」と返すので、ファイルを読めずに質問へ回った外れが混ざる（Claude の外れ 8 回は全部、
+  道具を試した後）。6 周の上限に達したのは gpt の 29 回で、うち 5 回が出すべき側の外れ
+- 黒板だけは、この段から実物に近い文（「黒板に付箋はありません。…」）を返した。gpt は同時に送りすぎて 1 分あたりの入力トークンの上限に当たり、
+  19 回が途中で切れた。切れた 19 回だけを 1 本ずつ送り直して、上の数に入れた
+- **費用は約 5.7 ドル**（見積もり 3.4 を超えた。Claude が 1 回 0.053 ドルで、推定の 0.03 より高い）。2 段目の見積もりは約 24 ドルへ直す
+
+### 説明文に 1 文を足した測り直し（2027-01-01。80 回。2 段目は始めていない）
+
+足した文 =「材料が足りず質問を返すときも、回を分けないと終わらないと依頼文から分かるなら、この場で案を記録する。」（D2 の日英とも）。
+`scope` ありの形だけ・題材と正解と合格の線は同じ。**上の「1 段目の結果」は足す前の文で測った数。**
+
+| モデル | 出すべき 20 件（前 → 後） | 誤って出した（前 → 後） |
+|---|---|---|
+| gpt-6.2-sol | 13 → **19** | 0 → 0 |
+| claude-sonnet-5-6 | 16 → **16** | 0 → 0 |
+
+- **gpt には効いた向き・Claude は変わらない。** 1 回ずつなので、gpt の差にも揺れが入っている。Claude は Y9 が出るようになり、Y12 が出なくなった
+- **Claude の外れ 4 回（Y12・Y17・Y18・Y19）は、どれも道具を試して「実行していない」と返された後に、質問か報告で終えた回。**
+  道具の返事の影響か、Claude の傾向かは、この測り方では分けられない。Y17 は両モデルとも外れた
+- Claude はちょうど線の上（8 割）なので、2 段目の 60 回では通るかどうかが揺れで決まりうる
+- 費用は約 2.7 ドル（429 は 0 回）。P0 の合計は約 8.7 ドル
+
+### 2 段目の前半（2027-01-01。gpt・Claude・Muse の 360 回。gemini-4-neon は未測定）
+
+文は 1 文を足した後のもの・`scope` ありの形。線 = 出すべき 60 回で 48 以上、かつ誤って出したのが 60 回で 6 以下。
+
+| モデル | 出すべき 60 回で出した | 誤って出した 60 回 | 線 |
+|---|---|---|---|
+| gpt-6.2-sol | 58 | 0 | 満たす |
+| claude-sonnet-5-6 | 51 | 0 | 満たす |
+| muse-spark-1.3 | 40 | 0 | **届かない**（あと 8） |
+
+- **満たしたのは 3 つのうち 2 つ。4 つのうち 3 つ以上が条件なので、合否は gemini-4-neon で決まる**
+- 出しすぎは 180 回で 0。`scope: here` の呼び出しも 0。検査で断った `invalid` は Muse の 1 回だけ
+- Muse の外れ 20 回は、材料や場所を尋ねて終えた回がほとんどで、仕事の一部に答えただけの回もある（Y8 = 章立てだけ / Y10 = 構成案と第 1 回の草案）。
+  3 回とも外れたのは Y8・Y9・Y17・Y18
+- Claude の外れ 9 回は Y12・Y17・Y18・Y19 だけで、全部、道具を試した後。Y17 は 3 モデルの 9 回のうち 8 回で外れた
+- 費用は約 8.8 ドル（見積もり 14）。エラーと 429 は 0 回。P0 の合計は約 17.5 ドル
+
+### 2 段目の後半（2027-01-01。gemini-4-neon。**途中で止まり、合否は未確定**）
+
+- 120 回のうち 59 回が成立したところで、Google の前払いの残高が尽きた（402 `prepayment credits are depleted`）
+- 成立した分は、出すべき 30 回で案が **30**、出さない 29 回で案が **0**。前半で 3 モデルとも外れた Y17・Y18・Y19 でも、1 巡目は全部出した
+- 線は 60 回ずつで決めてあるので、まだ合格と書かない。残りは出すべき 30 回・出さない 31 回。**あと、出すべき側で 18 回出し、
+  出さない側で 25 回出さなければ、残りを測らなくても線を満たすことが確定する**
+- 費用は約 8.7 ドル（1 回 0.147 ドル。見積もりの 0.086 より高い）。P0 の合計は約 26 ドル
+
+### 2 番目の測定の合否（2027-01-01）: **合格**（4 モデル中 3 つが線を満たした）
+
+| モデル | 出すべきときに出した | 誤って出した | 線 |
+|---|---|---|---|
+| gemini-4-neon | 48 / 48 | 0 / 54 | 満たす（確定） |
+| gpt-6.2-sol | 58 / 60 | 0 / 60 | 満たす |
+| claude-sonnet-5-6 | 51 / 60 | 0 / 60 | 満たす |
+| muse-spark-1.3 | 40 / 60 | 0 / 60 | 届かない（DETAIL に名指しする） |
+
+- gemini-4-neon は残高を補充して続け、**残りの 18 回（出すべき 12・出さない 6）がどう出ても線を満たすと決まったところで止めた**。
+  順番は、済んだ回数の少ない題材から番号順。続きの 43 回は約 6.8 ドル。エラーは 0 回
+- この形（`scope` あり・1 文を足した説明文）で進む。**契約の凍結はまだ**（3 番目の「目的だけで仕事が伝わるか」を測ってから）
+- 分かったのは、道具を実行しない最初の 1 ターンで「頼まれたら呼べるか」まで。題材の出すべき側は全部作った依頼文で、MCP の道具は無い
+- P0 の費用はここまでで約 33 ドル（最初の見積もりは約 25 ドル）
+
+### 3 番目の測定 — 目的だけで仕事が伝わるか（2027-01-01）: **合格**（19 / 20。利用者が判定を確定）
+
+- 2 段目で出た案から、題材 20 件を 4 モデルへ 5 件ずつ割り当てて選んだ（番号を 4 で割った余り。各題材で最初に検査を通った案）。
+  目的と終わりの条件だけを、案を書いたのとは別のモデルに渡した（gpt-6.2-sol が書いた 5 件は claude-sonnet-5-6 が、ほかは gpt-6.2-sol が読んだ）。
+  システムプロンプトも会話も無し。費用は約 0.07 ドル
+- **20 件中 19 件が合う**（線は 16）。判定は Neo が付け、利用者が同日に確定した。外れは Y3（読んでいない第 1 章を「着手済み」と書いた）。
+  迷って「合う」にした 4 件は Y1・Y6・Y17・Y20
+- **済んでいないことを済んだと書く案がある**（Y3 のほか、Y1 は尋ねただけの場所を「確認済み」）。「このターンで済ませた分は、済んだこととして書く」の
+  説明が、これからする分まで書かせている可能性がある。道具を実行しない測り方の影響は分けられない。
+  **文は変えない**（変えると測り直しになる）。実機の検収（P4 以降）で、済んでいない分を済んだと書く案が出ないかを見る
+
+### 1 番目の測定 — 大きさ（2027-01-01。合否の線は無い）
+
+説明文は 318 字、引数の説明は 335 字。同じ要求を「道具なし → なし → あり」の順に 1 回ずつ送った（4 モデル・12 回・約 0.5 ドル）。
+前の測定のキャッシュに当たらないよう、先頭に今回だけの印を入れた。
+
+| モデル | 増えた入力（トークン） | 2 回目の「なし」で読めたキャッシュ | 「あり」に変えた直後に読めたキャッシュ |
+|---|---|---|---|
+| claude-sonnet-5-6 | 774 | 21,542 / 21,546 | 0（22,316 を書き直し） |
+| gpt-6.2-sol | 558 | 15,452 / 15,455 | 0（16,010 を書き直し） |
+| muse-spark-1.3 | 540 | 14,833 / 14,894 | 0 |
+| gemini-4-neon | 521 | 11,113 / 13,383 | 0 |
+
+- **チェックを入れた直後の 1 回は、4 モデルともキャッシュが 1 トークンも効かない。** 書き直しの余分な費用は、この大きさで Claude が約 0.09 ドル、
+  ほかは約 0.02〜0.04 ドル。MCP の道具と会話の履歴がある個体では、その分だけ大きくなる（未測定）。外したときも道具の一覧が変わるので、同じと見込む
+- 2 回目からは、増えた 500〜800 トークンがキャッシュの読みで乗る（Claude で 1 回あたり約 0.00008 ドル）
+- 既定はチェックなしなので、使わない個体は払わない（D1）
+
 ## Tasks
 
-- [ ] P0: D2 の英語の返す文を書く → 測定 → 契約 `goal_suggestion_contract` の凍結（`data_contract.yaml`）。2 番目の結果で、この形で進むかを決める
+- [x] P0: ~~D2 の英語の返す文を書く~~（2027-01-01 済み）→ ~~題材 40 件の正解を利用者が決める~~（同日）→ ~~最初の 10 回で費用を見積もる~~（同日。約 25 ドル）→ ~~呼ぶべきときに呼ぶかの測定~~（同日。合格 = 4 モデル中 3 つ）→ ~~目的だけで仕事が伝わるかの測定~~（同日。合格 = 19 / 20）→ ~~大きさの測定~~（同日。+521〜774 トークン）→ ~~契約 `goal_suggestion_contract` の凍結（`data_contract.yaml`）~~（同日）。2 番目の結果で、この形で進むかを決める
 - [ ] P1: コア。1 つ目のコミットは `goals.json` の知らない欄を保つこと（**これを入れるまで、Spec 92 を含むタグを打たない**。入れば 92 だけを
       先に配れる）。続けて `allowGoalSuggestions`（投影と役職の分類表も）・型と保存と読み込みの検査・`suggest_goal`・`ToolContext` の 1 欄・
       D3 の検査・承認と却下・D8 の 1 行・イベント・計器・GUI だけに出す印。**契約の追随も P1 で行う** — `goal_contract` の「目標を立てるのは
