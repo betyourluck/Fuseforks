@@ -21,6 +21,7 @@ import { askConfirm } from "../composables/useConfirm";
 import { useOrchestrator } from "../composables/useOrchestrator";
 import { useUiSettings } from "../composables/useUiSettings";
 import { countBy, onlyFor } from "../lib/agentFilter";
+import { byAgent } from "../lib/scheduleTree";
 import {
   MAX_MEMO_CHARS,
   doneCheckCommandLine,
@@ -60,6 +61,10 @@ const goals = computed(() => state.goals);
 /** 絞った後の目標（担当がその個体のもの）。 */
 const shownGoals = computed(() => onlyFor(goals.value, props.filterAgent, (goal) => goal.owner));
 const goalCounts = computed(() => countBy(goals.value, (goal) => goal.owner));
+/** 絞り込んだ後の目標を、担当のサーヴァントごとに束ねたもの（並びは左の一覧と同じ。`lib/scheduleTree.ts`）。 */
+const goalGroups = computed(() => byAgent(shownGoals.value, state.agents, (goal) => goal.owner));
+/** 利用者が畳んだ担当の束（id → 畳んでいるか）。保存しない。 */
+const groupFolds = reactive<Record<string, boolean>>({});
 const agents = computed(() => state.agents);
 const busy = ref(false);
 const error = ref("");
@@ -315,8 +320,35 @@ function boundSchedules(goal: GoalView): ScheduleView[] {
           >
             {{ $t("goals.filterEmpty") }}
           </p>
-          <ul v-else class="space-y-1.5">
-            <li v-for="goal in shownGoals" :key="goal.id">
+          <ul v-else class="space-y-2">
+            <li v-for="group in goalGroups" :key="group.agentId">
+              <!-- 1 段目: 担当のサーヴァント。押すと畳める。 -->
+              <button
+                class="flex w-full items-center gap-1.5 rounded bg-surface-1 px-1.5 py-1 text-left text-ink hover:text-accent"
+                :aria-expanded="!groupFolds[group.agentId]"
+                data-goal-agent
+                @click="groupFolds[group.agentId] = !groupFolds[group.agentId]"
+              >
+                <svg
+                  class="size-2.5 shrink-0 transition-transform"
+                  :class="{ 'rotate-90': !groupFolds[group.agentId] }"
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M6 3l5 5-5 5" />
+                </svg>
+                <span class="min-w-0 truncate font-medium">{{ group.name }}</span>
+                <span class="ml-auto shrink-0 text-[10px] text-ink-dim">
+                  {{ $t("schedule.agentCount", { count: group.items.length }) }}
+                </span>
+              </button>
+              <ul v-show="!groupFolds[group.agentId]" class="mt-1 space-y-1.5 pl-2">
+            <li v-for="goal in group.items" :key="goal.id">
               <div
                 class="w-full cursor-pointer rounded border bg-surface-0 p-2 text-left"
                 :class="[
@@ -331,7 +363,6 @@ function boundSchedules(goal: GoalView): ScheduleView[] {
                     {{ $t(goalStatusKey(goal.status)) }}
                   </span>
                 </div>
-                <p class="mt-1 truncate text-ink-dim">{{ agentLabel(goal.owner) }}</p>
                 <p class="mt-1 truncate text-ink-dim">{{ spentLabel(goal) }}</p>
                 <!-- 利用者が気づくべきことは一覧でも見せる — 開かないと気づけない形にしない。 -->
                 <div v-if="goalAttention(goal).length" class="mt-1 flex flex-wrap gap-1.5">
@@ -349,6 +380,8 @@ function boundSchedules(goal: GoalView): ScheduleView[] {
                   </span>
                 </div>
               </div>
+            </li>
+              </ul>
             </li>
           </ul>
         </div>

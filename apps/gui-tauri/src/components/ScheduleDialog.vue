@@ -30,7 +30,14 @@ import { formatError } from "../lib/errorText";
 import { askConfirm } from "../composables/useConfirm";
 import { useOrchestrator } from "../composables/useOrchestrator";
 import { countBy, keepSelection, onlyFor } from "../lib/agentFilter";
-import { isOpen, pendingProposalCount } from "../lib/goals";
+import { goalStatusKey, isOpen, pendingProposalCount } from "../lib/goals";
+import {
+  agentScheduleTree,
+  doneOnce,
+  initiallyCollapsed,
+  type AgentScheduleGroup,
+  type ScheduleBranch,
+} from "../lib/scheduleTree";
 import {
   draftFromSchedule,
   draftValid,
@@ -108,6 +115,52 @@ const filterAgent = ref("");
 const shownSchedules = computed(() => onlyFor(schedules.value, filterAgent.value, (task) => task.to));
 const scheduleCounts = computed(() => countBy(schedules.value, (task) => task.to));
 
+// ---- 目標ごとの枝（2026-12-31） -------------------------------------------------
+
+/** 絞り込んだ後の予定を、サーヴァント → 目標 → 予定の 3 段に分けたもの（規則は `lib/scheduleTree.ts`）。 */
+const tree = computed(() => agentScheduleTree(shownSchedules.value, state.goals, state.agents));
+/** 利用者が開閉した段（鍵 → 畳んでいるか）。触っていない段は既定に従う。保存しない。 */
+const folds = reactive<Record<string, boolean>>({});
+
+function agentKey(group: AgentScheduleGroup): string {
+  return `agent:${group.agentId}`;
+}
+
+function branchKey(group: AgentScheduleGroup, branch: ScheduleBranch): string {
+  return `${group.agentId}/${branch.goal?.id ?? ""}`;
+}
+
+/** サーヴァントの段は開いて始める。 */
+function isFolded(key: string): boolean {
+  return folds[key] ?? false;
+}
+
+function toggleFold(key: string): void {
+  folds[key] = !isFolded(key);
+}
+
+/** 目標の枝は、終わった目標なら畳んで始める。 */
+function isBranchCollapsed(group: AgentScheduleGroup, branch: ScheduleBranch): boolean {
+  return folds[branchKey(group, branch)] ?? initiallyCollapsed(branch);
+}
+
+function toggleBranch(group: AgentScheduleGroup, branch: ScheduleBranch): void {
+  folds[branchKey(group, branch)] = !isBranchCollapsed(group, branch);
+}
+
+/** その予定が入っている段を開く（選んだ予定が畳んだ段の中で見えなくならないように）。 */
+function expandBranchOf(task: ScheduleView): void {
+  for (const group of tree.value) {
+    const branch = group.branches.find((entry) => entry.tasks.some((item) => item.id === task.id));
+    if (!branch) continue;
+    folds[agentKey(group)] = false;
+    folds[branchKey(group, branch)] = false;
+  }
+}
+
+/** 見えている予定のうち、発火し終えた 1 回きり（「済みを消す」の対象）。 */
+const doneTasks = computed(() => doneOnce(shownSchedules.value));
+
 // 選んでいた個体が村から消えたら外す（消えた個体で絞ったまま、一覧が空に見える形を作らない）。
 watch(agents, (list) => {
   filterAgent.value = keepSelection(list, filterAgent.value);
@@ -144,6 +197,7 @@ function select(task: ScheduleView): void {
   selectedId.value = task.id;
   panel.value = "edit";
   Object.assign(draft, draftFromSchedule(task));
+  expandBranchOf(task);
 }
 
 // ---- 操作 ----------------------------------------------------------------------
@@ -230,6 +284,39 @@ async function save(): Promise<void> {
     const payload = ipc.toErrorPayload(e);
     error.value = formatError(payload);
   } finally {
+    busy.value = false;
+  }
+}
+
+/**
+ * 済みの 1 回きりをまとめて消す。**対象は一覧に見えている分**（サーヴァントで絞っていればその分だけ）。
+ * 新しい IPC は作らず 1 本ずつ消す。途中で失敗しても、消せた分は一覧に反映する。
+ */
+async function clearDone(): Promise<void> {
+  const targets = doneTasks.value;
+  if (!targets.length) return;
+  const ok = await askConfirm({
+    title: t("schedule.clearDoneConfirmTitle"),
+    message: t("schedule.clearDoneConfirmMessage", { count: targets.length }),
+    confirmLabel: t("schedule.clearDoneAction"),
+    danger: true,
+  });
+  if (!ok) return;
+  busy.value = true;
+  error.value = "";
+  try {
+    for (const task of targets) {
+      await ipc.deleteSchedule(task.id);
+      if (selectedId.value === task.id) {
+        panel.value = "none";
+        selectedId.value = null;
+      }
+    }
+  } catch (e) {
+    const payload = ipc.toErrorPayload(e);
+    error.value = formatError(payload);
+  } finally {
+    await load();
     busy.value = false;
   }
 }
@@ -465,13 +552,79 @@ const maximized = ref(false);
             >
               {{ $t("schedule.filterEmpty") }}
             </p>
-            <ul v-else class="space-y-1.5">
+            <ul v-else class="space-y-2">
               <!--
                 行は button ではなく div + click（一時停止ボタンを行の中に
                 置くため — button の入れ子は HTML として不正で、クリックの
                 届き先も環境で割れる）。
               -->
-              <li v-for="task in shownSchedules" :key="task.id">
+              <li v-for="group in tree" :key="group.agentId">
+                <!-- 1 段目: サーヴァント。押すと畳める。 -->
+                <button
+                  class="flex w-full items-center gap-1.5 rounded bg-surface-1 px-1.5 py-1 text-left text-ink hover:text-accent"
+                  :aria-expanded="!isFolded(agentKey(group))"
+                  data-schedule-agent
+                  @click="toggleFold(agentKey(group))"
+                >
+                  <svg
+                    class="size-2.5 shrink-0 transition-transform"
+                    :class="{ 'rotate-90': !isFolded(agentKey(group)) }"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M6 3l5 5-5 5" />
+                  </svg>
+                  <span class="min-w-0 truncate font-medium">{{ group.name }}</span>
+                  <span class="ml-auto shrink-0 text-[10px] text-ink-dim">
+                    {{ $t("schedule.agentCount", { count: group.count }) }}
+                  </span>
+                </button>
+                <ul v-show="!isFolded(agentKey(group))" class="mt-1 space-y-1 pl-2">
+              <li v-for="branch in group.branches" :key="branchKey(group, branch)">
+                <!-- 2 段目: 目標。名前と状態・本数。押すと畳める。 -->
+                <button
+                  class="flex w-full items-center gap-1.5 rounded px-1 py-1 text-left text-ink-dim hover:text-ink"
+                  :aria-expanded="!isBranchCollapsed(group, branch)"
+                  data-schedule-branch
+                  @click="toggleBranch(group, branch)"
+                >
+                  <svg
+                    class="size-2.5 shrink-0 transition-transform"
+                    :class="{ 'rotate-90': !isBranchCollapsed(group, branch) }"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M6 3l5 5-5 5" />
+                  </svg>
+                  <span class="min-w-0 truncate font-medium" :class="{ 'text-ink': branch.goal }">
+                    {{ branch.goal ? branch.goal.title : $t("schedule.noGoalBranch") }}
+                  </span>
+                  <span
+                    v-if="branch.goal"
+                    class="shrink-0 rounded bg-surface-1 px-1 py-0.5 text-[10px]"
+                    :class="{ 'text-warn': branch.goal.status.kind === 'stopped' }"
+                  >
+                    {{ $t(goalStatusKey(branch.goal.status)) }}
+                  </span>
+                  <span class="ml-auto shrink-0 text-[10px]">
+                    {{ $t("schedule.branchCount", { count: branch.tasks.length, done: branch.doneCount }) }}
+                  </span>
+                </button>
+                <ul
+                  v-show="!isBranchCollapsed(group, branch)"
+                  class="mt-1 ml-2 space-y-1.5 border-l border-line pl-2"
+                >
+              <li v-for="task in branch.tasks" :key="task.id">
                 <div
                   class="w-full cursor-pointer rounded border bg-surface-0 p-2 text-left"
                   :class="[
@@ -480,15 +633,15 @@ const maximized = ref(false);
                   ]"
                   @click="select(task)"
                 >
+                  <!-- 宛先は 1 段目の見出しにあるので、行は依頼文を主にする。 -->
                   <div class="flex items-center gap-1.5">
-                    <span class="truncate font-medium text-ink">{{ agentLabel(task.to) }}</span>
+                    <span class="truncate font-medium text-ink" :title="task.message">
+                      {{ task.message }}
+                    </span>
                     <span class="ml-auto shrink-0 rounded bg-surface-1 px-1.5 py-0.5 text-ink-dim">
                       {{ task.recurrenceLabel }}
                     </span>
                   </div>
-                  <p class="mt-1 truncate text-ink-dim" :title="task.message">
-                    {{ task.message }}
-                  </p>
                   <div class="mt-1 flex flex-wrap items-center gap-1.5 text-ink-dim">
                     <span>{{ $t("schedule.nextDue", { time: formatNextDue(task) }) }}</span>
                     <span v-if="task.probe" class="rounded bg-surface-1 px-1 py-0.5">
@@ -498,7 +651,7 @@ const maximized = ref(false);
                       {{ $t("schedule.acceptanceBadge") }}
                     </span>
                     <span
-                      v-if="task.goalId"
+                      v-if="task.goalId && !branch.goal"
                       class="max-w-[120px] truncate rounded bg-surface-1 px-1 py-0.5"
                       :title="$t('schedule.goalBadgeTitle', { title: goalTitle(task.goalId) })"
                     >
@@ -523,7 +676,22 @@ const maximized = ref(false);
                   </div>
                 </div>
               </li>
+                </ul>
+              </li>
+                </ul>
+              </li>
             </ul>
+          </div>
+          <!-- 済みの 1 回きりをまとめて消す。見えている分に済みがあるときだけ出す。 -->
+          <div v-if="doneTasks.length" class="shrink-0 border-t border-line p-2">
+            <button
+              class="w-full rounded border border-line px-2 py-1 text-ink-dim hover:border-fail hover:text-fail disabled:opacity-40"
+              :disabled="busy"
+              data-clear-done
+              @click="clearDone"
+            >
+              {{ $t("schedule.clearDone", { count: doneTasks.length }) }}
+            </button>
           </div>
         </aside>
 

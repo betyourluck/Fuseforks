@@ -236,9 +236,12 @@ describe("サーヴァントで絞る", () => {
     expect(scheduleDialog).toContain('const filterAgent = ref("");');
     expect(scheduleDialog).toMatch(/<AgentFilter\s+v-model="filterAgent"/);
     expect(scheduleDialog).toMatch(/<GoalsPane[\s\S]{0,80}v-model:filter-agent="filterAgent"/);
-    expect(scheduleDialog).toContain('<li v-for="task in shownSchedules" :key="task.id">');
+    // 一覧は絞った後の予定から木を組んで描く（木の配線は scheduleTreeWiring.test.ts）。
+    expect(scheduleDialog).toContain("agentScheduleTree(shownSchedules.value, state.goals, state.agents)");
     expect(scheduleDialog).toContain("onlyFor(schedules.value, filterAgent.value, (task) => task.to)");
-    expect(goalsPane).toContain('<li v-for="goal in shownGoals" :key="goal.id">');
+    // 目標の一覧もサーヴァントごとに束ねる（担当 → 目標）。
+    expect(goalsPane).toContain("byAgent(shownGoals.value, state.agents, (goal) => goal.owner)");
+    expect(goalsPane).toMatch(/<li v-for="group in goalGroups" :key="group\.agentId"[\s\S]{0,1400}<li v-for="goal in group\.items" :key="goal\.id">/);
     expect(goalsPane).toContain("onlyFor(goals.value, props.filterAgent, (goal) => goal.owner)");
     // 目標のタブは自分で状態を持たず、親へ返す。
     expect(goalsPane).toContain("@update:model-value=\"emit('update:filterAgent', $event)\"");
