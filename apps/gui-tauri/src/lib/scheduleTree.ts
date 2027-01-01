@@ -1,6 +1,7 @@
 import { inListOrder } from "./agentNav";
 import { isOpen } from "./goals";
-import type { AgentSnapshot, GoalView, ScheduleView } from "../types";
+import type { GoalBranch } from "./goalSuggestions";
+import type { AgentSnapshot, GoalSuggestionView, GoalView, ScheduleView } from "../types";
 
 /**
  * 予定の一覧を、目標ごとの枝に分ける規則（Spec 92 P6 の実機から）。
@@ -97,6 +98,25 @@ export function byAgent<T>(
   return [...known, ...unknown]
     .map((agent) => ({ ...agent, items: items.filter((item) => agentOf(item) === agent.agentId) }))
     .filter((group) => group.items.length > 0);
+}
+
+/** 目標のタブの木（担当 → 案と目標）。**案だけを持つ個体の枝も作る**（Spec 93）。案は 1 体に 1 件。 */
+export function goalTree(
+  goals: readonly GoalView[],
+  suggestions: readonly GoalSuggestionView[],
+  agents: readonly AgentSnapshot[],
+): GoalBranch[] {
+  type Entry = { owner: string; goal?: GoalView; suggestion?: GoalSuggestionView };
+  const entries: Entry[] = [
+    ...suggestions.map((suggestion) => ({ owner: suggestion.agentId, suggestion })),
+    ...goals.map((goal) => ({ owner: goal.owner, goal })),
+  ];
+  return byAgent(entries, agents, (entry) => entry.owner).map((group) => ({
+    agentId: group.agentId,
+    name: group.name,
+    suggestion: group.items.find((entry) => entry.suggestion)?.suggestion ?? null,
+    items: group.items.flatMap((entry) => (entry.goal ? [entry.goal] : [])),
+  }));
 }
 
 /** 予定の一覧の 1 段目（サーヴァント）。その下に目標ごとの枝が付く。 */

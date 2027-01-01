@@ -132,6 +132,13 @@ const commandApprovalOpen = ref(false);
 const mcpOpen = ref(false);
 /** 予定（スケジュール実行）ダイアログの表示状態。 */
 const schedulesOpen = ref(false);
+/** 会話ペインの帯の「直す」で開いた目標の案（Spec 93）。スケジュールのダイアログが作成欄を開く。 */
+const editSuggestion = ref<string | null>(null);
+
+function openSchedules(suggestionId?: string): void {
+  editSuggestion.value = suggestionId ?? null;
+  schedulesOpen.value = true;
+}
 /** システム設定ダイアログの表示状態（Spec 13）。 */
 const settingsOpen = ref(false);
 /**
@@ -402,7 +409,7 @@ onBeforeUnmount(() => {
     @open-skills="skillsOpen = true"
     @open-command-approval="commandApprovalOpen = true"
     @open-mcp="mcpOpen = true"
-    @open-schedules="schedulesOpen = true"
+    @open-schedules="openSchedules()"
     @open-settings="openSettings()"
   />
   <!--
@@ -504,7 +511,7 @@ onBeforeUnmount(() => {
       <ErrorBoundary :label="$t('app.regions.chat')">
         <ChatPanel
           @open-command-approval="commandApprovalOpen = true"
-          @open-schedules="schedulesOpen = true"
+          @open-schedules="openSchedules"
         />
       </ErrorBoundary>
     </aside>
@@ -578,7 +585,7 @@ onBeforeUnmount(() => {
 
   <McpDialog v-if="mcpOpen" @close="mcpOpen = false" />
 
-  <ScheduleDialog v-if="schedulesOpen" @close="schedulesOpen = false" />
+  <ScheduleDialog v-if="schedulesOpen" :edit-suggestion="editSuggestion" @close="schedulesOpen = false" />
 
   <SettingsDialog
     v-if="settingsOpen"

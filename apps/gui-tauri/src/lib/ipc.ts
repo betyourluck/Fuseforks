@@ -63,7 +63,9 @@ import type {
   ScheduleOptions,
   ScheduleView,
   GoalAction,
+  EditedGoalSuggestion,
   GoalDraft,
+  GoalSuggestionView,
   GoalView,
   SessionSummary,
   FetchedPrices,
@@ -1095,6 +1097,16 @@ export const approveGoalProposal = (id: string, continueSession: boolean) =>
 
 /** 提案を却下する。 */
 export const rejectGoalProposal = (id: string) => call<void>("reject_goal_proposal", { id });
+
+/** 承認を待っている目標の案（Spec 93。古い順）。 */
+export const listGoalSuggestions = () => call<GoalSuggestionView[]>("list_goal_suggestions");
+
+/** 目標の案を承認して目標を作る。`edited` を渡すと、その中身だけで作る（直して承認）。 */
+export const acceptGoalSuggestion = (id: string, edited: EditedGoalSuggestion | null) =>
+  call<{ id: string }>("accept_goal_suggestion", { id, edited });
+
+/** 目標の案を却下する。 */
+export const dismissGoalSuggestion = (id: string) => call<void>("dismiss_goal_suggestion", { id });
 
 /** 完了の検査の実行を、この端末で承認する。 */
 export const approveGoalCheck = (id: string) => call<void>("approve_goal_check", { id });

@@ -53,6 +53,10 @@ import {
 } from "../lib/scheduleProbe";
 import { WEEKDAY_LABEL_KEYS, type ScheduleView } from "../types";
 
+defineProps<{
+  /** 「直して承認」で開く目標の案の id（会話ペインの帯の「直す」から。Spec 93）。 */
+  editSuggestion?: string | null;
+}>();
 const emit = defineEmits<{ (e: "close"): void }>();
 
 const { t } = useI18n();
@@ -82,8 +86,10 @@ const agents = computed(() => state.agents);
  * 表示中のタブ。**承認待ちの提案があれば「目標」から開く** — 利用者の手番がある側を先に見せる
  * （タイトルバーのバッジを見て開いた人が、もう 1 回押さなくて済む）。
  */
-const tab = ref<"schedules" | "goals">(pendingProposalCount(state.goals) > 0 ? "goals" : "schedules");
-const proposalCount = computed(() => pendingProposalCount(state.goals));
+const tab = ref<"schedules" | "goals">(
+  pendingProposalCount(state.goals, state.goalSuggestions) > 0 ? "goals" : "schedules",
+);
+const proposalCount = computed(() => pendingProposalCount(state.goals, state.goalSuggestions));
 
 /** 下書きが結び付いている目標（無ければ `null`）。 */
 const boundGoal = computed(() => state.goals.find((goal) => goal.id === draft.goalId) ?? null);
@@ -515,6 +521,7 @@ const maximized = ref(false);
         v-if="tab === 'goals'"
         v-model:filter-agent="filterAgent"
         :schedules="schedules"
+        :edit-suggestion="editSuggestion"
         @changed="load"
         @open-schedule="openSchedule"
       />

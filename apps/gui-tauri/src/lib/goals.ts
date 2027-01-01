@@ -7,7 +7,7 @@
  */
 import { msToOnceAt, onceAtToMs } from "./scheduleDraft";
 import { parseProbeArgs, probeFormValid } from "./scheduleProbe";
-import type { GoalAction, GoalDraft, GoalStatus, GoalView } from "../types";
+import type { GoalAction, GoalDraft, GoalStatus, GoalSuggestionView, GoalView } from "../types";
 
 /** メモの上限（コアの `goal::MAX_MEMO_CHARS` と同じ値。超える保存はコアが断る）。 */
 export const MAX_MEMO_CHARS = 20_000;
@@ -172,9 +172,15 @@ export function goalRemaining(goal: GoalView): number | null {
   return Math.max(0, goal.tokenCeiling - goal.spent - goal.reserved);
 }
 
-/** 利用者の手番（承認待ちの提案）を持つ目標の数。タイトルバーのバッジとタブの印が同じ関数で数える。 */
-export function pendingProposalCount(goals: readonly GoalView[]): number {
-  return goals.filter((goal) => goal.pendingProposal != null).length;
+/**
+ * 利用者の手番の数 = 次の回の提案を持つ目標 + 承認を待っている目標の案（Spec 93）。
+ * タイトルバーのバッジ・タブの印・ダイアログをどちらのタブで開くかが、同じ関数で数える。
+ */
+export function pendingProposalCount(
+  goals: readonly GoalView[],
+  suggestions: readonly GoalSuggestionView[],
+): number {
+  return goals.filter((goal) => goal.pendingProposal != null).length + suggestions.length;
 }
 
 /**

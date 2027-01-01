@@ -41,7 +41,7 @@
     "skills": "Skills",
     "skillsTitle": "Manage skills (procedures shared by the village)",
     "skillsAria": "Skills",
-    "goalProposals": "Goals with a proposal waiting for approval: {count}"
+    "goalProposals": "Proposals waiting for approval: {count}"
   },
   "settings": {
     "title": "System settings",
@@ -883,7 +883,9 @@
     },
     "dispatch": {
       "toggle": "Show / hide the request (sent to the servant by Fuseforks)"
-    }
+    },
+    "suggestionBanner": "{name} suggests a goal: “{title}”",
+    "proposalFull": "Full text"
   },
   "editor": {
     "mcpPlaceholder": "JSON in the same mcpServers format as Claude Desktop. Leave it empty if this servant has no dedicated MCP. Broken JSON cannot be saved.",
@@ -1158,7 +1160,9 @@
     "group": "Group",
     "noGroup": "Ungrouped",
     "groupHelp": "Membership only affects the list sections and what Kizuna shows. Delegation and handoff ties are unchanged.",
-    "skills": "Skills"
+    "skills": "Skills",
+    "allowGoalSuggestions": "Allow goal suggestions",
+    "allowGoalSuggestionsHint": "Lets this servant suggest a goal when you ask for long-running work. It becomes a goal only after you approve it. Adds about 500–800 input tokens to every request."
   },
   "modelTemplate": {
     "title": "Model templates",
@@ -1605,6 +1609,33 @@
     "resumeHint": {
       "budget": "Stopped at the ceiling. Raise the ceiling, press \"Save\", then press \"Resume\" — bound schedules fire again.",
       "deadline": "Stopped at the deadline. Move the deadline later, press \"Save\", then press \"Resume\" — bound schedules fire again."
+    },
+    "suggestion": {
+      "badge": "Suggested",
+      "heading": "{name} suggests a goal: “{title}”",
+      "hint": "Approving creates the goal. It runs nothing by itself (the first run comes up again as a proposed next run for you to approve).",
+      "edit": "Edit",
+      "accept": "Approve as a goal",
+      "editHeading": "Edit and approve the suggestion",
+      "doneWhenHeading": "Done when",
+      "doneWhen": "Done when: {text}",
+      "noDeadline": "Deadline: none",
+      "firstRunHeading": "First run",
+      "none": "None",
+      "ceiling": "Ceiling: {ceiling} tokens",
+      "replaced": "Replaced {count} times",
+      "afterMinutes": "{count} min after approval",
+      "afterHours": "{count} h after approval",
+      "afterDays": "{count} d after approval",
+      "changed": "The suggestion has been replaced by a new one. This edit can no longer be approved.",
+      "gone": "This suggestion no longer exists (it was approved or rejected).",
+      "showNew": "Show the new one",
+      "keepAsNew": "Use this edit for a new goal",
+      "sameName": "This owner already has a goal with the same name.",
+      "firstRunToggle": "Include a first run",
+      "firstRunSuffix": "minutes after approval",
+      "firstRunPlaceholder": "What to ask for on that run",
+      "firstRunHint": "It appears as a proposed next run after approval, and does not run until you approve that too."
     }
   },
   "session": {
@@ -1821,7 +1852,9 @@
       "createJudge": "create judge",
       "saveJudge": "save judge",
       "deleteJudge": "delete judge",
-      "causalTimeline": "Loading the request timeline"
+      "causalTimeline": "Loading the request timeline",
+      "acceptGoalSuggestion": "approving the suggested goal",
+      "dismissGoalSuggestion": "rejecting the suggested goal"
     },
     "answerElsewhere": "{name} answered in another conversation ({title})",
     "answerElsewhereMany": "{count} answers arrived in another conversation ({title}), the last from {name}"
@@ -1928,7 +1961,8 @@
     "ask": "ask {name}",
     "judge": "have {name} judge",
     "transfer": "hand off to {name}",
-    "goal": "check or note the goal"
+    "goal": "check or note the goal",
+    "suggest_goal": "suggest a goal"
   },
   "closeConfirm": {
     "title": "Quit Fuseforks?",
@@ -2165,7 +2199,8 @@
     "goalMemoFull": "The notes of the goal \"{title}\" are full; {name}'s entry was refused",
     "goalAchieved": "The goal \"{title}\" was achieved",
     "goalStoppedBudget": "The goal \"{title}\" reached its token ceiling and stopped",
-    "goalStoppedDeadline": "The goal \"{title}\" passed its deadline and stopped"
+    "goalStoppedDeadline": "The goal \"{title}\" passed its deadline and stopped",
+    "goalSuggested": "{name} suggested a goal: {title}"
   },
   "paneToggle": {
     "collapse": {

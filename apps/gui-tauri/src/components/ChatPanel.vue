@@ -43,7 +43,9 @@ import { isNearBottom } from "../lib/chatScroll";
 import { filterAfterSend, type ChatFilter } from "../lib/chatFilter";
 import { usePathMenu } from "../composables/usePathMenu";
 import { approvalBanner } from "../lib/approvalBanner";
+import { suggestionBanner } from "../lib/goalSuggestions";
 import { proposalBanner } from "../lib/proposalBanner";
+import GoalSuggestionBanner from "./GoalSuggestionBanner.vue";
 import SessionDialog from "./SessionDialog.vue";
 import CausalTimelineDialog from "./CausalTimelineDialog.vue";
 import ImagePreview from "./ImagePreview.vue";
@@ -91,7 +93,8 @@ const { state } = orchestrator;
 const emit = defineEmits<{
   (e: "open-command-approval"): void;
   /** スケジュールのダイアログを開く（提案があれば「目標」のタブから開く）。 */
-  (e: "open-schedules"): void;
+  /** スケジュールのダイアログを開く。id があれば、その目標の案を直す欄から（Spec 93）。 */
+  (e: "open-schedules", suggestionId?: string): void;
 }>();
 
 /**
@@ -104,7 +107,12 @@ const approval = computed(() => approvalBanner(state.commandRequests));
  * 担当が出した「次の回」の提案の帯（Spec 92）。承認待ちの提案がある間だけ、入力欄の上に出す。
  * **帯の中で承認と却下を押せる**（提案は日時と依頼文だけなので帯に収まる。`lib/proposalBanner.ts`）。
  */
-const proposal = computed(() => proposalBanner(state.goals, state.agents));
+const proposal = computed(() => proposalBanner(state.goals, state.agents, state.goalSuggestions.length));
+/** 「全文」を開いている提案（目標と提案した時刻の組。置き換わると閉じる）。 */
+const proposalOpened = ref<string | null>(null);
+const proposalKey = computed(() => (proposal.value ? `${proposal.value.goalId}:${proposal.value.proposedAtMs}` : ""));
+/** 目標の案の帯（Spec 93）。帯は村全体で 1 つなので、次の回の提案がある間は出ない。 */
+const suggestion = computed(() => suggestionBanner(state.goals, state.goalSuggestions, state.agents));
 /** 承認か却下の IPC が走っている間（二度押しを止める）。 */
 const proposalBusy = ref(false);
 
@@ -2241,7 +2249,7 @@ async function newChat(): Promise<void> {
 
     <!--
       担当が出した「次の回」の提案（Spec 92）。承認待ちの帯と同じく入力欄の上に置き、会話の流れには挿さない。
-      承認と却下はここで押せる。依頼文は先頭の 1 行だけ出し、全文はホバーと目標のタブで読む。
+      承認と却下はここで押せる。依頼文は先頭の 1 行だけ出し、「全文」でその場に開く（ホバーと目標のタブでも読める）。
     -->
     <div
       v-if="proposal"
@@ -2266,6 +2274,14 @@ async function newChat(): Promise<void> {
       >
         {{ $t("chat.proposalMore", { count: proposal.others }) }}
       </button>
+      <button
+        class="shrink-0 rounded border border-line px-1.5 py-0.5 text-[10px] transition hover:border-accent hover:text-accent"
+        :aria-expanded="proposalOpened === proposalKey"
+        data-proposal-full
+        @click="proposalOpened = proposalOpened === proposalKey ? null : proposalKey"
+      >
+        {{ $t("chat.proposalFull") }}
+      </button>
       <label
         class="flex shrink-0 items-center gap-1 text-[10px] text-ink-dim"
         :title="$t('goals.proposalContinueHint')"
@@ -2287,7 +2303,18 @@ async function newChat(): Promise<void> {
       >
         {{ $t("chat.proposalApprove") }}
       </button>
+      <p
+        v-if="proposalOpened === proposalKey"
+        class="selectable max-h-64 w-full overflow-y-auto whitespace-pre-wrap rounded border border-line bg-surface-0 p-2"
+      >{{ proposal.message }}</p>
     </div>
+
+    <GoalSuggestionBanner
+      v-if="suggestion"
+      :banner="suggestion"
+      @edit="emit('open-schedules', $event)"
+      @more="emit('open-schedules')"
+    />
 
     <ChatInput
       ref="input"

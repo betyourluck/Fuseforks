@@ -1469,6 +1469,38 @@ export interface GoalView {
   boundSchedules: number;
 }
 
+/** 最初の 1 回（Spec 93）。時刻ではなく「承認してから何分後か」。 */
+export interface GoalFirstRun {
+  afterMinutes: number;
+  message: string;
+}
+
+/** 承認を待っている目標の案（Spec 93）。コアの `GoalSuggestionView` と同じ形。1 体につき 1 件。 */
+export interface GoalSuggestionView {
+  /** 記録のたびに新しい。置き換わると変わるので、古い画面からの操作は断られる。 */
+  id: string;
+  /** 提案した個体（素の承認では担当になる）。 */
+  agentId: AgentId;
+  title: string;
+  objective: string;
+  doneWhen: string;
+  deadlineMs?: number | null;
+  firstRun?: GoalFirstRun | null;
+  sessionId: string;
+  suggestedAtMs: number;
+  /** この案が置き換えてきた数。 */
+  replaced: number;
+  ownerExists: boolean;
+  /** 承認したときの目的（終わりの条件をつないだ後）。 */
+  fullObjective: string;
+}
+
+/** 直して承認するときに利用者が決めた中身。コアは案の値と混ぜない。 */
+export interface EditedGoalSuggestion {
+  draft: GoalDraft;
+  firstRun: GoalFirstRun | null;
+}
+
 /** 利用者に知らせる出来事（`goalChanged` の `notice`）。Rust 側 `goal::GoalNotice` と同じ綴り。 */
 export type GoalNotice =
   | "proposed"

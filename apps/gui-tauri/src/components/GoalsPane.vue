@@ -17,11 +17,12 @@ import { useI18n } from "vue-i18n";
 import * as ipc from "../lib/ipc";
 import { formatError } from "../lib/errorText";
 import AgentFilter from "./AgentFilter.vue";
+import GoalSuggestionDetail from "./GoalSuggestionDetail.vue";
 import { askConfirm } from "../composables/useConfirm";
 import { useOrchestrator } from "../composables/useOrchestrator";
 import { useUiSettings } from "../composables/useUiSettings";
 import { countBy, onlyFor } from "../lib/agentFilter";
-import { byAgent } from "../lib/scheduleTree";
+import { goalTree } from "../lib/scheduleTree";
 import {
   MAX_MEMO_CHARS,
   doneCheckCommandLine,
@@ -36,14 +37,24 @@ import {
   isOpen,
   resumeHintKey,
 } from "../lib/goals";
+import {
+  acceptFormValid,
+  emptyFirstRun,
+  FIRST_RUN_MINUTES,
+  goalFormFromSuggestion,
+  hasSameName,
+  toEditedSuggestion,
+} from "../lib/goalSuggestions";
 import { goalCheckDisplay } from "../lib/scheduleProbe";
-import type { GoalAction, GoalView, ScheduleView } from "../types";
+import type { GoalAction, GoalSuggestionView, GoalView, ScheduleView } from "../types";
 
 const props = defineProps<{
   /** 予定の一覧（結び付いた予定を名指しするため。持ち主は親のダイアログ）。 */
   schedules: ScheduleView[];
   /** 一覧を絞っているサーヴァントの id（空文字 = すべて）。「予定」のタブと共有するので持ち主は親。 */
   filterAgent: string;
+  /** 開いたときに「直して承認」の欄を出す目標の案（会話ペインの帯の「直す」。Spec 93）。 */
+  editSuggestion?: string | null;
 }>();
 const emit = defineEmits<{
   /** 予定の側も変わりうる操作をした（提案の承認・目標の削除・担当の変更）。 */
@@ -60,23 +71,44 @@ const { state } = orchestrator;
 const goals = computed(() => state.goals);
 /** 絞った後の目標（担当がその個体のもの）。 */
 const shownGoals = computed(() => onlyFor(goals.value, props.filterAgent, (goal) => goal.owner));
-const goalCounts = computed(() => countBy(goals.value, (goal) => goal.owner));
+/** 承認を待っている目標の案（Spec 93）。目標と同じ絞り込みを掛ける。 */
+const suggestions = computed(() => state.goalSuggestions);
+const shownSuggestions = computed(() =>
+  onlyFor(suggestions.value, props.filterAgent, (one) => one.agentId),
+);
+const goalCounts = computed(() =>
+  countBy([...goals.value.map((goal) => goal.owner), ...suggestions.value.map((one) => one.agentId)], (id) => id),
+);
 /** 絞り込んだ後の目標を、担当のサーヴァントごとに束ねたもの（並びは左の一覧と同じ。`lib/scheduleTree.ts`）。 */
-const goalGroups = computed(() => byAgent(shownGoals.value, state.agents, (goal) => goal.owner));
+const goalGroups = computed(() => goalTree(shownGoals.value, shownSuggestions.value, state.agents));
 /** 利用者が畳んだ担当の束（id → 畳んでいるか）。保存しない。 */
 const groupFolds = reactive<Record<string, boolean>>({});
 const agents = computed(() => state.agents);
 const busy = ref(false);
 const error = ref("");
 
-/** 右ペインの形。none = 何も選んでいない / new = 新規 / edit = 既存の編集。 */
-const panel = ref<"none" | "new" | "edit">("none");
+/** 右ペインの形。none = 何も選んでいない / new = 新規 / edit = 既存の編集 / suggestion = 案を読む / accept = 案を直して承認。 */
+const panel = ref<"none" | "new" | "edit" | "suggestion" | "accept">("none");
 const selectedId = ref<string | null>(null);
 const form = reactive(emptyGoalForm());
 const selected = computed(() => goals.value.find((goal) => goal.id === selectedId.value) ?? null);
 const valid = computed(() => goalFormValid(form));
 
 // ---- メモ ----------------------------------------------------------------------
+
+/** 見ている（直している）案。**写しを持つ** — 直している間に置き換わっても、書きかけと元の案を消さない。 */
+const opened = ref<GoalSuggestionView | null>(null);
+const firstRun = reactive(emptyFirstRun());
+/** 開いている案が、もう今の案ではない（置き換わったか、別の画面で決まった）。 */
+const suggestionGone = computed(
+  () => opened.value !== null && !suggestions.value.some((one) => one.id === opened.value!.id),
+);
+/** 置き換わった先の案（同じ個体の今の案）。 */
+const newerSuggestion = computed(() =>
+  suggestionGone.value ? (suggestions.value.find((one) => one.agentId === opened.value!.agentId) ?? null) : null,
+);
+const acceptValid = computed(() => acceptFormValid(form, firstRun));
+const sameName = computed(() => panel.value === "accept" && hasSameName(form, goals.value));
 
 /** メモの編集中の本文と、読んだときの本文（未保存かの判定に使う）。 */
 const memoText = ref("");
@@ -116,7 +148,40 @@ watch(selected, (goal) => {
   }
 });
 
+// 読んでいた案が無くなったら、同じ個体の新しい案へ移るか畳む。**直している途中（accept）では動かさない。**
+watch(suggestionGone, (gone) => {
+  if (!gone || panel.value !== "suggestion" || busy.value) return;
+  if (newerSuggestion.value) selectSuggestion(newerSuggestion.value);
+  else panel.value = "none";
+});
+
 // ---- 選択 ----------------------------------------------------------------------
+
+function selectSuggestion(one: GoalSuggestionView): void {
+  selectedId.value = null;
+  opened.value = one;
+  panel.value = "suggestion";
+}
+
+/** 案を作成欄に入れて開く（直して承認）。 */
+function editSuggestionForm(one: GoalSuggestionView): void {
+  const filled = goalFormFromSuggestion(one);
+  selectedId.value = null;
+  opened.value = one;
+  Object.assign(form, filled.form);
+  Object.assign(firstRun, filled.firstRun);
+  panel.value = "accept";
+}
+
+// 会話ペインの帯の「直す」から開いたとき。
+watch(
+  () => props.editSuggestion,
+  (id) => {
+    const one = id ? suggestions.value.find((candidate) => candidate.id === id) : undefined;
+    if (one) editSuggestionForm(one);
+  },
+  { immediate: true },
+);
 
 function startNew(): void {
   selectedId.value = null;
@@ -216,6 +281,36 @@ async function saveMemo(goal: GoalView): Promise<void> {
 }
 
 /** 提案を承認する（ここで 1 回きりの予定になる）。日時と依頼文は画面に出ているものがそのまま使われる。 */
+/** 案を承認する。`edit` が真なら作成欄の中身で作る。**承認しても何も発火しない** — 最初の 1 回は次の回の提案に入る。 */
+async function acceptSuggestion(one: GoalSuggestionView, edit: boolean): Promise<void> {
+  if (edit && !acceptValid.value) return;
+  let createdId = "";
+  const ok = await run(async () => {
+    createdId = (await ipc.acceptGoalSuggestion(one.id, edit ? toEditedSuggestion(form, firstRun) : null)).id;
+  });
+  // 断られたときも取り直す（置き換わっていたら、今の案を見せる）。
+  await orchestrator.refreshGoalSuggestions();
+  if (!ok) return;
+  opened.value = null;
+  const created = goals.value.find((goal) => goal.id === createdId);
+  if (created) select(created);
+  else panel.value = "none";
+}
+
+async function dismissSuggestion(one: GoalSuggestionView): Promise<void> {
+  const ok = await run(() => ipc.dismissGoalSuggestion(one.id));
+  await orchestrator.refreshGoalSuggestions();
+  if (!ok) return;
+  opened.value = null;
+  panel.value = "none";
+}
+
+/** 置き換わった後、書きかけをそのまま新しい目標の作成欄にする（最初の 1 回は持ち越さない）。 */
+function keepAsNewGoal(): void {
+  opened.value = null;
+  panel.value = "new";
+}
+
 async function approveProposal(goal: GoalView): Promise<void> {
   await run(() => ipc.approveGoalProposal(goal.id, settings.proposalContinueSession), true);
 }
@@ -311,11 +406,14 @@ function boundSchedules(goal: GoalView): ScheduleView[] {
           />
         </div>
         <div class="min-h-0 flex-1 overflow-y-auto p-2">
-          <p v-if="!goals.length" class="rounded border border-line bg-surface-0 p-3 text-ink-dim">
+          <p
+            v-if="!goals.length && !suggestions.length"
+            class="rounded border border-line bg-surface-0 p-3 text-ink-dim"
+          >
             {{ $t("goals.empty") }}
           </p>
           <p
-            v-else-if="!shownGoals.length"
+            v-else-if="!goalGroups.length"
             class="rounded border border-line bg-surface-0 p-3 text-ink-dim"
           >
             {{ $t("goals.filterEmpty") }}
@@ -344,10 +442,28 @@ function boundSchedules(goal: GoalView): ScheduleView[] {
                 </svg>
                 <span class="min-w-0 truncate font-medium">{{ group.name }}</span>
                 <span class="ml-auto shrink-0 text-[10px] text-ink-dim">
-                  {{ $t("schedule.agentCount", { count: group.items.length }) }}
+                  {{ $t("schedule.agentCount", { count: group.items.length + (group.suggestion ? 1 : 0) }) }}
                 </span>
               </button>
               <ul v-show="!groupFolds[group.agentId]" class="mt-1 space-y-1.5 pl-2">
+            <!-- 目標の案（Spec 93）。利用者の手番なので、枝の先頭に置く。 -->
+            <li v-if="group.suggestion">
+              <div
+                class="w-full cursor-pointer rounded border border-dashed bg-surface-0 p-2 text-left"
+                :class="opened?.id === group.suggestion.id && (panel === 'suggestion' || panel === 'accept')
+                  ? 'border-accent'
+                  : 'border-accent/50 hover:border-accent'"
+                data-goal-suggestion
+                @click="selectSuggestion(group.suggestion)"
+              >
+                <div class="flex items-center gap-1.5">
+                  <span class="truncate font-medium text-ink">{{ group.suggestion.title }}</span>
+                  <span class="ml-auto shrink-0 rounded border border-accent/60 px-1 py-0.5 text-accent">
+                    {{ $t("goals.suggestion.badge") }}
+                  </span>
+                </div>
+              </div>
+            </li>
             <li v-for="goal in group.items" :key="goal.id">
               <div
                 class="w-full cursor-pointer rounded border bg-surface-0 p-2 text-left"
@@ -393,10 +509,76 @@ function boundSchedules(goal: GoalView): ScheduleView[] {
           {{ $t("goals.selectPrompt") }}
         </p>
 
+        <!-- 目標の案を読む（Spec 93）。承認しても目標ができるだけで、何も発火しない。 -->
+        <div
+          v-else-if="panel === 'suggestion' && opened"
+          class="space-y-2 rounded border border-accent/60 bg-surface-0 p-3"
+          data-goal-suggestion-panel
+        >
+          <p class="font-medium text-accent">
+            {{ $t("goals.suggestion.heading", { name: agentLabel(opened.agentId), title: opened.title }) }}
+          </p>
+          <GoalSuggestionDetail :suggestion="opened" />
+          <p class="text-ink-dim">{{ $t("goals.suggestion.hint") }}</p>
+          <div class="flex justify-end gap-2">
+            <button
+              class="rounded border border-line px-2 py-0.5 hover:border-fail hover:text-fail disabled:opacity-40"
+              :disabled="busy"
+              @click="dismissSuggestion(opened)"
+            >
+              {{ $t("goals.proposalReject") }}
+            </button>
+            <button
+              class="rounded border border-line px-2 py-0.5 hover:border-accent hover:text-accent disabled:opacity-40"
+              :disabled="busy"
+              @click="editSuggestionForm(opened)"
+            >
+              {{ $t("goals.suggestion.edit") }}
+            </button>
+            <button
+              class="rounded bg-accent px-2 py-0.5 font-medium text-surface-0 disabled:opacity-40"
+              :disabled="busy"
+              @click="acceptSuggestion(opened, false)"
+            >
+              {{ $t("goals.suggestion.accept") }}
+            </button>
+          </div>
+        </div>
+
         <template v-else>
           <h3 class="mb-2 font-semibold text-ink-dim">
-            {{ panel === "new" ? $t("goals.addHeading") : $t("goals.editHeading") }}
+            {{
+              panel === "new"
+                ? $t("goals.addHeading")
+                : panel === "accept"
+                  ? $t("goals.suggestion.editHeading")
+                  : $t("goals.editHeading")
+            }}
           </h3>
+
+          <!-- 直している間に案が置き換わった。書きかけは消さず、次の手を選ばせる。 -->
+          <div
+            v-if="panel === 'accept' && suggestionGone && !busy"
+            class="mb-2 flex flex-wrap items-center gap-2 rounded border border-warn/50 bg-surface-0 p-2"
+            data-goal-suggestion-gone
+          >
+            <span class="flex-1 text-warn">
+              {{ newerSuggestion ? $t("goals.suggestion.changed") : $t("goals.suggestion.gone") }}
+            </span>
+            <button
+              v-if="newerSuggestion"
+              class="shrink-0 rounded border border-line px-2 py-0.5 hover:border-accent hover:text-accent"
+              @click="selectSuggestion(newerSuggestion)"
+            >
+              {{ $t("goals.suggestion.showNew") }}
+            </button>
+            <button
+              class="shrink-0 rounded border border-line px-2 py-0.5 hover:border-accent hover:text-accent"
+              @click="keepAsNewGoal"
+            >
+              {{ $t("goals.suggestion.keepAsNew") }}
+            </button>
+          </div>
 
           <div v-if="panel === 'edit' && selected" class="mb-2 space-y-1.5">
             <!-- いまの状態 -->
@@ -527,6 +709,7 @@ function boundSchedules(goal: GoalView): ScheduleView[] {
               />
             </label>
             <p class="pl-16 text-ink-dim">{{ $t("goals.objectiveHint") }}</p>
+            <p v-if="sameName" class="pl-16 text-warn">{{ $t("goals.suggestion.sameName") }}</p>
 
             <label class="flex items-center gap-2">
               <span class="w-14 shrink-0 text-ink-dim">{{ $t("goals.owner") }}</span>
@@ -638,7 +821,43 @@ function boundSchedules(goal: GoalView): ScheduleView[] {
               </div>
             </div>
 
+            <!-- 最初の 1 回（直して承認のときだけ）。承認してから数え、次の回の提案としてもう一度承認を通す。 -->
+            <div v-if="panel === 'accept'" class="border-t border-line pt-2" data-goal-first-run>
+              <label class="flex items-center gap-2">
+                <input v-model="firstRun.on" type="checkbox" />
+                <span class="font-medium text-ink">{{ $t("goals.suggestion.firstRunToggle") }}</span>
+              </label>
+              <div v-if="firstRun.on" class="mt-2 space-y-2 pl-6">
+                <label class="flex items-center gap-2">
+                  <input
+                    v-model.number="firstRun.afterMinutes"
+                    type="number"
+                    :min="FIRST_RUN_MINUTES.min"
+                    :max="FIRST_RUN_MINUTES.max"
+                    class="w-24 rounded border border-line bg-surface-1 px-2 py-1 outline-none focus:border-accent"
+                  />
+                  <span class="text-ink-dim">{{ $t("goals.suggestion.firstRunSuffix") }}</span>
+                </label>
+                <textarea
+                  v-model="firstRun.message"
+                  rows="4"
+                  :placeholder="$t('goals.suggestion.firstRunPlaceholder')"
+                  class="w-full resize-y rounded border border-line bg-surface-1 px-2 py-1 outline-none focus:border-accent"
+                />
+              </div>
+              <p class="mt-1 pl-6 text-ink-dim">{{ $t("goals.suggestion.firstRunHint") }}</p>
+            </div>
+
             <div class="flex flex-wrap items-center gap-2 border-t border-line pt-2">
+              <button
+                v-if="panel === 'accept' && opened"
+                class="ml-auto rounded bg-accent px-3 py-1 font-medium text-surface-0 disabled:opacity-40"
+                :disabled="!acceptValid || suggestionGone || busy"
+                data-goal-suggestion-accept
+                @click="acceptSuggestion(opened, true)"
+              >
+                {{ $t("goals.suggestion.accept") }}
+              </button>
               <template v-if="panel === 'edit' && selected">
                 <button
                   v-for="action in goalActions(selected.status)"

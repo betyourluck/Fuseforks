@@ -106,7 +106,8 @@ fn commands_that_change_the_schedule_set_also_prune_approvals() {
     // 掃除を通す — 目標を消したのに検査の承認が残る形を作らない。
     let mut goal_guarded = Vec::new();
     for (name, body) in &functions {
-        if !body.contains(".create_goal(") && !body.contains(".update_goal(") && !body.contains(".delete_goal(") {
+        let changes = [".create_goal(", ".update_goal(", ".delete_goal(", ".accept_goal_suggestion("];
+        if !changes.iter().any(|call| body.contains(call)) {
             continue;
         }
         goal_guarded.push(name.clone());
@@ -128,7 +129,12 @@ fn commands_that_change_the_schedule_set_also_prune_approvals() {
     goal_guarded.sort();
     assert_eq!(
         goal_guarded,
-        vec!["create_goal".to_owned(), "delete_goal".to_owned(), "update_goal".to_owned()],
+        vec![
+            "accept_goal_suggestion".to_owned(),
+            "create_goal".to_owned(),
+            "delete_goal".to_owned(),
+            "update_goal".to_owned(),
+        ],
         "対象の IPC が増減した。増えたなら掃除を通したうえでここへ足す"
     );
 
@@ -145,6 +151,9 @@ fn commands_that_change_the_schedule_set_also_prune_approvals() {
         "approve_goal_proposal",
         "reject_goal_proposal",
         "approve_goal_check",
+        "list_goal_suggestions",
+        "accept_goal_suggestion",
+        "dismiss_goal_suggestion",
     ] {
         assert!(
             functions.iter().any(|(found, _)| found == name),

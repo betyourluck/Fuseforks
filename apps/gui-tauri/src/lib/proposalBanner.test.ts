@@ -37,6 +37,7 @@ describe("次の回の提案の帯", () => {
       title: "目標 a",
       owner: "ザリ",
       atMs: 5000,
+      proposedAtMs: 1,
       message: "続きをやる",
       headline: "続きをやる",
       others: 0,

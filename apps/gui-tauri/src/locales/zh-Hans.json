@@ -41,7 +41,7 @@
     "skills": "技能",
     "skillsTitle": "管理技能（全村共享的操作手册）",
     "skillsAria": "技能",
-    "goalProposals": "有待批准提议的目标：{count} 个"
+    "goalProposals": "待批准的提议：{count} 个"
   },
   "settings": {
     "title": "系统设置",
@@ -883,7 +883,9 @@
     },
     "dispatch": {
       "toggle": "展开 / 收起请求（Fuseforks 发给仆从的内容）"
-    }
+    },
+    "suggestionBanner": "{name} 提议了一个目标：“{title}”",
+    "proposalFull": "全文"
   },
   "editor": {
     "mcpPlaceholder": "与 Claude Desktop 相同的 mcpServers 格式的 JSON。如果此仆从没有专用的 MCP，请留空。格式错误的 JSON 无法保存。",
@@ -1158,7 +1160,9 @@
     "group": "分组",
     "noGroup": "未分组",
     "groupHelp": "所属分组只影响列表的分区和仆从羁绊中的显示。委派与转交的羁绊不会改变。",
-    "skills": "技能"
+    "skills": "技能",
+    "allowGoalSuggestions": "允许提议目标",
+    "allowGoalSuggestionsHint": "委托长期工作时，允许该仆从提议目标。只有在您批准后才会成为目标。每次请求的输入约增加 500〜800 令牌。"
   },
   "modelTemplate": {
     "title": "模型模板",
@@ -1605,6 +1609,33 @@
     "resumeHint": {
       "budget": "已达到上限并停止。提高上限并“保存”后，再按“恢复”，绑定的计划会再次触发。",
       "deadline": "已过期限并停止。把期限改到更晚并“保存”后，再按“恢复”，绑定的计划会再次触发。"
+    },
+    "suggestion": {
+      "badge": "提议",
+      "heading": "{name} 提议的目标：“{title}”",
+      "hint": "批准后会创建目标。仅批准不会执行任何操作（首次执行会作为下一次的提议，再次请您批准）。",
+      "edit": "修改",
+      "accept": "批准为目标",
+      "editHeading": "修改提议后批准",
+      "doneWhenHeading": "完成条件",
+      "doneWhen": "完成条件：{text}",
+      "noDeadline": "期限：无",
+      "firstRunHeading": "首次执行",
+      "none": "无",
+      "ceiling": "上限：{ceiling} 令牌",
+      "replaced": "已替换 {count} 次",
+      "afterMinutes": "批准后 {count} 分钟",
+      "afterHours": "批准后 {count} 小时",
+      "afterDays": "批准后 {count} 天",
+      "changed": "提议已更新。正在修改的内容无法再批准。",
+      "gone": "该提议已不存在（已批准或拒绝）。",
+      "showNew": "查看新提议",
+      "keepAsNew": "用修改内容创建新目标",
+      "sameName": "该负责者已有同名目标。",
+      "firstRunToggle": "附带首次执行",
+      "firstRunSuffix": "分钟后（从批准时算起）",
+      "firstRunPlaceholder": "该次执行要委托的内容",
+      "firstRunHint": "批准后会作为“下一次的提议”出现，在您批准之前不会执行。"
     }
   },
   "session": {
@@ -1821,7 +1852,9 @@
       "createJudge": "创建判断者",
       "saveJudge": "保存判断者",
       "deleteJudge": "删除判断者",
-      "causalTimeline": "加载请求流程"
+      "causalTimeline": "加载请求流程",
+      "acceptGoalSuggestion": "批准目标提议",
+      "dismissGoalSuggestion": "拒绝目标提议"
     },
     "answerElsewhere": "另一个对话（{title}）收到了 {name} 的回答",
     "answerElsewhereMany": "另一个对话（{title}）收到了 {count} 条回答（最后来自 {name}）"
@@ -1928,7 +1961,8 @@
     "ask": "询问 {name}",
     "judge": "让 {name} 判断",
     "transfer": "转交给 {name}",
-    "goal": "查看或记录目标"
+    "goal": "查看或记录目标",
+    "suggest_goal": "提议目标"
   },
   "closeConfirm": {
     "title": "退出 Fuseforks？",
@@ -2165,7 +2199,8 @@
     "goalMemoFull": "目标“{title}”的备注已满，已拒绝 {name} 的追加",
     "goalAchieved": "目标“{title}”已达成",
     "goalStoppedBudget": "目标“{title}”已达到令牌上限并停止",
-    "goalStoppedDeadline": "目标“{title}”已过期限并停止"
+    "goalStoppedDeadline": "目标“{title}”已过期限并停止",
+    "goalSuggested": "{name} 提议了目标：{title}"
   },
   "paneToggle": {
     "collapse": {

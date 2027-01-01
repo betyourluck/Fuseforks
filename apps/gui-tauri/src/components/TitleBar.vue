@@ -51,7 +51,7 @@ const pendingCount = computed(() => pendingTotal(state.commandRequests));
  * 承認待ちの提案を持つ目標の数（Spec 92）。担当が「次の 1 回」を提案しても、利用者が承認するまで
  * 予定にならない — 開かないと気づけない形にしない。ダイアログの「目標」のタブの印と同じ関数で数える。
  */
-const proposalCount = computed(() => pendingProposalCount(state.goals));
+const proposalCount = computed(() => pendingProposalCount(state.goals, state.goalSuggestions));
 
 async function win(method: "minimize" | "toggleMaximize" | "close") {
   try {

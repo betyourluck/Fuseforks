@@ -57,9 +57,10 @@ describe("実行時に組む辞書の鍵", () => {
     ["goals.confirm", ["achieveTitle", "achieveMessage", "stopTitle", "stopMessage", "deleteTitle", "deleteMessage"]],
     ["goals.checkOutcome", ["match", "no_match", "error", "timeout", "unapproved"]],
     ["goals.resumeHint", ["budget", "deadline"]],
-    ["osNotice", ["goalProposed", "goalMemoFull", "goalAchieved", "goalStoppedBudget", "goalStoppedDeadline"]],
-    ["errors", ["GOAL_NOT_FOUND", "INVALID_GOAL", "GOAL_STORE_BLOCKED"]],
-    ["tools", ["goal"]],
+    ["osNotice", ["goalProposed", "goalSuggested", "goalMemoFull", "goalAchieved", "goalStoppedBudget", "goalStoppedDeadline"]],
+    ["errors", ["GOAL_NOT_FOUND", "INVALID_GOAL", "GOAL_STORE_BLOCKED", "GOAL_SUGGESTION_CHANGED"]],
+    ["tools", ["goal", "suggest_goal"]],
+    ["goals.suggestion", ["afterMinutes", "afterHours", "afterDays"]],
   ];
   for (const [name, dict] of locales) {
     it(`${name} に全部ある`, () => {
@@ -121,6 +122,9 @@ describe("Rust と TS の綴り", () => {
         "set_goal_memo",
         "set_goal_status",
         "update_goal",
+        "list_goal_suggestions",
+        "accept_goal_suggestion",
+        "dismiss_goal_suggestion",
       ].sort(),
     );
     for (const name of names) expect(rustLib, name).toContain(`commands::${name},`);
@@ -148,12 +152,12 @@ describe("共有状態と入口", () => {
   });
 
   it("タイトルバーとタブは、同じ関数で承認待ちの提案を数える", () => {
-    expect(titleBar).toContain("pendingProposalCount(state.goals)");
+    expect(titleBar).toContain("pendingProposalCount(state.goals, state.goalSuggestions)");
     expect(titleBar).toMatch(/v-if="proposalCount > 0"[\s\S]{0,300}data-goal-proposals/);
-    expect(scheduleDialog).toContain("pendingProposalCount(state.goals)");
+    expect(scheduleDialog).toContain("pendingProposalCount(state.goals, state.goalSuggestions)");
     // 提案があれば「目標」のタブから開く。
     expect(scheduleDialog).toMatch(
-      /const tab = ref<"schedules" \| "goals">\(pendingProposalCount\(state\.goals\) > 0 \? "goals" : "schedules"\)/,
+      /const tab = ref<"schedules" \| "goals">\(\s*pendingProposalCount\(state\.goals, state\.goalSuggestions\) > 0 \? "goals" : "schedules",?\s*\)/,
     );
   });
 
@@ -214,7 +218,7 @@ describe("目標のタブ", () => {
     expect(goalsPane).toMatch(/run\(\(\) => ipc\.approveGoalProposal\(goal\.id, settings\.proposalContinueSession\), true\)/);
     expect(goalsPane).toMatch(/unbound = await ipc\.deleteGoal\(goal\.id\);\s*\}, true\)/);
     expect(goalsPane).toMatch(/updateGoal\(id, goalFormToDraft\(form\)\)\)\.movedSchedules;\s*\}, true\)/);
-    expect(scheduleDialog).toMatch(/<GoalsPane[\s\S]{0,120}@changed="load"/);
+    expect(scheduleDialog).toMatch(/<GoalsPane[\s\S]{0,170}@changed="load"/);
   });
 
   it("完了の検査の承認は、コマンド行の原文を確認に出す", () => {
@@ -240,8 +244,8 @@ describe("サーヴァントで絞る", () => {
     expect(scheduleDialog).toContain("agentScheduleTree(shownSchedules.value, state.goals, state.agents)");
     expect(scheduleDialog).toContain("onlyFor(schedules.value, filterAgent.value, (task) => task.to)");
     // 目標の一覧もサーヴァントごとに束ねる（担当 → 目標）。
-    expect(goalsPane).toContain("byAgent(shownGoals.value, state.agents, (goal) => goal.owner)");
-    expect(goalsPane).toMatch(/<li v-for="group in goalGroups" :key="group\.agentId"[\s\S]{0,1400}<li v-for="goal in group\.items" :key="goal\.id">/);
+    expect(goalsPane).toContain("goalTree(shownGoals.value, shownSuggestions.value, state.agents)");
+    expect(goalsPane).toMatch(/<li v-for="group in goalGroups" :key="group\.agentId"[\s\S]{0,2600}<li v-for="goal in group\.items" :key="goal\.id">/);
     expect(goalsPane).toContain("onlyFor(goals.value, props.filterAgent, (goal) => goal.owner)");
     // 目標のタブは自分で状態を持たず、親へ返す。
     expect(goalsPane).toContain("@update:model-value=\"emit('update:filterAgent', $event)\"");

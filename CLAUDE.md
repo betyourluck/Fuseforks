@@ -3367,8 +3367,8 @@ D5 の検査でボタンが死ぬ」と指摘したが、**承認待ちが出る
 
 ## 現在地（2027-01-01 更新）
 
-**[Spec 93](specs/93_goal-suggestions.md)（目標の提案）は P0 と P1（コア）まで完了。** 次は P2（画面 — IPC・帯・目標のタブ・直して承認・個体の設定のチェック・通知）。
-**画面が無いので、今のアプリでは `world.json` を手で書かない限り提案は出ない。** Spec 92 の P6 の残り（一時停止・達成の後は発火しない・
+**[Spec 93](specs/93_goal-suggestions.md)（目標の提案）は P0〜P2（画面）まで完了。** 次は P3（台帳 — DETAIL / README 3 言語・PRIVACY・deploy の README）と
+P4（実機 — **画面はまだアプリの窓で見ていない**）。Spec 92 の P6 の残り（一時停止・達成の後は発火しない・
 繰り返しの予定での提案）は実機で未確認。
 - **`prices.json` の `gemini-3.8-flash` を 2027-01-01 からの値（1.5 / 7.5 / 0.15）へ直した**（Pages リポジトリ `759697b`）。残り 3 つ =
   `gemini-3.8-flash:batch`（公式は 0.75 / 3.75 / 0.075。次の LiteLLM への追従で）/ Perplexity 経由の `google/gemini-3.8-flash`（新しい単価が載ったら）/
@@ -3390,7 +3390,7 @@ D5 の検査でボタンが死ぬ」と指摘したが、**承認待ちが出る
 （`14a7f34`）/ 畳んだ札の見た目・止まった目標の案内（`8bb396c`）/ 提案の承認で「今の会話に続ける」・会話ペインの提案の帯・チェックを端末に覚える（`18676a0`）/
 予定の一覧をサーヴァント → 目標 → 予定の木に・目標のタブを担当 → 目標に・「済みの 1 回きりを消す」。記録は Spec 92 の「P4 の後に足したもの」。
 **origin の main は `94637ad` のまま**（P0 からのコミットは手元だけ）。**利用者の次の予定（2027 年の年初）= サーヴァントの側から目標を立てる提案を出せるようにする**
-→ 2027-01-01 に [Spec 93](specs/93_goal-suggestions.md) として起票（同日 P1 まで）。
+→ 2027-01-01 に [Spec 93](specs/93_goal-suggestions.md) として起票（同日 P2 まで）。
 **次の一手**: P6（実機 — 見る項目は Spec 92 の「検収」）/ 次のタグのノートの「利用者が負う条件」に、v0.9.4 以前の版は 1 回きりか目標つきの予定がある村の `schedules.json` を読めない（予定なしで起動して変更を断る）こと / ランディングページのスケジュールのカードに 1 回きりと目標を足すか / 下の 12-30 の節の残り。
 
 ## 現在地（2026-12-30 更新）
@@ -9612,7 +9612,7 @@ FSF の立場では派生物で逃げられず、MPL 2.0 にすれば**ファイ
 
 ## Spec の状態
 
-- [Spec 93](specs/93_goal-suggestions.md)（目標の提案 — サーヴァントが「これは目標にしたほうがいい」と言い出せるようにする）: **rev6・未決 0 → P0・P1 完了・次は P2（画面）**
+- [Spec 93](specs/93_goal-suggestions.md)（目標の提案 — サーヴァントが「これは目標にしたほうがいい」と言い出せるようにする）: **rev6・未決 0 → P0〜P2 完了・次は P3（台帳）**
   （2027-01-01。下書きは Claude Duet・裁定は利用者 → 手元の実装に当てて起票 → 査読 2 件で rev5 → 残る 4 つも推しのとおりに裁定して rev6 → 同日 P0 完了 = 4 モデルで測り契約 `goal_suggestion_contract` を凍結 → P1 の 1 つ目を実装。続きは P1 の残り）。**Spec 92 の「目標を立てるのは人」を一部覆す** —
   案を書くのはサーヴァントでもよいが、`Goal` になるのは利用者が承認した後だけ。骨格 = 個体ごとの `allowGoalSuggestions`（既定は偽）/ 道具 `suggest_goal`
   （先に `scope` を決めさせる）/ 記録するのは利用者から始まった依頼の中だけ / 案は 1 体に 1 件・置き場は `goals.json` の `suggestions` /
@@ -9622,7 +9622,8 @@ FSF の立場では派生物で逃げられず、MPL 2.0 にすれば**ファイ
   （Muse だけ線に届かない）、誤って出したのは 4 モデルとも 0。目的だけで仕事が伝わるかは 19/20。弱点は出しすぎではなく出し忘れ。
   ~~`goals.json` の知らない欄を保つ変更を入れるまで、Spec 92 を含むタグを打たない~~ → 同日に実装（`config_store::GoalsFile`）。**この変更を含まない版で Spec 92 を配らない**
   **P1**（2027-01-01）= 型と検査と返す文は `goal_suggestion.rs`・記録と承認と却下と知らせる 1 行は `orchestrator/suggestions.rs`（案は `GoalBook` の中 = 目標と同じ
-  ロックとファイル）・ターンの由来は `ToolContext.turn_origin`・GUI だけに出す印は `OrchestratorConfig::offer_goal_suggestions`。記録は Spec の「P1 実装記録」
+  ロックとファイル）・ターンの由来は `ToolContext.turn_origin`・GUI だけに出す印は `OrchestratorConfig::offer_goal_suggestions`。**P2** = 帯 `GoalSuggestionBanner.vue`・全文 `GoalSuggestionDetail.vue`・
+  `GoalsPane.vue` の「案を読む / 直して承認」・規則 `lib/goalSuggestions.ts`・IPC 3 本・個体の設定のチェック・通知。記録は Spec の「P1 / P2 実装記録」
 - [Spec 92](specs/92_goals-and-one-shot-schedules.md)（目標と 1 回きりの予定 — 長期の仕事を、累計の天井と完了の検査つきで回す）: **rev4・未決 0 → P0〜P5 完了・残りは P6（実機）**（2026-12-31。**P5** = 台帳（DETAIL 3 言語・README 3 言語・PRIVACY 日英・deploy の README 日英・Spec 07 / 28 / 46 / 65 への続報。記録は Spec の「P5 台帳記録」）。**P4** = 画面と IPC と知らせ — `CoreEvent::GoalChanged { goalId, title, owner, notice }`（加算・凍結テストあり）・完了の検査の直近の結末 `goal_check_reports`・GUI の IPC 10 本と `GoalView`・`ScheduleView.done`・スケジュールのダイアログの「予定 / 目標」のタブと `GoalsPane.vue`・`lib/goals.ts`・予定のフォームの「1 回きり」と目標の欄（編集でも `goalId` を送る）・共有状態 `state.goals` とタイトルバーの提案の数・`osNotice` の目標の腕・辞書 3 言語 95 鍵。**次に触る人が要る点** = 精算のたびに `goalChanged` が出て画面が `list_goals` を呼ぶ（目標の数だけメモのファイルを読む）/ 通知を押しても目標のタブは開かない / 天井の入力はチェックと数（P0 の「空にすると天井なし」を置き換えた）/ 実機は未確認。記録は Spec の「P4 実装記録」・契約は `goal_contract` の `screen`。**P3** = コアにツール `goal`（`orchestrator/goal_tool.rs`・登録は `bootstrap`・op は `status` / `note` / `propose_next`・提示は開いた目標の担当だけ）・提案（`Goal.pendingProposal`。承認 `approve_goal_proposal` で初めて 1 回きりの予定になる）・メモ（`goals/<id>.md`。1 件は `## 日時` で始まる・1 件 1,000 字・全体 20,000 字）・依頼文の添え書き（由来の前置きの次に `【目標: 題】` と目的とメモ。4,000 字を超えるメモは新しい件から）・削除でメモをごみ箱へ。ホストに承認の掃除（`retain_for` が目標の完了の検査を数える）・`bake`（`goals.json` は同居・メモは初回だけ seed・`GOAL_STATE_DROPPED`）・起動前検査（`GOAL_MISSING`）。**次に触る人が要る点** = `goal` は理由欄を外した自前のツールで、状態は `Excluded`（`reason_when_unasked`。Spec 27 の凍結を覆した）/ OS の通知（メモがいっぱい・提案が出た）とコアから画面への知らせは P4 / `bake` の初回は GUI の状態と累計で始める / 赤を先に見たのは結合 15 本のうち 6 本（名前の絞り込みが残りに当たっていなかった。変異で確かめた）。**P2** = コアに目標を入れた — 型と純粋な規則は `goal.rs`・配線は `orchestrator/goals.rs`・保存は `goals.json`（`{"schemaVersion": 1, "goals": [...]}`）。精算は財布 `BudgetPool` の `Drop`（`with_settlement`）が使った分を係へ送る形で、転送・ask・波・後判定の再依頼・承認の続行・計画の承認の子のターンまで同じ目標に数える（`tests/goal_routes.rs` が 1 回 18 トークンの台本で数を確かめる）。続きの根へは控え `TurnLink.goal` が運ぶ（封筒に欄は足していない）。続きの根は門で止めない。目標の門は宛先の稼働より前。**次に触る人が要る点** = `owner_missing` の門には普通の操作では届かない（個体を消すと宛先の予定も消える）/ 残りが 1 回の予約に満たない発火は最初の 1 回だけ走る / 自動の遷移の System 行は全個体のプロンプトに入る / 期限を見るのはティッカーの tick だけ。依頼文に目的とメモを添えるのは P3。画面・IPC・OS の通知は P4。**P1** = コアに `Recurrence::Once { atMs }`（済みは `ScheduledTask::is_done` = `lastConsumedDueMs >= atMs`・
   `enabled` は書き換えない・過ぎていても 1 回発火・猶予 5 分を超えた遅れは前置き `【定期実行: 1 回きり（予定から 2 時間 5 分遅れ）】` と
   ログ `schedule once: schedule= late_by=`）と、`schedules.json` の 2 つ目の形（`config_store::schedules_file_text` が保存と `bake` の 1 実装）。

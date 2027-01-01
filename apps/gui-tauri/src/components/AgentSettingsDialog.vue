@@ -247,6 +247,7 @@ const dirty = computed(() => {
     current.allowPlan !== source.allowPlan ||
     current.planReview !== source.planReview ||
     current.usesBlackboard !== source.usesBlackboard ||
+    current.allowGoalSuggestions !== source.allowGoalSuggestions ||
     // 役職だけを変えたときも保存できること。**入れ忘れると、選び直しても
     // 保存ボタンが有効にならず「変えられない」と読まれる。**
     current.roleId !== source.roleId ||
@@ -779,6 +780,14 @@ const maximized = ref(false);
           </label>
           <p v-if="!draft.usesBlackboard" class="mt-0.5 text-[10px] text-ink-dim">
             {{ $t("agentSettings.usesBlackboardHint") }}
+          </p>
+          <!-- 目標の提案（Spec 93）。既定 OFF — 道具の定義が毎ターンの入力に乗る。黒板と同じくツール一覧の外。 -->
+          <label class="mt-1 flex items-center gap-2 text-[12px]">
+            <input type="checkbox" v-model="draft.allowGoalSuggestions" />
+            <span>{{ $t("agentSettings.allowGoalSuggestions") }}</span>
+          </label>
+          <p class="mt-0.5 ml-5 text-[10px] text-ink-dim">
+            {{ $t("agentSettings.allowGoalSuggestionsHint") }}
           </p>
           <div class="mb-3" />
 

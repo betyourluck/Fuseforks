@@ -10,7 +10,7 @@
  *
  * - **目標の出来事**（Spec 92）— 担当が次の 1 回を提案した・メモがいっぱいで追記を断った・達成した・
  *   天井か期限で止まった（`goalChanged` の `notice`）。目標は利用者が見ていない間に進むので、
- *   止まったことと手番が来たことを知らせる。一覧が変わっただけ（`notice` なし）では鳴らさない
+ *   止まったことと手番が来たことを知らせる。新しい目標を提案した（`goalSuggestionsChanged`。Spec 93）も同じ。一覧が変わっただけ（`notice` なし）では鳴らさない
  *
  * **窓が前面にある間は鳴らさない**（`isBackground`）。前面なら画面の中の表示で足りる。
  * 見出しは個体の名前と種類（辞書 `osNotice.*`）。**答えの通知だけは本文に答えの先頭を載せる**
@@ -27,6 +27,7 @@ export type OsNoticeKind =
   | "approval"
   | "planReview"
   | "goalProposed"
+  | "goalSuggested"
   | "goalMemoFull"
   | "goalAchieved"
   | "goalStoppedBudget"
@@ -69,6 +70,11 @@ export function osNoticeFor(event: CoreEvent): OsNotice | null {
       return event.notice === null
         ? null
         : { kind: GOAL_NOTICE_KINDS[event.notice], agentId: event.owner, goalTitle: event.title };
+    case "goalSuggestionsChanged":
+      // 新しい案を記録したときだけ（1 つの案につき 1 回。置き換えでは鳴らさない。Spec 93）。
+      return event.notice === null
+        ? null
+        : { kind: "goalSuggested", agentId: event.agentId, goalTitle: event.title };
     default:
       return null;
   }

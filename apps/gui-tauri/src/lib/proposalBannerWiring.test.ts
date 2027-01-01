@@ -20,7 +20,7 @@ const band = /<div\s+v-if="proposal"[\s\S]*?\n    <\/div>/.exec(panel)?.[0] ?? "
 
 describe("提案の帯の配線", () => {
   it("帯は純関数を読み、提案がある間だけ、入力欄の上・承認待ちの帯の下に出す", () => {
-    expect(panel).toContain("proposalBanner(state.goals, state.agents)");
+    expect(panel).toContain("proposalBanner(state.goals, state.agents, state.goalSuggestions.length)");
     expect(band, "帯が無い").not.toBe("");
     expect(band).toContain("data-proposal-banner");
     const at = panel.indexOf('v-if="proposal"');
@@ -40,6 +40,9 @@ describe("提案の帯の配線", () => {
     expect(panel).toContain("orchestrator.rejectGoalProposal(goalId)");
     // 全文はホバーで読める（帯に出すのは先頭の 1 行）。
     expect(band).toContain(':title="proposal.message"');
+    // 「全文」は帯のその場で開く（ホバーに頼らない。Spec 93 D6）。置き換わった提案では閉じる。
+    expect(band).toContain("data-proposal-full");
+    expect(band).toMatch(/v-if="proposalOpened === proposalKey"[\s\S]*\{\{ proposal\.message \}\}/);
   });
 
   it("チェックは端末に覚え、目標のタブと同じ設定を読む（部品の中に別の状態を持たない）", () => {
@@ -57,12 +60,12 @@ describe("提案の帯の配線", () => {
 
   it("ほかの提案は目標のタブで見る（押すとスケジュールのダイアログが開く）", () => {
     expect(band).toMatch(/v-if="proposal\.others > 0"[\s\S]*emit\('open-schedules'\)/);
-    expect(app).toMatch(/<ChatPanel[\s\S]{0,120}@open-schedules="schedulesOpen = true"/);
+    expect(app).toMatch(/<ChatPanel[\s\S]{0,120}@open-schedules="openSchedules"/);
   });
 
   it("辞書 3 言語に帯の文がある", () => {
     for (const [name, dict] of locales) {
-      for (const key of ["proposalBanner", "proposalApprove", "proposalMore"]) {
+      for (const key of ["proposalBanner", "proposalApprove", "proposalMore", "proposalFull", "suggestionBanner"]) {
         expect(dict.chat[key], `${name} chat.${key}`).toBeTruthy();
       }
       for (const key of ["approveGoalProposal", "rejectGoalProposal"]) {

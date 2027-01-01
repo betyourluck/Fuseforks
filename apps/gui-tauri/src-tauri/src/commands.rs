@@ -2172,6 +2172,39 @@ pub async fn reject_goal_proposal(state: State<'_, AppState>, id: String) -> Cor
     state.host.orchestrator.reject_goal_proposal(&id).await.map(|_| ())
 }
 
+/// 承認を待っている目標の案（Spec 93。古い順）。画面はこの一覧だけで帯とタブを描く。
+#[tauri::command]
+pub async fn list_goal_suggestions(
+    state: State<'_, AppState>,
+) -> CoreResult<Vec<fuseforks_core::orchestrator::GoalSuggestionView>> {
+    Ok(state.host.orchestrator.goal_suggestions().await)
+}
+
+/// 目標の案を承認して目標を作る。`edited` があれば、その中身だけで作る（直して承認）。
+///
+/// **順序は `create_goal` と同じ 承認 → 目標 → 掃除。** 端末の承認を書けなければ目標を作らず、案は残る。
+/// 目標の側で断られたときも掃除を通し、先に書いた承認を残さない。
+#[tauri::command]
+pub async fn accept_goal_suggestion(
+    state: State<'_, AppState>,
+    id: String,
+    edited: Option<fuseforks_core::goal_suggestion::EditedSuggestion>,
+) -> CoreResult<fuseforks_core::goal::Goal> {
+    if let Some(edited) = &edited {
+        let village_id = state.host.orchestrator.village_id().await;
+        approve_done_check(&state, &edited.draft, &village_id)?;
+    }
+    let goal = state.host.orchestrator.accept_goal_suggestion(&id, edited).await;
+    prune_probe_approvals(&state).await;
+    goal
+}
+
+/// 目標の案を却下する。
+#[tauri::command]
+pub async fn dismiss_goal_suggestion(state: State<'_, AppState>, id: String) -> CoreResult<()> {
+    state.host.orchestrator.dismiss_goal_suggestion(&id).await
+}
+
 /// 完了の検査の実行を、この端末で承認する（配られた村・`bake` の写しを GUI で開いたとき用）。
 ///
 /// # Errors

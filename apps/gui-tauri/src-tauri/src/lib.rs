@@ -313,6 +313,9 @@ pub fn run() {
             commands::approve_goal_proposal,
             commands::reject_goal_proposal,
             commands::approve_goal_check,
+            commands::list_goal_suggestions,
+            commands::accept_goal_suggestion,
+            commands::dismiss_goal_suggestion,
             // 起動と終了（Spec 69）
             commands::get_startup_settings,
             commands::set_startup_settings,

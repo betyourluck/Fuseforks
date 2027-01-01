@@ -41,7 +41,7 @@
     "skills": "スキル",
     "skillsTitle": "スキル（村で共有する手順書）を管理",
     "skillsAria": "スキル",
-    "goalProposals": "承認待ちの提案がある目標: {count} 件"
+    "goalProposals": "承認待ちの提案: {count} 件"
   },
   "settings": {
     "title": "システム設定",
@@ -883,7 +883,9 @@
     },
     "dispatch": {
       "toggle": "依頼文を開く / 畳む（Fuseforks がサーヴァントへ送った文）"
-    }
+    },
+    "suggestionBanner": "{name} が目標を提案しています: 『{title}』",
+    "proposalFull": "全文"
   },
   "editor": {
     "mcpPlaceholder": "Claude Desktop と同じ mcpServers 形式の JSON。空のままならこのサーヴァント専用の MCP はありません。壊れた JSON は保存できません。",
@@ -1158,7 +1160,9 @@
     "group": "グループ",
     "noGroup": "無所属",
     "groupHelp": "所属は一覧の区分けと絆の表示だけに効きます。委譲や転送の線は変わりません。",
-    "skills": "スキル"
+    "skills": "スキル",
+    "allowGoalSuggestions": "目標の提案を許す",
+    "allowGoalSuggestionsHint": "長く続く仕事を頼んだときに、目標の案を出せるようにします。目標になるのは、あなたが承認した後だけです。毎回の入力がおよそ 500〜800 トークン増えます。"
   },
   "modelTemplate": {
     "title": "モデルテンプレート",
@@ -1605,6 +1609,33 @@
     "resumeHint": {
       "budget": "天井に達して止まりました。天井を上げて「保存」してから「再開」を押すと、結び付いた予定がまた発火します。",
       "deadline": "期限を過ぎて止まりました。期限を先へ直して「保存」してから「再開」を押すと、結び付いた予定がまた発火します。"
+    },
+    "suggestion": {
+      "badge": "提案",
+      "heading": "{name} の目標の提案: 『{title}』",
+      "hint": "承認すると目標ができます。承認だけでは何も実行されません（最初の 1 回は、次の回の提案としてもう一度承認します）。",
+      "edit": "直す",
+      "accept": "承認して目標にする",
+      "editHeading": "提案を直して承認する",
+      "doneWhenHeading": "終わりの条件",
+      "doneWhen": "終わり: {text}",
+      "noDeadline": "期限: なし",
+      "firstRunHeading": "最初の 1 回",
+      "none": "なし",
+      "ceiling": "天井: {ceiling} トークン",
+      "replaced": "置き換え {count} 回",
+      "afterMinutes": "承認から {count} 分後",
+      "afterHours": "承認から {count} 時間後",
+      "afterDays": "承認から {count} 日後",
+      "changed": "案が新しくなりました。この書きかけは承認できません。",
+      "gone": "この案はもうありません（承認か却下が済んでいます）。",
+      "showNew": "新しい案を見る",
+      "keepAsNew": "書きかけを新しい目標にする",
+      "sameName": "この担当は、同じ名前の目標を既に持っています。",
+      "firstRunToggle": "最初の 1 回を付ける",
+      "firstRunSuffix": "分後（承認してから）",
+      "firstRunPlaceholder": "その回に頼む内容",
+      "firstRunHint": "承認した後に「次の回の提案」として出ます。それを承認するまで実行されません。"
     }
   },
   "session": {
@@ -1821,7 +1852,9 @@
       "createJudge": "判断役の作成",
       "saveJudge": "判断役の保存",
       "deleteJudge": "判断役の削除",
-      "causalTimeline": "依頼の流れの読み込み"
+      "causalTimeline": "依頼の流れの読み込み",
+      "acceptGoalSuggestion": "目標の案の承認",
+      "dismissGoalSuggestion": "目標の案の却下"
     },
     "answerElsewhere": "別の会話（{title}）に {name} の答えが届きました",
     "answerElsewhereMany": "別の会話（{title}）に答えが {count} 件届きました（最後は {name}）"
@@ -1928,7 +1961,8 @@
     "ask": "{name} に尋ねる",
     "judge": "{name} に判定させる",
     "transfer": "{name} へ引き継ぐ",
-    "goal": "目標を確かめる・記す"
+    "goal": "目標を確かめる・記す",
+    "suggest_goal": "目標を提案する"
   },
   "closeConfirm": {
     "title": "Fuseforks を終了しますか？",
@@ -2165,7 +2199,8 @@
     "goalMemoFull": "目標「{title}」のメモがいっぱいで、{name} の追記を断りました",
     "goalAchieved": "目標「{title}」を達成しました",
     "goalStoppedBudget": "目標「{title}」がトークンの天井に達して止まりました",
-    "goalStoppedDeadline": "目標「{title}」が期限を過ぎて止まりました"
+    "goalStoppedDeadline": "目標「{title}」が期限を過ぎて止まりました",
+    "goalSuggested": "{name} が目標を提案しました: {title}"
   },
   "paneToggle": {
     "collapse": {

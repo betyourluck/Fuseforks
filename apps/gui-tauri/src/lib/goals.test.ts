@@ -18,7 +18,7 @@ import {
   pendingProposalCount,
   resumeHintKey,
 } from "./goals";
-import type { GoalStatus, GoalView } from "../types";
+import type { GoalStatus, GoalSuggestionView, GoalView } from "../types";
 
 /** 欄が最も多い形の目標。 */
 function fullGoal(): GoalView {
@@ -128,12 +128,14 @@ describe("残りと利用者の手番", () => {
     expect(goalRemaining({ ...fullGoal(), spent: 4_900_000 })).toBe(0);
   });
 
-  it("承認待ちの提案を持つ目標を数える", () => {
+  it("承認待ちの提案を持つ目標と、目標の案を合わせて数える", () => {
     const proposal = { atMs: 1, message: "続き", proposedAtMs: 0 };
-    expect(pendingProposalCount([fullGoal(), bareGoal()])).toBe(0);
+    expect(pendingProposalCount([fullGoal(), bareGoal()], [])).toBe(0);
     expect(
-      pendingProposalCount([{ ...fullGoal(), pendingProposal: proposal }, bareGoal(), fullGoal()]),
-    ).toBe(1);
+      pendingProposalCount([{ ...fullGoal(), pendingProposal: proposal }, bareGoal(), fullGoal()], [
+        {} as GoalSuggestionView,
+      ]),
+    ).toBe(2);
   });
 
   it("気づくべきことは、放っておくと進まないものから並ぶ", () => {

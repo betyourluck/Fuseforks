@@ -47,6 +47,7 @@ import type {
   CoreEvent,
   ErrorPayload,
   McpConfig,
+  GoalSuggestionView,
   GoalView,
   McpHostStatus,
   StartupSettings,
@@ -150,6 +151,8 @@ interface OrchestratorState {
    * スケジュールのダイアログを開かないと気づけない形にしない（コマンド承認のバッジと同じ）。
    */
   goals: GoalView[];
+  /** 承認を待っている目標の案（Spec 93）。`goals` と同じくタイトルバーと会話ペインの帯が読む。 */
+  goalSuggestions: GoalSuggestionView[];
   /**
    * 起動と終了の端末側の 2 つの設定（Spec 69 D1）。`null` = まだ読んでいない。
    *
@@ -304,6 +307,7 @@ const state = reactive<OrchestratorState>({
   userIcon: null,
   mcpHost: null,
   goals: [],
+  goalSuggestions: [],
   startup: null,
   planReviewBypass: false,
   runApproval: "required",
@@ -522,6 +526,15 @@ async function refreshGoals(): Promise<void> {
     state.goals = await ipc.listGoals();
   } catch (error) {
     console.warn("[useOrchestrator] 目標の一覧を読めませんでした:", error);
+  }
+}
+
+/** 目標の案を取り直す（Spec 93）。起動時と `goalSuggestionsChanged` で呼ぶ。失敗しても黙る（上と同じ理由）。 */
+async function refreshGoalSuggestions(): Promise<void> {
+  try {
+    state.goalSuggestions = await ipc.listGoalSuggestions();
+  } catch (error) {
+    console.warn("[useOrchestrator] 目標の案を読めませんでした:", error);
   }
 }
 
@@ -1012,6 +1025,16 @@ function applyEvent(event: CoreEvent): void {
       }
       break;
     }
+    case "goalSuggestionsChanged": {
+      void refreshGoalSuggestions();
+      // 新しく記録したときだけ鳴らす（置き換え・承認・却下は `notice` が無い）。窓が前面なら OS の通知は出ない。
+      const notice = osNoticeFor(event);
+      if (notice && !isBackground(document)) {
+        const name = state.agents.find((a) => a.id === notice.agentId)?.name ?? notice.agentId;
+        pushToast("info", i18n.global.t(osNoticeKey(notice.kind), { name, title: notice.goalTitle ?? "" }));
+      }
+      break;
+    }
 
     case "approvalStopped":
       // 止まった印は `run.json` に無い（Spec 72 D5）ので、`toolInvoked` の経路では動かない。
@@ -1134,6 +1157,7 @@ async function initialize(): Promise<void> {
     state.mcpHost = await ipc.mcpHostStatus();
     // 目標（Spec 92）。タイトルバーのバッジ（承認待ちの提案）が読む。待たない — 読めなくても起動は進める。
     void refreshGoals();
+    void refreshGoalSuggestions();
     // 起動と終了（Spec 69）。閉じる経路が読むので、設定ダイアログを開く前に持っておく。
     state.startup = await ipc.getStartupSettings();
     // 計画の確認を飛ばすスイッチと既定の検証役（Spec 53）。スイッチは起動直後なら
@@ -1190,6 +1214,7 @@ export function useOrchestrator() {
      */
     /** 目標の一覧を取り直す（スケジュールのダイアログが操作の後に呼ぶ）。 */
     refreshGoals,
+    refreshGoalSuggestions,
 
     notify(level: Toast["level"], title: string, detail?: string): void {
       pushToast(level, title, detail);
@@ -1678,6 +1703,18 @@ export function useOrchestrator() {
         ipc.rejectGoalProposal(goalId),
       );
       await refreshGoals();
+      return succeeded(done);
+    },
+    /** 目標の案をそのまま承認する（Spec 93。会話ペインの帯が呼ぶ）。最初の 1 回は「次の回の提案」に入る。 */
+    async acceptGoalSuggestion(id: string): Promise<boolean> {
+      const done = await guard("orchestrator.op.acceptGoalSuggestion", () => ipc.acceptGoalSuggestion(id, null));
+      await Promise.all([refreshGoals(), refreshGoalSuggestions()]);
+      return succeeded(done);
+    },
+    /** 目標の案を却下する。 */
+    async dismissGoalSuggestion(id: string): Promise<boolean> {
+      const done = await guard("orchestrator.op.dismissGoalSuggestion", () => ipc.dismissGoalSuggestion(id));
+      await refreshGoalSuggestions();
       return succeeded(done);
     },
     async resumeAfterApproval(agentId: AgentId): Promise<boolean> {

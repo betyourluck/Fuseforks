@@ -10,7 +10,7 @@ import type { AgentSnapshot, GoalView } from "../types";
  * 新しい取り直しも IPC も作らない。
  *
  * **出すのは 1 件**（予定の時刻が最も早い提案）。残りは件数だけ出し、目標のタブで見る。
- * **帯に出す依頼文は先頭の 1 行**（`headline`）。全文は `message` で、帯のホバーと目標のタブで読める。
+ * **帯に出す依頼文は先頭の 1 行**（`headline`）。全文は `message` で、帯の「全文」・ホバー・目標のタブで読める。
  */
 export interface ProposalBanner {
   goalId: string;
@@ -20,11 +20,13 @@ export interface ProposalBanner {
   owner: string;
   /** 提案された日時（UTC の epoch ミリ秒）。 */
   atMs: number;
+  /** 提案された時刻（置き換わったかの判定に使う）。 */
+  proposedAtMs: number;
   /** 依頼文の全文。 */
   message: string;
   /** 依頼文の最初の空でない行（長ければ切る）。 */
   headline: string;
-  /** ほかに承認待ちの提案を持つ目標の数。 */
+  /** ほかに利用者の手番があるもの（ほかの目標の提案 + 目標の案）の数。 */
   others: number;
 }
 
@@ -32,6 +34,8 @@ export interface ProposalBanner {
 export function proposalBanner(
   goals: readonly GoalView[],
   agents: readonly AgentSnapshot[],
+  /** 承認を待っている目標の案の数（Spec 93。帯は 1 つなので、件数へ足す）。 */
+  suggestionCount = 0,
 ): ProposalBanner | null {
   const waiting = goals
     .filter((goal) => goal.pendingProposal != null)
@@ -44,8 +48,9 @@ export function proposalBanner(
     title: first.title,
     owner: agents.find((agent) => agent.id === first.owner)?.name ?? first.owner,
     atMs: proposal.atMs,
+    proposedAtMs: proposal.proposedAtMs,
     message: proposal.message,
     headline: dispatchHeadline(proposal.message),
-    others: waiting.length - 1,
+    others: waiting.length - 1 + suggestionCount,
   };
 }
