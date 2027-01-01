@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use fuseforks_core::command::{CommandPolicy, PendingCommand};
-use fuseforks_core::model::{AgentId, AgentSpec, ConfigFileKind, CredentialSource, ModelTemplate};
+use fuseforks_core::config_store::GoalsFile;
+use fuseforks_core::model::{AgentId, AgentSpec, ConfigFileKind, CredentialSource, ModelTemplate, UnknownFields};
 use fuseforks_core::orchestrator::ProbeApprovals;
 use fuseforks_core::schedule::{Acceptance, Recurrence, ScheduledTask, Weekday};
 use fuseforks_core::schedule_probe::{ScheduleProbe, SessionMode};
@@ -800,6 +801,11 @@ fn goal_json(title: &str, ceiling: u64, cwd: &str) -> serde_json::Value {
     })
 }
 
+async fn save_goals(store: &ConfigStore, goals: &[fuseforks_core::goal::Goal]) -> fuseforks_core::CoreResult<()> {
+    let unknown = UnknownFields::default();
+    store.save_goals(GoalsFile { goals, unknown: &unknown }).await
+}
+
 fn goal_from(value: serde_json::Value) -> fuseforks_core::goal::Goal {
     serde_json::from_value(value).unwrap()
 }
@@ -812,7 +818,7 @@ async fn goals_follow_the_gui_in_design_and_the_copy_in_state() {
     let village_id = make_source(&src.0).await;
     let src_store = ConfigStore::new(HostPaths::new(&src.0).workspace());
     let source_goal = goal_from(goal_json("移行", 2_000_000, WORK));
-    src_store.save_goals(std::slice::from_ref(&source_goal)).await.unwrap();
+    save_goals(&src_store, std::slice::from_ref(&source_goal)).await.unwrap();
     src_store.write_goal_memo("goal-1", "GUI のメモ\n").await.unwrap();
     ApprovalStore::load(&src.0)
         .approve(source_goal.done_check.as_ref().unwrap().approval_key(&village_id))
@@ -845,10 +851,10 @@ async fn goals_follow_the_gui_in_design_and_the_copy_in_state() {
         proposed_at_ms: 1,
     });
     grown.proposals_replaced = 3;
-    out_store.save_goals(&[grown]).await.unwrap();
+    save_goals(&out_store, &[grown]).await.unwrap();
     out_store.write_goal_memo("goal-1", "コンテナのメモ\n").await.unwrap();
     // GUI で設計を直す: 名前と天井とメモ。
-    src_store.save_goals(&[goal_from(goal_json("移行（改）", 3_000_000, WORK))]).await.unwrap();
+    save_goals(&src_store, &[goal_from(goal_json("移行（改）", 3_000_000, WORK))]).await.unwrap();
     src_store.write_goal_memo("goal-1", "GUI で書き直したメモ\n").await.unwrap();
 
     bake(&request(&src.0, &out, maps(), true), &InMemorySecretStore::new()).await.unwrap();
@@ -863,7 +869,7 @@ async fn goals_follow_the_gui_in_design_and_the_copy_in_state() {
     assert_eq!(out_store.read_goal_memo("goal-1").await.unwrap(), "コンテナのメモ\n", "育ったメモに触れない");
 
     // GUI で目標を消す → 写し先の一覧からも消える（ファイルは空の一覧で書き直す）。
-    src_store.save_goals(&[]).await.unwrap();
+    save_goals(&src_store, &[]).await.unwrap();
     bake(&request(&src.0, &out, maps(), true), &InMemorySecretStore::new()).await.unwrap();
     assert!(out_store.load_goals().await.unwrap().goals.is_empty());
 }
@@ -880,8 +886,7 @@ async fn an_unmapped_done_check_stops_and_a_village_without_goals_gets_no_file()
     assert!(!HostPaths::new(&out).workspace().join("goals").exists());
 
     let src_store = ConfigStore::new(HostPaths::new(&src.0).workspace());
-    src_store
-        .save_goals(&[goal_from(goal_json("移行", 2_000_000, "E:\\Elsewhere"))])
+    save_goals(&src_store, &[goal_from(goal_json("移行", 2_000_000, "E:\\Elsewhere"))])
         .await
         .unwrap();
     let out2 = out_dir.0.join("copy2");
@@ -904,7 +909,7 @@ async fn preflight_reads_goals_json() {
     let src = TempDir::new("src");
     make_source(&src.0).await;
     let store = ConfigStore::new(HostPaths::new(&src.0).workspace());
-    store.save_goals(&[goal_from(goal_json("移行", 2_000_000, WORK))]).await.unwrap();
+    save_goals(&store, &[goal_from(goal_json("移行", 2_000_000, WORK))]).await.unwrap();
     let mut dangling = task("t-goal", None);
     dangling.probe = None;
     dangling.acceptance = None;
@@ -929,4 +934,35 @@ async fn preflight_reads_goals_json() {
     };
     assert!(said("GOAL_MISSING", "goal-gone"), "{:?}", report.findings);
     assert!(said("PROBE_UNAPPROVED", "goal-1"), "{:?}", report.findings);
+}
+
+/// `goals.json` の先頭の知らない欄（Spec 93 P1）: 写し元のものは写さず、作り直しでは写し先のものを値のまま残す。
+#[tokio::test]
+async fn unknown_top_level_goal_fields_stay_with_the_copy() {
+    let src = TempDir::new("src");
+    make_source(&src.0).await;
+    let src_ws = HostPaths::new(&src.0).workspace();
+    let goal = goal_json("移行", 2_000_000, WORK);
+    let file = |goals: serde_json::Value, from: &str| {
+        serde_json::json!({ "schemaVersion": 1, "goals": goals, "suggestions": [{ "title": from, "broken": null }] }).to_string()
+    };
+    std::fs::write(src_ws.join("goals.json"), file(serde_json::json!([goal]), "GUI の案")).unwrap();
+    let out_dir = TempDir::new("out");
+    let out = out_dir.0.join("copy");
+    let out_file = HostPaths::new(&out).workspace().join("goals.json");
+    let read = || -> serde_json::Value { serde_json::from_str(&std::fs::read_to_string(&out_file).unwrap()).unwrap() };
+
+    bake(&request(&src.0, &out, maps(), false), &InMemorySecretStore::new()).await.unwrap();
+    assert!(read().get("suggestions").is_none(), "GUI の案は配り先へ渡さない: {}", read());
+
+    // 写し先で育った欄は、作り直しでも残る（目標が 0 件になっても）。
+    std::fs::write(&out_file, file(read()["goals"].clone(), "写し先の案")).unwrap();
+    bake(&request(&src.0, &out, maps(), true), &InMemorySecretStore::new()).await.unwrap();
+    assert_eq!(read()["suggestions"], serde_json::json!([{ "title": "写し先の案", "broken": null }]));
+    assert_eq!(read()["goals"][0]["title"], "移行");
+
+    std::fs::write(src_ws.join("goals.json"), file(serde_json::json!([]), "GUI の案")).unwrap();
+    bake(&request(&src.0, &out, maps(), true), &InMemorySecretStore::new()).await.unwrap();
+    assert_eq!(read()["goals"], serde_json::json!([]));
+    assert_eq!(read()["suggestions"][0]["title"], "写し先の案");
 }

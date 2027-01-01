@@ -98,19 +98,19 @@ impl Orchestrator {
         }
 
         // 目標の読み込み（Spec 92）。読めないときは目標なしで起動し、書き込みを拒む（予定と同じ規律）。
-        let (goal_list, goals_blocked) = match store.load_goals().await {
+        let (goal_list, goal_unknown, goals_blocked) = match store.load_goals().await {
             Ok(loaded) => {
                 for reason in &loaded.dropped {
                     note!("goal: {reason}");
                 }
-                (loaded.goals, None)
+                (loaded.goals, loaded.unknown, None)
             }
             Err(err) => {
                 note!(
                     "goal: goals.json が読めないため目標なしで起動します\
                      （書き込みは保護のため拒否されます）: {err}"
                 );
-                (Vec::new(), Some(err.to_string()))
+                (Vec::new(), crate::model::UnknownFields::default(), Some(err.to_string()))
             }
         };
         let (goal_settle_tx, goal_settle_rx) = mpsc::unbounded_channel();
@@ -251,7 +251,7 @@ impl Orchestrator {
             turns: Mutex::new(HashMap::new()),
             turn_seq: std::sync::atomic::AtomicU64::new(1),
             schedules_blocked,
-            goals: RwLock::new(goals::GoalBook::new(goal_list)),
+            goals: RwLock::new(goals::GoalBook::new(goal_list, goal_unknown)),
             goals_blocked,
             goal_settle_tx,
             sessions,

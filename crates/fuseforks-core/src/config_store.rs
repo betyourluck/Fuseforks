@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 
 use crate::command::CommandPolicy;
 use crate::error::{CoreError, CoreResult};
-use crate::model::{AgentId, AgentSpec, ConfigFileKind};
+use crate::model::{AgentId, AgentSpec, ConfigFileKind, UnknownFields};
 use crate::schedule::ScheduledTask;
 use crate::world::{Language, PersistedWorld};
 
@@ -1213,19 +1213,26 @@ impl ConfigStore {
             }
             Err(err) => return Err(Self::io_err(&path, err)),
         };
-        let value: serde_json::Value = serde_json::from_str(&text)?;
+        let mut value: serde_json::Value = serde_json::from_str(&text)?;
         let version = value.get("schemaVersion").and_then(serde_json::Value::as_u64);
-        let rows = value.get("goals").and_then(serde_json::Value::as_array);
-        let (Some(GOALS_SCHEMA_VERSION), Some(rows)) = (version, rows) else {
+        let rows = value.get_mut("goals").map(serde_json::Value::take);
+        let (Some(GOALS_SCHEMA_VERSION), Some(serde_json::Value::Array(rows))) = (version, rows) else {
             return Err(CoreError::InvalidGoal {
                 reason: format!(
                     "goals.json の形が違います（schemaVersion は {GOALS_SCHEMA_VERSION}・goals は配列）"
                 ),
             });
         };
-        let mut loaded = LoadedGoals::default();
+        // 残りは、この版が知らない先頭の欄（後の版の `suggestions` など）。保存で書き戻すために持ち回る。
+        if let Some(top) = value.as_object_mut() {
+            top.retain(|key, _| key != "schemaVersion" && key != "goals");
+        }
+        let mut loaded = LoadedGoals {
+            unknown: serde_json::from_value(value)?,
+            ..LoadedGoals::default()
+        };
         for row in rows {
-            match serde_json::from_value::<crate::goal::Goal>(row.clone()) {
+            match serde_json::from_value::<crate::goal::Goal>(row) {
                 Ok(goal) => match goal.validate() {
                     Ok(()) => loaded.goals.push(goal),
                     Err(err) => loaded.dropped.push(format!("{} を落としました: {err}", goal.id)),
@@ -1240,8 +1247,8 @@ impl ConfigStore {
     ///
     /// # Errors
     /// 書き込みに失敗した場合。
-    pub async fn save_goals(&self, goals: &[crate::goal::Goal]) -> CoreResult<()> {
-        self.write_atomic(GOALS_FILE, &goals_file_text(goals)?).await
+    pub async fn save_goals(&self, file: GoalsFile<'_>) -> CoreResult<()> {
+        self.write_atomic(GOALS_FILE, &goals_file_text(file)?).await
     }
 
     /// 目標のメモの置き場（`{workspace}/goals/<id>.md`。Spec 92）。作業フォルダには置かない。
@@ -1365,15 +1372,33 @@ fn schedule_rows(value: serde_json::Value) -> CoreResult<Vec<serde_json::Value>>
     }
 }
 
+/// `goals.json` に書く中身の全部。**欄を足すときはここへ足す** — 保存する側が渡し忘れられない形にする。
+#[derive(Debug, Clone, Copy)]
+pub struct GoalsFile<'a> {
+    /// 目標の一覧。
+    pub goals: &'a [crate::goal::Goal],
+    /// この版が知らない先頭の欄（[`LoadedGoals::unknown`]）。そのまま書き戻す（Spec 93 P1・`failures.md` #112）。
+    pub unknown: &'a UnknownFields,
+}
+
 /// `goals.json` の本文を組む（保存と `bake` の 1 実装）。
 ///
 /// # Errors
 /// 直列化に失敗した場合。
-pub fn goals_file_text(goals: &[crate::goal::Goal]) -> serde_json::Result<String> {
-    serde_json::to_string_pretty(&serde_json::json!({
-        "schemaVersion": GOALS_SCHEMA_VERSION,
-        "goals": goals,
-    }))
+pub fn goals_file_text(file: GoalsFile<'_>) -> serde_json::Result<String> {
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Text<'a> {
+        schema_version: u64,
+        goals: &'a [crate::goal::Goal],
+        #[serde(flatten)]
+        unknown: &'a UnknownFields,
+    }
+    serde_json::to_string_pretty(&Text {
+        schema_version: GOALS_SCHEMA_VERSION,
+        goals: file.goals,
+        unknown: file.unknown,
+    })
 }
 
 /// [`ConfigStore::load_goals`] の結果。
@@ -1381,6 +1406,8 @@ pub fn goals_file_text(goals: &[crate::goal::Goal]) -> serde_json::Result<String
 pub struct LoadedGoals {
     /// 読めて検査も通った目標。
     pub goals: Vec<crate::goal::Goal>,
+    /// この版が知らない先頭の欄。保存するときに [`GoalsFile::unknown`] へ渡す。
+    pub unknown: UnknownFields,
     /// 落とした 1 件ごとの理由（起動ログへ残す）。
     pub dropped: Vec<String>,
 }

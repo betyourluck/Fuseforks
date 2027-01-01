@@ -9,10 +9,12 @@
 use super::*;
 
 use crate::budget::Settlement;
+use crate::config_store::GoalsFile;
 use crate::goal::{
     self, AchievedBy, Gate, GateReason, Goal, GoalDraft, GoalNotice, GoalStatus, InvalidProposal, MemoRefusal,
     Proposal, StopReason,
 };
+use crate::model::UnknownFields;
 use crate::schedule_probe::SessionMode;
 
 /// 目標の一覧と、取り置き。
@@ -22,6 +24,8 @@ use crate::schedule_probe::SessionMode;
 #[derive(Default)]
 pub(super) struct GoalBook {
     goals: Vec<Goal>,
+    /// `goals.json` の、この版が知らない先頭の欄（起動で読み、保存のたびに書き戻す。Spec 93 P1）。
+    unknown: UnknownFields,
     /// 目標の id → 走っている発火が取り置いている実効トークンの合計。
     reserved: HashMap<String, u64>,
     /// 「メモがいっぱい」を知らせた目標。利用者がメモを直すまで、同じ目標では 2 回目を出さない（メモリだけ）。
@@ -31,10 +35,19 @@ pub(super) struct GoalBook {
 }
 
 impl GoalBook {
-    pub(super) fn new(goals: Vec<Goal>) -> Self {
+    pub(super) fn new(goals: Vec<Goal>, unknown: UnknownFields) -> Self {
         Self {
             goals,
+            unknown,
             ..Self::default()
+        }
+    }
+
+    /// `goals.json` に書く中身。保存は必ずここから組む。
+    fn file(&self) -> GoalsFile<'_> {
+        GoalsFile {
+            goals: &self.goals,
+            unknown: &self.unknown,
         }
     }
 
@@ -548,7 +561,7 @@ async fn save(shared: &Shared, book: &GoalBook) {
     if shared.goals_blocked.is_some() {
         return;
     }
-    if let Err(err) = shared.store.save_goals(&book.goals).await {
+    if let Err(err) = shared.store.save_goals(book.file()).await {
         note!("goal: goals.json の保存に失敗しました: {err}");
     }
 }
@@ -629,7 +642,7 @@ impl Orchestrator {
         goal::can_be_active(&created, now_ms).map_err(invalid)?;
         let mut book = self.shared.goals.write().await;
         book.goals.push(created.clone());
-        self.shared.store.save_goals(&book.goals).await?;
+        self.shared.store.save_goals(book.file()).await?;
         changed(&self.shared, &created, None);
         Ok(created)
     }
@@ -684,7 +697,7 @@ impl Orchestrator {
                 }
             }
         }
-        self.shared.store.save_goals(&book.goals).await?;
+        self.shared.store.save_goals(book.file()).await?;
         if moved > 0 {
             self.shared.store.save_schedules(&schedules).await?;
         }
@@ -787,7 +800,7 @@ impl Orchestrator {
                 unbound += 1;
             }
         }
-        self.shared.store.save_goals(&book.goals).await?;
+        self.shared.store.save_goals(book.file()).await?;
         if unbound > 0 {
             self.shared.store.save_schedules(&schedules).await?;
         }
@@ -814,7 +827,7 @@ impl Orchestrator {
         let next = decide(goal, crate::model::now_ms()).map_err(|reason| CoreError::InvalidGoal { reason })?;
         goal.status = next;
         let after = goal.clone();
-        self.shared.store.save_goals(&book.goals).await?;
+        self.shared.store.save_goals(book.file()).await?;
         changed(&self.shared, &after, None);
         Ok(after)
     }
@@ -900,7 +913,7 @@ impl Orchestrator {
         goal.pending_proposal = None;
         let after = goal.clone();
         schedules.push(task.clone());
-        self.shared.store.save_goals(&book.goals).await?;
+        self.shared.store.save_goals(book.file()).await?;
         self.shared.store.save_schedules(&schedules).await?;
         note!("goal proposal: goal={id} decision=approved");
         changed(&self.shared, &after, None);
@@ -923,7 +936,7 @@ impl Orchestrator {
             });
         }
         let after = goal.clone();
-        self.shared.store.save_goals(&book.goals).await?;
+        self.shared.store.save_goals(book.file()).await?;
         note!("goal proposal: goal={id} decision=rejected");
         changed(&self.shared, &after, None);
         Ok(after)

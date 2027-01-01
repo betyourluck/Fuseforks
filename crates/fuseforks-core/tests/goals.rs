@@ -643,3 +643,51 @@ async fn a_done_check_that_does_not_match_or_is_unapproved_changes_nothing() {
     assert_eq!(goal_of(&orchestrator, &a.id).await.status, GoalStatus::Active, "{a:?}");
     assert_eq!(goal_of(&orchestrator, &b.id).await.status, GoalStatus::Active, "{b:?}");
 }
+
+/// この版が知らない先頭の欄（後の版の `suggestions` など）は、目標を保存しても消えない
+/// （Spec 93 P1。所有者はメモリなので、起動で読んで保存のたびに書き戻す）。
+#[tokio::test]
+async fn top_level_fields_this_version_does_not_know_survive_every_save() {
+    let dir = TempDir::new("unknown-top");
+    let path = dir.0.join("goals.json");
+    let read = || -> serde_json::Value { serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap() };
+    let suggestions = serde_json::json!([{ "id": "s-1", "agentId": "agent_01", "title": "連載", "later": { "x": [1, null] } }]);
+    std::fs::write(
+        &path,
+        serde_json::json!({ "schemaVersion": 1, "suggestions": suggestions, "goals": [], "future": true }).to_string(),
+    )
+    .unwrap();
+    let orchestrator = setup(&dir).await;
+
+    let goal = orchestrator.create_goal(draft(None)).await.unwrap();
+    for step in ["作成", "一時停止", "削除"] {
+        match step {
+            "一時停止" => drop(orchestrator.pause_goal(&goal.id).await.unwrap()),
+            "削除" => assert_eq!(orchestrator.delete_goal(&goal.id).await.unwrap(), 0),
+            _ => {}
+        }
+        let json = read();
+        assert_eq!(json["suggestions"], suggestions, "{step}の後");
+        assert_eq!(json["future"], true, "{step}の後");
+        assert_eq!(json["schemaVersion"], 1, "{step}の後");
+    }
+    assert_eq!(read()["goals"], serde_json::json!([]));
+
+    // 再起動をまたいでも残る。
+    drop(orchestrator);
+    let orchestrator = boot(&dir).await;
+    orchestrator.create_goal(draft(None)).await.unwrap();
+    assert_eq!(read()["suggestions"], suggestions, "再起動の後の保存");
+}
+
+/// 知らない欄が無い村の `goals.json` は、今までと同じ 2 欄だけ。
+#[tokio::test]
+async fn a_goals_file_without_unknown_fields_keeps_its_shape() {
+    let dir = TempDir::new("known-top");
+    let orchestrator = setup(&dir).await;
+    orchestrator.create_goal(draft(None)).await.unwrap();
+    let text = std::fs::read_to_string(dir.0.join("goals.json")).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(json.as_object().unwrap().keys().collect::<Vec<_>>(), ["schemaVersion", "goals"]);
+    assert!(text.starts_with("{\n  \"schemaVersion\": 1,\n  \"goals\": [\n"), "{text}");
+}

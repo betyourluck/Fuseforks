@@ -8026,7 +8026,10 @@ conversation_termination:
       {workspace}/goals.json        目標の一覧。形は {"schemaVersion": 1, "goals": [...]} (P2。知らない版・形の違うファイルは
                                     読まない)。所有者はメモリ・ファイルは投影 (schedules.json と同じ規律。読めないときは
                                     目標なしで起動し、書き込みを GOAL_STORE_BLOCKED で拒む)。bake では同居 (設計の欄は GUI・実行の欄 status / spent /
-                                    pendingProposal / proposalsReplaced は写し先を残す。merge_consumed と同じ組み方)
+                                    pendingProposal / proposalsReplaced は写し先を残す。merge_consumed と同じ組み方)。
+                                    **知らない先頭の欄は起動で読み、保存のたびに値のまま書き戻す** (Spec 93 P1。書く中身は
+                                    config_store::GoalsFile の 1 つの型)。bake は写し元のものを写さず、作り直しでは写し先のものを残す。
+                                    読めなくて落とした目標 1 件は、これの対象外 (今までどおり次の保存で消える)
       {workspace}/goals/<id>.md     進み具合のメモ。bake では実行 (写し先に無いときだけ seed)。作業フォルダには置かない。
                                     P3: 1 件は「## <日時>」の行で始まる (日時は端末の時刻帯の YYYY-MM-DD HH:MM。コアが付ける)。
                                     件の境目は行頭の「## 」だけで決める (goal::memo_entries。最初の見出しより前の文も 1 件)。
@@ -8382,8 +8385,8 @@ conversation_termination:
          自動では消えない (期限切れを持たない)
       7. **置き場は goals.json の suggestions** (空なら欄を書かない・schemaVersion は 1 のまま・別のファイルにしない)。
          承認は「案を消す」と「目標を足す」を 1 回の保存で行う。
-         **先に goals.json の先頭の知らない欄を保って書き戻す** (P1 の 1 つ目のコミット。今は schemaVersion と goals の 2 欄だけを
-         書くので、後の版が書いた案を落とす。**これが入るまで Spec 92 を含むタグを打たない**)
+         案を知らない版が案を落とさないのは、先頭の知らない欄を書き戻すから (2027-01-01 に実装 = goal_contract の files。
+         **この実装を含まない版で Spec 92 を配らない**)
       8. **変える順序** (記録・承認・却下で共通): ロック → 検査 → 新しい状態 → **保存** → メモリの差し替え → 回数と却下の名前 →
          ログ → イベント。保存に失敗したら何も変えない
       9. **読み込みの検査** (1 件ずつ・落とした理由を起動ログに 1 行): 型として読めない・上限の外・afterMinutes の範囲外・
