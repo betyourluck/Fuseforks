@@ -1137,6 +1137,7 @@ impl World {
             allow_handoff: record.spec.allow_handoff,
             allow_plan: record.spec.allow_plan,
             uses_blackboard: record.spec.uses_blackboard,
+            allow_goal_suggestions: record.spec.allow_goal_suggestions,
             plan_review: record.spec.plan_review,
             batch_start: record.spec.batch_start,
             skills: record.spec.skills.clone(),

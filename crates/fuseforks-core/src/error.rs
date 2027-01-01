@@ -78,6 +78,10 @@ pub enum CoreError {
     #[error("目標 `{0}` が見つかりません")]
     GoalNotFound(String),
 
+    /// 操作した目標の案が、いまの案ではない（Spec 93。見ている間に置き換わったか、もう決まった）。
+    #[error("目標の案が変わりました。新しい案を確かめてください")]
+    GoalSuggestionChanged,
+
     /// 目標として受け付けられない値・操作（Spec 92）。
     #[error("目標を保存できません: {reason}")]
     InvalidGoal {
@@ -478,6 +482,7 @@ impl CoreError {
             Self::ScheduleStoreBlocked { .. } => "SCHEDULE_STORE_BLOCKED",
             Self::GoalNotFound(_) => "GOAL_NOT_FOUND",
             Self::InvalidGoal { .. } => "INVALID_GOAL",
+            Self::GoalSuggestionChanged => "GOAL_SUGGESTION_CHANGED",
             Self::GoalStoreBlocked { .. } => "GOAL_STORE_BLOCKED",
             Self::SessionNotFound(_) => "SESSION_NOT_FOUND",
             Self::SessionStore { .. } => "SESSION_STORE_FAILED",

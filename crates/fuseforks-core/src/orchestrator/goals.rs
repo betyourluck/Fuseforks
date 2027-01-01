@@ -9,7 +9,7 @@
 use super::*;
 
 use crate::budget::Settlement;
-use crate::config_store::GoalsFile;
+use crate::config_store::{GoalsFile, SuggestionRows};
 use crate::goal::{
     self, AchievedBy, Gate, GateReason, Goal, GoalDraft, GoalNotice, GoalStatus, InvalidProposal, MemoRefusal,
     Proposal, StopReason,
@@ -23,9 +23,11 @@ use crate::schedule_probe::SessionMode;
 /// 走っている発火がその目標の残りから取った分で、プロセスが落ちれば発火ごと無くなる。
 #[derive(Default)]
 pub(super) struct GoalBook {
-    goals: Vec<Goal>,
+    pub(super) goals: Vec<Goal>,
+    /// 承認を待っている目標の案（Spec 93）。
+    pub(super) suggestions: super::suggestions::SuggestionBook,
     /// `goals.json` の、この版が知らない先頭の欄（起動で読み、保存のたびに書き戻す。Spec 93 P1）。
-    unknown: UnknownFields,
+    pub(super) unknown: UnknownFields,
     /// 目標の id → 走っている発火が取り置いている実効トークンの合計。
     reserved: HashMap<String, u64>,
     /// 「メモがいっぱい」を知らせた目標。利用者がメモを直すまで、同じ目標では 2 回目を出さない（メモリだけ）。
@@ -35,9 +37,14 @@ pub(super) struct GoalBook {
 }
 
 impl GoalBook {
-    pub(super) fn new(goals: Vec<Goal>, unknown: UnknownFields) -> Self {
+    pub(super) fn new(
+        goals: Vec<Goal>,
+        suggestions: Vec<crate::goal_suggestion::GoalSuggestion>,
+        unknown: UnknownFields,
+    ) -> Self {
         Self {
             goals,
+            suggestions: super::suggestions::SuggestionBook::with_rows(suggestions),
             unknown,
             ..Self::default()
         }
@@ -47,6 +54,7 @@ impl GoalBook {
     fn file(&self) -> GoalsFile<'_> {
         GoalsFile {
             goals: &self.goals,
+            suggestions: SuggestionRows::Known(&self.suggestions.rows),
             unknown: &self.unknown,
         }
     }
@@ -106,7 +114,7 @@ impl GoalRoot {
 }
 
 /// 目標が変わったことを画面へ知らせる（Spec 92 P4）。`notice` があれば、画面は OS の通知にする。
-fn changed(shared: &Shared, goal: &Goal, notice: Option<GoalNotice>) {
+pub(super) fn changed(shared: &Shared, goal: &Goal, notice: Option<GoalNotice>) {
     shared.emit(CoreEvent::GoalChanged {
         goal_id: goal.id.clone(),
         title: goal.title.clone(),
@@ -591,6 +599,25 @@ pub(super) async fn check_binding(shared: &Shared, goal_id: Option<&str>, to: &A
     Ok(())
 }
 
+/// 利用者が決めた欄から、始まったばかりの目標を組む（作成と、案の承認の 1 実装）。
+pub(super) fn new_goal(draft: GoalDraft, now_ms: u64) -> Goal {
+    Goal {
+        id: uuid::Uuid::new_v4().to_string(),
+        title: draft.title.trim().to_owned(),
+        objective: draft.objective,
+        owner: draft.owner,
+        status: GoalStatus::Active,
+        token_ceiling: draft.token_ceiling,
+        spent: 0,
+        deadline_ms: draft.deadline_ms,
+        done_check: draft.done_check,
+        pending_proposal: None,
+        proposals_replaced: 0,
+        created_at_ms: now_ms,
+        unknown: UnknownFields::default(),
+    }
+}
+
 impl Orchestrator {
     /// 目標の一覧。
     pub async fn goals(&self) -> Vec<Goal> {
@@ -623,21 +650,7 @@ impl Orchestrator {
         draft.validate().map_err(invalid)?;
         self.shared.world.read().await.agent(&draft.owner)?;
         let now_ms = crate::model::now_ms();
-        let created = Goal {
-            id: uuid::Uuid::new_v4().to_string(),
-            title: draft.title.trim().to_owned(),
-            objective: draft.objective,
-            owner: draft.owner,
-            status: GoalStatus::Active,
-            token_ceiling: draft.token_ceiling,
-            spent: 0,
-            deadline_ms: draft.deadline_ms,
-            done_check: draft.done_check,
-            pending_proposal: None,
-            proposals_replaced: 0,
-            created_at_ms: now_ms,
-            unknown: crate::model::UnknownFields::default(),
-        };
+        let created = new_goal(draft, now_ms);
         // 作った瞬間に止まる目標を作らせない（期限が過去）。
         goal::can_be_active(&created, now_ms).map_err(invalid)?;
         let mut book = self.shared.goals.write().await;
@@ -942,7 +955,7 @@ impl Orchestrator {
         Ok(after)
     }
 
-    fn ensure_goals_writable(&self) -> CoreResult<()> {
+    pub(super) fn ensure_goals_writable(&self) -> CoreResult<()> {
         match &self.shared.goals_blocked {
             Some(reason) => Err(CoreError::GoalStoreBlocked {
                 reason: reason.clone(),

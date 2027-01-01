@@ -649,6 +649,13 @@ pub struct AgentSpec {
     /// 踏まないため。作業フォルダが無い個体には、真でも提示されない。
     #[serde(default = "default_true")]
     pub uses_blackboard: bool,
+    /// 目標の提案（`suggest_goal`）を提示するか（Spec 93）。
+    ///
+    /// **既定は偽。** 道具の定義は毎ターンの固定費で、更新しただけで全員の入力が増えるのを避ける。
+    /// この欄が決めるのは**提案すること**だけ — 切っても、承認待ちの案は消えず、承認も却下もできる。
+    /// `enabled_tools` の外に置くのは [`Self::uses_blackboard`] と同じ理由。
+    #[serde(default)]
+    pub allow_goal_suggestions: bool,
     /// plan の編集窓（計画の確認・Spec 43）。真なら plan は配送せず**提案**を
     /// 記録してターンを終え、人の承認（`dispatch_plan_wave`）が配送を起こす。
     ///
@@ -726,6 +733,7 @@ impl AgentSpec {
             allow_handoff: true,
             allow_plan: true,
             uses_blackboard: true,
+            allow_goal_suggestions: false,
             plan_review: false,
             batch_start: true,
             role_id: None,
@@ -1521,6 +1529,8 @@ pub struct AgentSnapshot {
     pub allow_plan: bool,
     /// 黒板ツールを提示するか（Spec 55）。**投影にも要る**（同上）。
     pub uses_blackboard: bool,
+    /// 目標の提案を提示するか（Spec 93）。**投影にも要る**（無いと保存のたびに偽へ戻る）。
+    pub allow_goal_suggestions: bool,
     /// plan の編集窓（計画の確認・Spec 43）。**投影にも要る**（同上）。
     pub plan_review: bool,
     /// 一括起動（▶）の対象か。稼働状態とは別（`status` がそちら）。
@@ -1859,7 +1869,7 @@ mod tests {
     /// 足された `allow_handoff` / `plan_review` / `role_id` / `group_id` を数えていなかった
     /// （検算が定数どうしの自己照合で、実際の欄数を見ていなかった）。どれも雛形が
     /// 触らない欄なのでこちら側へ載せ、検算は下でワイヤの鍵の数から取る。
-    const NEVER_APPLIED: [&str; 12] = [
+    const NEVER_APPLIED: [&str; 13] = [
         "connected_agents",
         "work_dir",
         "rag_sources",
@@ -1872,6 +1882,7 @@ mod tests {
         "role_id",
         "group_id",
         "uses_blackboard",
+        "allow_goal_suggestions",
     ];
 
     /// 雛形が入れる 4 欄（`role_contract` の「入れる」のうち `AgentSpec` の欄。Spec 83 で `skills`）。

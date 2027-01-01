@@ -644,14 +644,17 @@ async fn a_done_check_that_does_not_match_or_is_unapproved_changes_nothing() {
     assert_eq!(goal_of(&orchestrator, &b.id).await.status, GoalStatus::Active, "{b:?}");
 }
 
-/// この版が知らない先頭の欄（後の版の `suggestions` など）は、目標を保存しても消えない
+/// この版が知らない先頭の欄と、目標の案の中の知らない欄は、目標を保存しても消えない
 /// （Spec 93 P1。所有者はメモリなので、起動で読んで保存のたびに書き戻す）。
 #[tokio::test]
 async fn top_level_fields_this_version_does_not_know_survive_every_save() {
     let dir = TempDir::new("unknown-top");
     let path = dir.0.join("goals.json");
     let read = || -> serde_json::Value { serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap() };
-    let suggestions = serde_json::json!([{ "id": "s-1", "agentId": "agent_01", "title": "連載", "later": { "x": [1, null] } }]);
+    let suggestions = serde_json::json!([{
+        "id": "s-1", "agentId": "agent_01", "title": "連載", "objective": "目的", "doneWhen": "条件",
+        "sessionId": "s", "suggestedAtMs": 1, "replaced": 0, "later": { "x": [1, null] },
+    }]);
     std::fs::write(
         &path,
         serde_json::json!({ "schemaVersion": 1, "suggestions": suggestions, "goals": [], "future": true }).to_string(),

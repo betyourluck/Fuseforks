@@ -2398,14 +2398,15 @@ enums:
       実体の 6 フィールドとズレた。数え落としは要約から生まれる。
 
       検算は 2 本立てる (片方だけだと表と算式がズレる):
-        - AgentSpec の **18 欄 = 対象外 2 + 入れる 4 + 入れない 12** (Spec 83 で skills を「入れる」へ足した。
+        - AgentSpec の **19 欄 = 対象外 2 + 入れる 4 + 入れない 13** (Spec 93 で allow_goal_suggestions を足した。
+          18 欄 = 2 + 4 + 12 は Spec 83 で skills を「入れる」へ足した値。
           17 欄 = 2 + 3 + 12 は Spec 81 で allow_plan を足した値。
           16 欄 = 2 + 3 + 11 は Spec 55 P1・2026-09-17 に
           数え直した値。旧記述は「11 欄 = 2 + 3 + 6」で、後から足された allow_handoff /
           plan_review / role_id / group_id を数えていなかった — model.rs の検算が定数どうしの
           自己照合で、実際の欄数を見ていなかったため。**今は左辺を AgentSpec のワイヤの鍵の
           数から取る**ので、欄を足して分類を書き忘れると赤くなる)
-        - 下表は 19 行 = その 18 欄 + soul
+        - 下表は 20 行 = その 19 欄 + soul
           (**ファイルであって AgentSpec の欄ではない**。Spec 83 以前は construct)
           ゆえに表の「入れる」は 5 行 = **RoleDefaults の 5 欄**
 
@@ -2429,6 +2430,7 @@ enums:
         | role_id             | 入れない | 流し込みは role_id を触らない (付けるのは呼び出し側)。P1 で表へ回収 |
         | group_id            | 入れない | 所属 (Spec 51)。作成後に人が付ける。P1 で表へ回収 |
         | uses_blackboard     | 入れない | 黒板ツールの提示 (Spec 55)。hears_room_log と同じ個体の運用の選択 |
+        | allow_goal_suggestions | 入れない | 目標の提案の提示 (Spec 93)。同上 |
 
       **rag_sources の移動は Spec 18 D10** (2026-08-05)。凍結時に「入れる」だった
       のは意味が「索引済みソース名」で端末に依存しなかったから。絶対パスへの
@@ -3046,6 +3048,7 @@ entities:
       enabledTools: String[] | null # 提示する同梱ツール名。null なら全提示 (Spec 02)
       hearsRoomLog: bool            # 広場ログを受け取るか。既定 true (Spec 03)
       usesBlackboard: bool          # 黒板ツール (blackboard) を提示するか。既定 true (Spec 55)。欄の無い旧 world.json は true で読む
+      allowGoalSuggestions: bool    # 目標の提案 (suggest_goal) を提示するか。既定 false (Spec 93)。提示は画面のある起動だけ
       allowHandoff: bool            # 転送 (transfer_to_*) を提示するか。既定 true
       allowPlan: bool               # 手分け (plan ツール) を提示するか。既定 true (Spec 81)。欄の無い旧 world.json は true で読む。**常に書く** (skip しない)
       planReview: bool              # plan の編集窓 (計画の確認)。既定 false (Spec 43)。allowPlan が偽の個体では読まれない
@@ -3111,6 +3114,7 @@ entities:
       rag_sources の宣言だけが決める。詳細は rag_tool_contract)。
       **blackboard も対象外** (Spec 55 — 提示は work_dir の有無と usesBlackboard が決める。
       3 つの定数のどれにも入れない。詳細は blackboard_contract の Spec 55 のブロック)。
+      **goal と suggest_goal も対象外** (Spec 92 / 93 — 提示は「開いた目標の担当か」と allowGoalSuggestions が決める)。
       - null = 「既定に従う」: **既定集合 DEFAULT_ENABLED_TOOLS を提示**。
         新規作成時の保存値は null (UI のチェック全 ON は null の効果の表示で
         あって、明示配列 7 本を保存するのではない。利用者がチェックを触った
@@ -3325,6 +3329,7 @@ entities:
       enabledTools: String[] | null # 同上
       hearsRoomLog: bool            # 同上
       usesBlackboard: bool          # 同上 (**投影にも要る** — Spec 55)
+      allowGoalSuggestions: bool    # 同上 (**投影にも要る** — 無いと保存のたびに偽へ戻る。Spec 93)
       allowHandoff: bool            # 同上 (転送を提示するか。**投影にも要る**)
       allowPlan: bool               # 同上 (手分けを提示するか。**投影にも要る** — 無いと保存のたびに真へ戻る。Spec 81)
       planReview: bool              # 同上 (plan の編集窓。**投影にも要る** — Spec 43)
@@ -3709,6 +3714,7 @@ entities:
       - SCHEDULE_STORE_BLOCKED  # Spec 07。schedules.json が読めない間は書き込みを保護
       - GOAL_NOT_FOUND          # Spec 92。指定した目標が無い
       - INVALID_GOAL            # Spec 92。目標の欄が不正・その状態ではできない操作 (天井か期限を直さない再開など)
+      - GOAL_SUGGESTION_CHANGED # Spec 93。承認・却下した案の id が今の案と違う (置き換わったか、もう決まった)
       - GOAL_STORE_BLOCKED      # Spec 92。goals.json が読めない間は書き込みを保護
       - SESSION_NOT_FOUND       # Spec 12。sessions.redb に無いセッションへの操作
       - SESSION_STORE_FAILED    # Spec 12。sessions.redb の開く/読む/書く/確定のどこかで失敗
@@ -4985,6 +4991,7 @@ entities:
     # (proposed / memo_full / achieved / stopped_budget / stopped_deadline) か null。**目的・メモ・提案の文は運ばない**
     # (一覧を取り直して読む)。ワイヤ形は ipc_contract の凍結テストが留める (goal_contract の screen)
     goalChanged: { goalId, title, owner, notice: GoalNotice | null }
+    goalSuggestionsChanged: { agentId, title, notice: "suggested" | null }   # Spec 93。案の記録・置き換え・承認・却下。notice は新しい記録だけ
     assistProgress: { skill, round, path: String | null }   # Spec 89。呼び出しを始めるとき (path なし) と 1 ファイル受け取ったとき
   observability_rule: |
     ツール実行は会話ログに現れない (結果はプロンプトの中で消える)。
@@ -5258,7 +5265,7 @@ entities:
          (Env のときだけ) 変数名の衝突検査 → 同梱ツール (rag / blackboard / run / image / fetch (Spec 78) を含む全部。本数は書かない —
          足すたびに腐る。Spec 76 で image が増えたとき 9 本と書いた行が実数と合っていなかった) → MCP の初期接続 →
          扉 (open_door) → 前判定の承認 → Jev → 画像生成の設定 (Spec 76) → 単価表の取得元。呼び出しごとに違うのは HostBootOptions の
-         欄 (app_version / secrets / run_schedules / open_door / door_port / offer_next_steps) だけ。**扉を開く処理を build_host の
+         欄 (app_version / secrets / run_schedules / open_door / door_port / offer_next_steps / offer_goal_suggestions) だけ。**扉を開く処理を build_host の
          外へ出さない** (GUI の起動ログの行の順序が変わる)
       2. **パスは data_dir の 1 欄から導く。** workspace = data_dir/workspace。GUI は app_data_dir()、
          CLI は --data-dir を必須にする (既定値を持たない — 開発機で GUI の村を意図せずヘッドレスで
@@ -7035,8 +7042,9 @@ conversation_termination:
         生やして転送すると additionalProperties: false のサーバーが拒否する)
         入れない = goal (Spec 92・goal_contract 13。2026-12-31 に足した。**メモも提案も目標の一覧に
         そのまま出る** = 引数が既に別の形で画面へ出る側。AgentTool を実装する自前のツールで理由欄を
-        外す唯一の例で、ReasonState は Excluded — AgentTool::reason_when_unasked が返す。Unsupported に
+        外すのはこれと下の suggest_goal だけで、ReasonState は Excluded — AgentTool::reason_when_unasked が返す。Unsupported に
         すると画面が「外部ツール」と出して嘘になる)
+        入れない = suggest_goal (Spec 93。引数がそのまま案として画面に出る。goal と同じ側・同じ Excluded)
       - **remember は境界例ではなく対象の中心。** AgentMessage を 1 通も生まないので
         画面に出ず、しかも**書いた内容が以後の全ターンのプロンプトに残る**。
         **カバレッジを呼び出し回数で測らない** — fd 136 回は読むだけで痕跡を
@@ -8023,7 +8031,8 @@ conversation_termination:
       schedule (Spec 07) の「cron 式は採らない」「予定を書く口は GUI の IPC だけ」/ token_budget の pool
       (因果内の全配送が同一の Arc) / 2026-08-29 の「Pull 型タスクキューは作らない」は変えない
     files: |
-      {workspace}/goals.json        目標の一覧。形は {"schemaVersion": 1, "goals": [...]} (P2。知らない版・形の違うファイルは
+      {workspace}/goals.json        目標の一覧。形は {"schemaVersion": 1, "goals": [...], "suggestions": [...]}
+                                    (P2。suggestions は Spec 93 の案で、0 件なら欄を書かない。知らない版・形の違うファイルは
                                     読まない)。所有者はメモリ・ファイルは投影 (schedules.json と同じ規律。読めないときは
                                     目標なしで起動し、書き込みを GOAL_STORE_BLOCKED で拒む)。bake では同居 (設計の欄は GUI・実行の欄 status / spent /
                                     pendingProposal / proposalsReplaced は写し先を残す。merge_consumed と同じ組み方)。
@@ -8076,7 +8085,8 @@ conversation_termination:
          SCHEDULE_STORE_BLOCKED で拒む = 予定は動かないが 1 件も消えない
       4. **Goal の欄**: id (UUID v4・コアが発行・再発行しない) / title / objective / owner (AgentId 1 体) /
          status / tokenCeiling (Option・実効トークン) / spent (実効トークン) / deadlineMs (Option) /
-         doneCheck (Option<ScheduleProbe>。前判定と同じ型・同じ端末承認) / pendingProposal (目標ごとに高々 1 つ) /
+         doneCheck (Option<ScheduleProbe>。前判定と同じ型・同じ端末承認) / pendingProposal (目標ごとに高々 1 つ。
+         書く経路は propose_next と、案の承認の「最初の 1 回」の 2 つ = Spec 93) /
          proposalsReplaced / createdAtMs。ワイヤは camelCase。**未知の欄は保持して書き戻す** (UnknownFields。#112)
       5. **status は閉じた 4 つ**: active / paused / achieved { by: check | user } / stopped { reason: budget | deadline | user }。
          遷移を起こすのは、利用者の操作・ティッカーの tick (期限)・精算 (検査と天井) の 3 つだけ。
@@ -8422,7 +8432,11 @@ conversation_termination:
         承認待ちの間: 承認待ちの目標の案: 『{名前}』（利用者はまだ決めていない。新しい案を記録すると、これは消える）
         決まった後の最初の 1 ターンだけ: あなたの目標の案『{名前}』は、承認された / 直して承認された（名前は『{新しい名前}』）/
           別の担当（{id}）で承認された / 却下された (メモリだけ。再起動で忘れる)
-      英語の文は P1 で書いて、ここに足す
+      英語 (P1 で書いた):
+        Suggested goal awaiting approval: "{title}" (the user has not decided yet; recording a new suggestion discards this one)
+        Your suggested goal "{title}" was approved / approved with edits (it is now named "{new title}") /
+          approved with a different owner ({id}) / dismissed
+      決まった 1 行が先・承認待ちの 1 行が後。設定を切った個体には出さない。別の担当で承認したときは、直した名前を書かない
     instruments: |
       goal suggest: agent= suggestion= outcome=recorded|replaced|here|origin|invalid|duplicate|limit|blocked|save_failed chars=
         (呼び出しごとに 1 行。記録しなければ suggestion=-。chars はつないだ後の目的の字数・中身が無ければ 0)
@@ -8440,8 +8454,8 @@ conversation_termination:
         scope: here の呼び出しは 0 回で、scope の欄が出しすぎを止めた証拠は無い (無い形でも誤りは 0)。
       目的だけで仕事が伝わるか: 19/20 (線は 16)。済んでいない分を済んだと書く案が 1 件あり、実機の検収で見る
     pending_sync: |
-      実装の Phase で同時に直す所: entities の AgentSpec・role_contract の欄の数・tool_reason_contract の対象 (入れない側) /
-      イベントとエラーコードの一覧 (goalSuggestionsChanged・GOAL_SUGGESTION_CHANGED) / goal_contract の files と 17 (掃除の口)
+      P1 (コア) の分は 2027-01-01 に済み。P2 で直す所 = goal_contract の 17 (掃除を通す口に「直して承認」を足す) と
+      probe_approval_pruning.rs / 画面の節の置き場と名前
   next_steps_contract: |
     次の候補 = 利用者が頼んだ相手の答えの下に、次の頼み方を 0〜3 個出す部品 (Spec 90 rev2、2026-12-28 P0 で凍結)。
     **本節は実装より先に凍結した契約で、着地は P1〜P3。設定していない村は挙動もワイヤもバイト等価。**

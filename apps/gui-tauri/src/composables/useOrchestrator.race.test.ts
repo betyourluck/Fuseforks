@@ -67,6 +67,7 @@ function snapshot(id: string) {
     allowHandoff: true,
     allowPlan: true,
     usesBlackboard: true,
+    allowGoalSuggestions: false,
     lastError: null,
   };
 }

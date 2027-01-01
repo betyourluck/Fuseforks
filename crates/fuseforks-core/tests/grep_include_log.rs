@@ -50,6 +50,8 @@ fn ctx(work_dir: &Path) -> ToolContext {
         run_approval: fuseforks_core::command::RunApproval::Required,
         judges_dir: None,
         turn_images: None,
+        allow_goal_suggestions: false,
+        turn_origin: None,
     }
 }
 

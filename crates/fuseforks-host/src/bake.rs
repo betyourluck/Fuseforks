@@ -25,7 +25,7 @@ use fuseforks_core::command::CommandPolicy;
 use fuseforks_core::config_store::{
     AGENTS_DIR, EXTERNAL_DIR, GOALS_DIR, GOALS_FILE, ICON_FILE, JUDGES_DIR, JUDGE_FILE, LEGACY_CONSTRUCT_FILE,
     GoalsFile, LEGACY_SKILL_FILE, MCP_FILE, ORDINANCE_FILE,
-    SCHEDULES_FILE, USER_DIR, VILLAGE_ID_FILE, WORLD_FILE,
+    SCHEDULES_FILE, SuggestionRows, USER_DIR, VILLAGE_ID_FILE, WORLD_FILE,
 };
 use fuseforks_core::goal::Goal;
 use fuseforks_core::mcp::{mcp_secret_key, McpConfig, McpServerConfig};
@@ -440,9 +440,10 @@ pub async fn bake(req: &BakeRequest, secrets: &dyn SecretStore) -> Result<BakeRe
 
     // 11. 写し先（再 bake のときだけ）を読み、同居のファイルを合流する。
     let out_store = ConfigStore::new(&out_ws);
-    // `goals.json` の知らない先頭の欄は、写し元のものを写さず、写し先のものを値のまま残す（Spec 93 D9 —
-    // 後の版の `suggestions` は、利用者が承認していない文なので配り先へ渡さない）。
+    // 目標の案と、`goals.json` の知らない先頭の欄は、写し元のものを写さず、写し先のものを値のまま残す（Spec 93 D9 —
+    // 案は利用者が承認していない文なので、配り先へ渡さない）。
     let mut goals_unknown = UnknownFields::default();
+    let mut suggestion_rows = Vec::new();
     if req.update {
         let target_tasks = out_store
             .load_schedules()
@@ -456,6 +457,7 @@ pub async fn bake(req: &BakeRequest, secrets: &dyn SecretStore) -> Result<BakeRe
             .map_err(|err| BakeError::OutState(format!("写し先の {GOALS_FILE} が読めません: {err}")))?;
         merge_goal_state(&mut goals, &target_goals.goals, &mut report);
         goals_unknown = target_goals.unknown;
+        suggestion_rows = target_goals.suggestion_rows;
     } else {
         // 初回は消化の記録を捨てる（コンテナで刻みを始め直す）。**済みの 1 回きりの記録だけは残す** —
         // 捨てると、GUI で走り終えた予定がコンテナで遅れてもう一度発火する（Spec 92）。
@@ -483,7 +485,11 @@ pub async fn bake(req: &BakeRequest, secrets: &dyn SecretStore) -> Result<BakeRe
         put(
             &mut plan,
             ws_rel.join(GOALS_FILE),
-            fuseforks_core::config_store::goals_file_text(GoalsFile { goals: &goals, unknown: &goals_unknown })
+            fuseforks_core::config_store::goals_file_text(GoalsFile {
+                goals: &goals,
+                suggestions: SuggestionRows::Raw(&suggestion_rows),
+                unknown: &goals_unknown,
+            })
                 .expect("村の型は必ず直列化できる")
                 .into_bytes(),
         );

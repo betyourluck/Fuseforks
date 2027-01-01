@@ -58,6 +58,8 @@ pub struct HostBootOptions {
     pub run_schedules: bool,
     /// 次の候補（Spec 90）を作るか。GUI は真、CLI は偽（出す先の画面が無い）。
     pub offer_next_steps: bool,
+    /// 目標の提案を出すか（Spec 93）。利用者の発話と承認の画面がある GUI だけが真。
+    pub offer_goal_suggestions: bool,
     /// `mcp_server.json` の設定どおり扉を開くか（D9）。GUI と `serve` は真、
     /// `ask` と `check` は偽。偽でも棚（設定）は読む — 開かないだけ。
     pub open_door: bool,
@@ -75,6 +77,7 @@ impl HostBootOptions {
             secrets: SecretSource::Keyring,
             run_schedules: true,
             offer_next_steps: true,
+            offer_goal_suggestions: true,
             open_door: true,
             door_port: None,
         }
@@ -306,6 +309,7 @@ pub async fn build_host(paths: &HostPaths, opts: HostBootOptions) -> Result<Host
         OrchestratorConfig {
             run_schedules: opts.run_schedules,
             offer_next_steps: opts.offer_next_steps,
+            offer_goal_suggestions: opts.offer_goal_suggestions,
             ..OrchestratorConfig::default()
         },
     )

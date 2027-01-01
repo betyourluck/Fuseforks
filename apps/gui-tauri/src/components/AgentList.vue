@@ -286,6 +286,7 @@ async function submitNew(): Promise<void> {
     // 手分け（plan）は既定で許す（Spec 81）— 既存の村と同じ。
     allowPlan: true,
     usesBlackboard: true,
+    allowGoalSuggestions: false,
     // 計画の確認（Spec 43）は既定 OFF — 既存の村の plan の挙動を変えない。
     planReview: false,
     // 作ったら一括起動の対象に入れる。外すのが例外側（重いモデル・実験中）。

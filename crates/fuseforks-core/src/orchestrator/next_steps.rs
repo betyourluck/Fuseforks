@@ -195,7 +195,7 @@ async fn call(
 
 impl Shared {
     /// 会話の中の発話を id で引く。保存先があれば保存先から（開いていない会話でも同じ経路）。
-    async fn message_in(&self, session_id: Option<&str>, message_id: &str) -> Option<AgentMessage> {
+    pub(super) async fn message_in(&self, session_id: Option<&str>, message_id: &str) -> Option<AgentMessage> {
         match (&self.sessions, session_id) {
             (Some(store), Some(session_id)) => store.message(session_id, message_id).ok().flatten(),
             _ => self.log.read().await.iter().rev().find(|m| m.id == message_id).cloned(),

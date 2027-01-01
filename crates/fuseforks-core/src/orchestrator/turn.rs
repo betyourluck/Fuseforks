@@ -1480,6 +1480,7 @@ pub(super) async fn handle_message(
         &handoffs,
         gates,
         &session,
+        &cause,
     )
     .await;
 
@@ -1633,6 +1634,9 @@ async fn present_tools(
         judges_dir: Some(shared.store.judges_dir()),
         // 提示では読まない（`image` の提示は設定が効いているかだけで決まる。Spec 76 D2）。
         turn_images: None,
+        // 目標の提案（Spec 93）。出す先の画面が無い起動では、許した個体にも出さない。
+        allow_goal_suggestions: spec.allow_goal_suggestions && shared.config.offer_goal_suggestions,
+        turn_origin: None,
     };
     let shared_specs: Vec<ToolSpec> = shared
         .tools
@@ -1843,6 +1847,13 @@ async fn run_turn_inner(
     // ここのローカルに置き、呼び出しへは `ToolContext` で渡す。生成した写しはターンの終わりに
     // 取り出して返事の発話に付ける（`TurnProduct::generated_images`）。
     let turn_images = Arc::new(crate::tools::image::TurnImages::new(user_images));
+    // このターンの由来（Spec 93）。`suggest_goal` が、利用者が答えを待っているターンかを見る。
+    let turn_origin = Arc::new(crate::tool::TurnOrigin {
+        root: ctx.cause.root.clone(),
+        via: ctx.cause.via,
+        session_id: ctx.session.id().map(str::to_owned),
+        suggest_calls: std::sync::atomic::AtomicU32::new(0),
+    });
     let PresentedTools {
         specs,
         executable,
@@ -2285,6 +2296,7 @@ async fn run_turn_inner(
                 pruned: &mut pruned_raws,
                 language: tool_images.language,
                 turn_images: &turn_images,
+                turn_origin: &turn_origin,
             };
             for call in &calls {
                 let (body, images, executed, blocked, approval_pending) =
@@ -2826,6 +2838,8 @@ struct CallRunner<'a> {
     /// そのターンの画像の台帳（Spec 76）。**ターンの寿命**なので `run_turn_inner` のローカルを
     /// 借りる（`pruned` と同じ理由 — 周ごとに作り直すと参照番号と上限が周で切れる）。
     turn_images: &'a Arc<crate::tools::image::TurnImages>,
+    /// このターンの由来（Spec 93）。`turn_images` と同じく**ターンの寿命**。
+    turn_origin: &'a Arc<crate::tool::TurnOrigin>,
 }
 
 /// 圧縮した 1 件の生本文（Spec 59 D7 / `tool_prune_contract`）。
@@ -3082,7 +3096,7 @@ impl CallRunner<'_> {
                 }
                 _ => {
                     reason = registry_reason(shared, agent_id, call).await;
-                    execute_tool(shared, agent_id, call, &turn.token, self.turn_images).await
+                    execute_tool(shared, agent_id, call, &turn.token, self.turn_images, self.turn_origin).await
                 }
             }
         };
@@ -3450,6 +3464,8 @@ async fn build_prompt(
     gates: HandoffGates,
     // このターンの根の会話（Spec 75 凍結 4）。開いていなければ材料をその会話の保存先から読む。
     session: &super::SessionRef,
+    // 図の因果（Spec 93 — 目標の案の 1 行を、利用者が答えを待っているターンにだけ出す）。
+    cause: &crate::causal::Cause,
 ) -> TurnPrompt {
     // 計画の確認を開けない印（Spec 53）はプロンプトに出さない — 窓の判定と
     // 配送だけが使う（モデルに「窓が無い」を知らせる理由が無い）。
@@ -3720,6 +3736,13 @@ async fn build_prompt(
     // assistant の席（replied）には 1 字も足さない — 自分の過去の発言と区別できなくなる。
     if let Some(section) = previous_turn_trace(shared, agent_id, session, language) {
         context.push(section);
+    }
+
+    // 承認待ちの目標の案と、決まったこと（Spec 93）。許した個体の、利用者が答えを待っているターンだけ。
+    if let Some(line) =
+        super::suggestions::context_line(shared, agent_id, spec.allow_goal_suggestions, session, cause, language).await
+    {
+        context.push(line);
     }
 
     // 可変の文脈と今回の受信を **1 本の user 発話**に畳んで送る。
@@ -4238,6 +4261,7 @@ async fn execute_tool(
     call: &crate::llm::ToolCall,
     cancel: &tokio_util::sync::CancellationToken,
     turn_images: &Arc<crate::tools::image::TurnImages>,
+    turn_origin: &Arc<crate::tool::TurnOrigin>,
 ) -> CoreResult<crate::tool::ToolOutput> {
     // 実行解決は提示と同じ規則の逆引き（[`resolve_registry_tool`] の 1 実装）。
     let Some(tool) = resolve_registry_tool(shared, agent_id, &call.name).await else {
@@ -4250,7 +4274,7 @@ async fn execute_tool(
     // 作業フォルダ（grep / diff の探索範囲）と宣言フォルダ（rag）は
     // 呼び出しの瞬間に解決する。ツール登録時に固定すると、設定変更が
     // 次の再登録まで効かない。
-    let (work_dir, rag_roots, language, agent_names, uses_blackboard, skills) = {
+    let (work_dir, rag_roots, language, agent_names, uses_blackboard, allow_goal_suggestions, skills) = {
         let world = shared.world.read().await;
         let record = world.agent(agent_id).ok();
         (
@@ -4267,6 +4291,7 @@ async fn execute_tool(
             world.agent_names(),
             // 個体が引けないときは使わない側へ倒す（書き込み系のツールなので）。
             record.is_some_and(|record| record.spec.uses_blackboard),
+            record.is_some_and(|record| record.spec.allow_goal_suggestions),
             record.map(|record| record.spec.skills.clone()).unwrap_or_default(),
         )
     };
@@ -4290,6 +4315,8 @@ async fn execute_tool(
         judges_dir: Some(shared.store.judges_dir()),
         // そのターンの画像の台帳（Spec 76）。見るのは `image` だけ。
         turn_images: Some(Arc::clone(turn_images)),
+        allow_goal_suggestions: allow_goal_suggestions && shared.config.offer_goal_suggestions,
+        turn_origin: Some(Arc::clone(turn_origin)),
     };
     // 本文と画像（Spec 70 D7）。画像を返すのは `McpTool` と `image`（Spec 76）で、ほかの
     // 同梱ツールは既定実装が `call` の本文を包むだけ。

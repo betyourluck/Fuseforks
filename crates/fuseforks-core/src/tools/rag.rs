@@ -671,6 +671,8 @@ mod tests {
             run_approval: crate::command::RunApproval::Required,
             judges_dir: None,
             turn_images: None,
+            allow_goal_suggestions: false,
+            turn_origin: None,
         }
     }
 

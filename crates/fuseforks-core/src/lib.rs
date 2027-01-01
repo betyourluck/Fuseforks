@@ -75,6 +75,7 @@ pub mod doc_index;
 pub mod error;
 pub mod event;
 pub mod goal;
+pub mod goal_suggestion;
 pub mod headless;
 pub mod http_body;
 pub mod image_gen;

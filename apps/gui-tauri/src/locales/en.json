@@ -1728,6 +1728,7 @@
     "INVALID_NEXT_STEPS_TEMPLATE": "A template with tools turned off can't be used for next steps",
     "GOAL_NOT_FOUND": "The goal is not registered",
     "INVALID_GOAL": "The goal's content is invalid",
+    "GOAL_SUGGESTION_CHANGED": "The suggested goal has changed. Check the new one",
     "GOAL_STORE_BLOCKED": "goals.json is broken, so goals cannot be changed"
   },
   "orchestrator": {

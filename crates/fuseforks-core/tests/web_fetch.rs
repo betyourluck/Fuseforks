@@ -56,6 +56,8 @@ fn ctx() -> ToolContext {
         run_approval: fuseforks_core::command::RunApproval::default(),
         judges_dir: None,
         turn_images: None,
+        allow_goal_suggestions: false,
+        turn_origin: None,
     }
 }
 

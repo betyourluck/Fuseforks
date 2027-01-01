@@ -1223,14 +1223,23 @@ impl ConfigStore {
                 ),
             });
         };
-        // 残りは、この版が知らない先頭の欄（後の版の `suggestions` など）。保存で書き戻すために持ち回る。
+        let suggestions = value.get_mut("suggestions").map(serde_json::Value::take);
+        // 残りは、この版が知らない先頭の欄。保存で書き戻すために持ち回る。
         if let Some(top) = value.as_object_mut() {
-            top.retain(|key, _| key != "schemaVersion" && key != "goals");
+            top.retain(|key, _| !matches!(key.as_str(), "schemaVersion" | "goals" | "suggestions"));
         }
         let mut loaded = LoadedGoals {
             unknown: serde_json::from_value(value)?,
             ..LoadedGoals::default()
         };
+        match suggestions {
+            None | Some(serde_json::Value::Null) => {}
+            Some(serde_json::Value::Array(rows)) => {
+                (loaded.suggestions, loaded.dropped) = crate::goal_suggestion::load(&rows);
+                loaded.suggestion_rows = rows;
+            }
+            Some(_) => loaded.dropped.push("目標の案を読めませんでした（suggestions が配列ではありません）".to_owned()),
+        }
         for row in rows {
             match serde_json::from_value::<crate::goal::Goal>(row) {
                 Ok(goal) => match goal.validate() {
@@ -1377,8 +1386,29 @@ fn schedule_rows(value: serde_json::Value) -> CoreResult<Vec<serde_json::Value>>
 pub struct GoalsFile<'a> {
     /// 目標の一覧。
     pub goals: &'a [crate::goal::Goal],
+    /// 承認を待っている目標の案（Spec 93）。空なら欄を書かない。
+    pub suggestions: SuggestionRows<'a>,
     /// この版が知らない先頭の欄（[`LoadedGoals::unknown`]）。そのまま書き戻す（Spec 93 P1・`failures.md` #112）。
     pub unknown: &'a UnknownFields,
+}
+
+/// 案の列の出どころ。
+#[derive(Debug, Clone, Copy, serde::Serialize)]
+#[serde(untagged)]
+pub enum SuggestionRows<'a> {
+    /// 読めて検査も通った案（アプリの保存）。
+    Known(&'a [crate::goal_suggestion::GoalSuggestion]),
+    /// 写し先の行を値のまま（`bake` の作り直し。中身を検査せず、壊れた 1 件も落とさない）。
+    Raw(&'a [serde_json::Value]),
+}
+
+impl SuggestionRows<'_> {
+    fn is_empty(&self) -> bool {
+        match self {
+            Self::Known(rows) => rows.is_empty(),
+            Self::Raw(rows) => rows.is_empty(),
+        }
+    }
 }
 
 /// `goals.json` の本文を組む（保存と `bake` の 1 実装）。
@@ -1391,12 +1421,15 @@ pub fn goals_file_text(file: GoalsFile<'_>) -> serde_json::Result<String> {
     struct Text<'a> {
         schema_version: u64,
         goals: &'a [crate::goal::Goal],
+        #[serde(skip_serializing_if = "SuggestionRows::is_empty")]
+        suggestions: SuggestionRows<'a>,
         #[serde(flatten)]
         unknown: &'a UnknownFields,
     }
     serde_json::to_string_pretty(&Text {
         schema_version: GOALS_SCHEMA_VERSION,
         goals: file.goals,
+        suggestions: file.suggestions,
         unknown: file.unknown,
     })
 }
@@ -1406,6 +1439,10 @@ pub fn goals_file_text(file: GoalsFile<'_>) -> serde_json::Result<String> {
 pub struct LoadedGoals {
     /// 読めて検査も通った目標。
     pub goals: Vec<crate::goal::Goal>,
+    /// 読めて検査も通った目標の案（Spec 93）。
+    pub suggestions: Vec<crate::goal_suggestion::GoalSuggestion>,
+    /// 案の行を値のまま（`bake` が写し先のものを移すため）。
+    pub suggestion_rows: Vec<serde_json::Value>,
     /// この版が知らない先頭の欄。保存するときに [`GoalsFile::unknown`] へ渡す。
     pub unknown: UnknownFields,
     /// 落とした 1 件ごとの理由（起動ログへ残す）。

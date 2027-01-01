@@ -155,6 +155,7 @@ async fn open(
         secrets: common.secrets,
         run_schedules,
         offer_next_steps: false,
+        offer_goal_suggestions: false,
         open_door,
         door_port: common.door_port,
     };

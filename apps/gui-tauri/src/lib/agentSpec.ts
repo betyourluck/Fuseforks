@@ -45,6 +45,7 @@ export function snapshotToSpec(
     // Spec 81。写さないと保存のたびに既定（true）へ戻る。
     allowPlan: snapshot.allowPlan,
     usesBlackboard: snapshot.usesBlackboard,
+    allowGoalSuggestions: snapshot.allowGoalSuggestions,
     planReview: snapshot.planReview,
     batchStart: snapshot.batchStart,
     roleId: snapshot.roleId,

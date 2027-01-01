@@ -12,6 +12,14 @@ use crate::error::ErrorPayload;
 use crate::model::{AgentId, AgentMessage, AgentStatus};
 use crate::plan::PlanTaskState;
 
+/// [`CoreEvent::GoalSuggestionsChanged`] で利用者に知らせる出来事。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GoalSuggestionNotice {
+    /// 新しい案を記録した（利用者の手番）。
+    Suggested,
+}
+
 /// UI へ通知する状態変化。
 ///
 /// `type` タグつきの判別共用体としてシリアライズされるので、
@@ -294,6 +302,20 @@ pub enum CoreEvent {
         owner: AgentId,
         /// 利用者に知らせる出来事。`None` は一覧が変わっただけ（利用者の操作・累計の加算）。
         notice: Option<crate::goal::GoalNotice>,
+    },
+
+    /// 承認を待っている目標の案が変わった（Spec 93）— 記録・置き換え・承認・却下。
+    ///
+    /// 本文は運ばない（一覧を取り直して読む）。[`CoreEvent::GoalChanged`] は `goalId` を必ず運ぶ形で
+    /// 凍結してあり、案はまだ目標ではないので別にした。加算的変更。
+    #[serde(rename_all = "camelCase")]
+    GoalSuggestionsChanged {
+        /// 提案した個体。
+        agent_id: AgentId,
+        /// 案の名前（通知の 1 行のため）。
+        title: String,
+        /// 利用者に知らせる出来事。新しく記録したときだけ値があり、置き換え・承認・却下では `None`。
+        notice: Option<GoalSuggestionNotice>,
     },
 
     /// **開いていない会話**へ発話が書かれた（Spec 75 凍結 2・10）。

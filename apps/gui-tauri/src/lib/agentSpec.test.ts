@@ -46,6 +46,7 @@ function snapshot(): AgentSnapshot {
     allowPlan: false,
     // Spec 55。**既定（true）と違う値**で置く — 既定と同じだと写し忘れても緑になる。
     usesBlackboard: false,
+    allowGoalSuggestions: true,
     planReview: true,
     batchStart: false,
     roleId: "role_auditor",
@@ -75,6 +76,7 @@ describe("snapshotToSpec", () => {
       allowPlan: false,
       // Spec 55。写さないと保存のたびに既定（true）へ戻る。
       usesBlackboard: false,
+      allowGoalSuggestions: true,
       planReview: true,
       batchStart: false,
       roleId: "role_auditor",

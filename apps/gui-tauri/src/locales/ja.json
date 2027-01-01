@@ -1728,6 +1728,7 @@
     "INVALID_NEXT_STEPS_TEMPLATE": "ツールを使わないテンプレートは、次の候補には使えません",
     "GOAL_NOT_FOUND": "目標が見つかりません",
     "INVALID_GOAL": "目標の内容が不正です",
+    "GOAL_SUGGESTION_CHANGED": "目標の案が変わりました。新しい案を確かめてください",
     "GOAL_STORE_BLOCKED": "goals.json が壊れているため目標を変更できません"
   },
   "orchestrator": {

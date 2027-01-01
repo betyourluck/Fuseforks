@@ -158,6 +158,25 @@ pub struct ToolContext {
     /// 1 ターンの上限をここで引く。ターンの層が作って呼び出しへ渡す。提示（`spec_for`）では読まない。
     /// `None` = 渡さない（提示と、ターンの外の呼び出し）。
     pub turn_images: Option<Arc<crate::tools::image::TurnImages>>,
+    /// 目標の提案を出してよい個体か（Spec 93。`AgentSpec::allow_goal_suggestions` と、画面のある起動かの両方）。
+    /// **見るのは `suggest_goal` だけ** — 提示（`spec_for`）と実行が同じ値を読む。
+    pub allow_goal_suggestions: bool,
+    /// このターンの由来（Spec 93）。**見るのは `suggest_goal` だけ** — 利用者が答えを待っているターンかと、
+    /// 1 ターンの呼び出しの数。`turn_images` と同じくターンの層が渡し、提示では `None`。
+    pub turn_origin: Option<Arc<TurnOrigin>>,
+}
+
+/// ターンの由来（[`ToolContext::turn_origin`]）。寿命はターン。
+#[derive(Debug)]
+pub struct TurnOrigin {
+    /// 図の根の発話の id（Spec 80）。
+    pub root: String,
+    /// 渡り方。
+    pub via: crate::causal::TurnVia,
+    /// 根の会話。保存先の無い村では `None`。
+    pub session_id: Option<String>,
+    /// このターンで `suggest_goal` を呼んだ数（結果を問わない）。
+    pub suggest_calls: std::sync::atomic::AtomicU32,
 }
 
 /// 実行可能なツール。
@@ -430,6 +449,8 @@ mod tests {
             run_approval: crate::command::RunApproval::Required,
             judges_dir: None,
             turn_images: None,
+            allow_goal_suggestions: false,
+            turn_origin: None,
         }
     }
 
@@ -531,8 +552,8 @@ mod tests {
         opted_out.sort();
         assert_eq!(
             opted_out,
-            vec!["goal_tool.rs".to_owned(), "mcp.rs".to_owned()],
-            "理由欄を外してよいのは McpTool と goal だけ（Spec 27 D5 / tool_reason_contract の対象一覧）"
+            vec!["goal_tool.rs".to_owned(), "mcp.rs".to_owned(), "suggestions.rs".to_owned()],
+            "理由欄を外してよいのは McpTool と goal と suggest_goal だけ（Spec 27 D5 / tool_reason_contract の対象一覧）"
         );
     }
 }

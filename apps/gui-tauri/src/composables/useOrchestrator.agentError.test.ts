@@ -27,6 +27,7 @@ function snapshot(id: string, lastError: AgentSnapshot["lastError"]): AgentSnaps
     allowHandoff: true,
     allowPlan: true,
     usesBlackboard: true,
+    allowGoalSuggestions: false,
     batchStart: false,
     workDir: null,
     ragSources: [],

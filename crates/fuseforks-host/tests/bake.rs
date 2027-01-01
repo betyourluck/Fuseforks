@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use fuseforks_core::command::{CommandPolicy, PendingCommand};
-use fuseforks_core::config_store::GoalsFile;
+use fuseforks_core::config_store::{GoalsFile, SuggestionRows};
 use fuseforks_core::model::{AgentId, AgentSpec, ConfigFileKind, CredentialSource, ModelTemplate, UnknownFields};
 use fuseforks_core::orchestrator::ProbeApprovals;
 use fuseforks_core::schedule::{Acceptance, Recurrence, ScheduledTask, Weekday};
@@ -105,6 +105,7 @@ async fn make_source(dir: &Path) -> String {
         OrchestratorConfig {
             run_schedules: false,
             offer_next_steps: false,
+            offer_goal_suggestions: false,
             ..OrchestratorConfig::default()
         },
     )
@@ -803,7 +804,7 @@ fn goal_json(title: &str, ceiling: u64, cwd: &str) -> serde_json::Value {
 
 async fn save_goals(store: &ConfigStore, goals: &[fuseforks_core::goal::Goal]) -> fuseforks_core::CoreResult<()> {
     let unknown = UnknownFields::default();
-    store.save_goals(GoalsFile { goals, unknown: &unknown }).await
+    store.save_goals(GoalsFile { goals, suggestions: SuggestionRows::Known(&[]), unknown: &unknown }).await
 }
 
 fn goal_from(value: serde_json::Value) -> fuseforks_core::goal::Goal {
@@ -944,7 +945,7 @@ async fn unknown_top_level_goal_fields_stay_with_the_copy() {
     let src_ws = HostPaths::new(&src.0).workspace();
     let goal = goal_json("移行", 2_000_000, WORK);
     let file = |goals: serde_json::Value, from: &str| {
-        serde_json::json!({ "schemaVersion": 1, "goals": goals, "suggestions": [{ "title": from, "broken": null }] }).to_string()
+        serde_json::json!({ "schemaVersion": 1, "goals": goals, "suggestions": [{ "title": from, "broken": null }], "later": from }).to_string()
     };
     std::fs::write(src_ws.join("goals.json"), file(serde_json::json!([goal]), "GUI の案")).unwrap();
     let out_dir = TempDir::new("out");
@@ -965,4 +966,5 @@ async fn unknown_top_level_goal_fields_stay_with_the_copy() {
     bake(&request(&src.0, &out, maps(), true), &InMemorySecretStore::new()).await.unwrap();
     assert_eq!(read()["goals"], serde_json::json!([]));
     assert_eq!(read()["suggestions"][0]["title"], "写し先の案");
+    assert_eq!(read()["later"], "写し先の案", "知らない欄も写し先のものが残る");
 }

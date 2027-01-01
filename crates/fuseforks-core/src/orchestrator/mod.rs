@@ -59,6 +59,9 @@ mod schedules;
 use schedules::spawn_schedule_ticker;
 mod goals;
 mod goal_tool;
+// 目標の案（Spec 93）。サーヴァントが出し、利用者が承認して初めて目標になる。
+mod suggestions;
+pub use suggestions::GoalSuggestionView;
 mod judging;
 
 // AI による下書き補助（Spec 63）。
@@ -182,6 +185,9 @@ pub struct OrchestratorConfig {
     /// 次の候補を作るか（Spec 90 S90-1）。**既定は偽** — 出す先の画面を持つ起動（GUI）だけが真にする。
     /// 真でも、村の設定でテンプレートが選ばれていなければ何も起きない。
     pub offer_next_steps: bool,
+    /// 目標の提案（`suggest_goal`）を出すか（Spec 93 D8）。**既定は偽** — 利用者の発話と、承認する画面を持つ
+    /// 起動（GUI）だけが真にする。真でも、許した個体（`AgentSpec::allow_goal_suggestions`）にしか出ない。
+    pub offer_goal_suggestions: bool,
     // 委譲の待ち時間（旧 `ask_timeout`）は Spec 44 で `World::ask_timeout()` へ
     // 移した — 既定 600 秒はあちらの 1 箇所に住み、二重定義を作らない。
     // 輪の解放も時計の仕事ではなくなった（`Envelope.waiting` の構造検出）。
@@ -214,6 +220,7 @@ impl Default for OrchestratorConfig {
             room_log_excerpt_chars: 200,
             run_schedules: true,
             offer_next_steps: false,
+            offer_goal_suggestions: false,
         }
     }
 }

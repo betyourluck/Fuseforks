@@ -32,6 +32,7 @@ function agent(
     allowHandoff: true,
     allowPlan: true,
     usesBlackboard: true,
+    allowGoalSuggestions: false,
     planReview: false,
     batchStart,
     lastError: null,

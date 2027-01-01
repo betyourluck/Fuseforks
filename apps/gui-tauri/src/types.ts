@@ -369,6 +369,8 @@ export interface AgentSpec {
   allowPlan: boolean;
   /** 黒板ツール（`blackboard`）を提示するか（Spec 55）。既定 true。 */
   usesBlackboard: boolean;
+  /** 目標の提案（`suggest_goal`）を提示するか（Spec 93）。既定は偽。 */
+  allowGoalSuggestions: boolean;
   /**
    * plan の編集窓（計画の確認・Spec 43）。**既定は偽。**
    *
@@ -706,6 +708,8 @@ export interface AgentSnapshot {
   allowPlan: boolean;
   /** 黒板ツール（`blackboard`）を提示するか（Spec 55）。既定 true。 */
   usesBlackboard: boolean;
+  /** 目標の提案（`suggest_goal`）を提示するか（Spec 93）。既定は偽。 */
+  allowGoalSuggestions: boolean;
   /** plan の編集窓（計画の確認・Spec 43）。**投影にも要る**（保存で消えない）。 */
   planReview: boolean;
   /** 一括起動（▶）の対象か。稼働状態とは別（それは `status`）。 */
@@ -2152,6 +2156,9 @@ export type CoreEvent =
   /** 目標が変わった（Spec 92）。受け手は目標の一覧の取り直しと、`notice` があるときの OS の通知。
       本文（目的・メモ・提案の文）は運ばない。ワイヤ形はコアの `ipc_contract` が留める。 */
   | { type: "goalChanged"; goalId: string; title: string; owner: AgentId; notice: GoalNotice | null }
+  /** 承認を待っている目標の案が変わった（Spec 93。記録・置き換え・承認・却下）。`notice` は新しく記録したときだけ。
+      ワイヤ形はコアの `ipc_contract` が留める。 */
+  | { type: "goalSuggestionsChanged"; agentId: AgentId; title: string; notice: "suggested" | null }
   /** 飛行中のターンが人の指示で打ち切られた（Spec 10）。飛行中の中断でだけ
       流れる（未着手封筒の畳みでは流れない）。受け手（トースト）は Phase 3。 */
   | { type: "turnInterrupted"; agentId: AgentId; turnSeq: number };

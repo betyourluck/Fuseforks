@@ -99,6 +99,27 @@ fn goal_changed_event_wire_is_frozen() {
     }
 }
 
+/// 目標の案が変わった知らせ（Spec 93）のワイヤ形。**落ちたら `types.ts` の `goalSuggestionsChanged` を直すこと。**
+/// `notice` は新しく記録したときだけ `suggested`（置き換え・承認・却下では `null` = 通知を鳴らさない）。
+#[test]
+fn goal_suggestions_changed_event_wire_is_frozen() {
+    use fuseforks_core::event::{CoreEvent, GoalSuggestionNotice};
+    for (notice, expected) in
+        [(None, serde_json::Value::Null), (Some(GoalSuggestionNotice::Suggested), "suggested".into())]
+    {
+        let event = CoreEvent::GoalSuggestionsChanged { agent_id: "agent_1".into(), title: "移行".into(), notice };
+        assert_eq!(
+            serde_json::to_value(&event).unwrap(),
+            serde_json::json!({
+                "type": "goalSuggestionsChanged",
+                "agentId": "agent_1",
+                "title": "移行",
+                "notice": expected,
+            }),
+        );
+    }
+}
+
 /// 承認待ちの印（Spec 72 D5）のワイヤ形。**落ちたら `types.ts` の `CoreEvent` の
 /// `approvalStopped` を直すこと。** `stopped` は立った（真）/ 外れた（偽）で、画面は
 /// どちらでも承認画面を取り直す — 偽が来ないと「続けさせる」を押した直後も押せるまま残る。
@@ -249,6 +270,8 @@ fn wire_field_sets_are_frozen() {
     assert_eq!(
         wire_keys(&AgentSpec::new("agent_01", "PlannerAgent", "tpl")),
         vec![
+            // Spec 93。目標の提案の提示。types.ts と snapshotToSpec も同時に足すこと。
+            "allowGoalSuggestions",
             "allowHandoff",
             // Spec 81。手分け（plan）の提示。types.ts と snapshotToSpec も同時に足すこと。
             "allowPlan",
@@ -366,6 +389,7 @@ fn wire_field_sets_are_frozen() {
         allow_handoff: true,
         allow_plan: true,
         uses_blackboard: true,
+        allow_goal_suggestions: false,
         plan_review: false,
         batch_start: true,
         skills: Vec::new(),
@@ -376,6 +400,8 @@ fn wire_field_sets_are_frozen() {
     assert_eq!(
         wire_keys(&snapshot),
         vec![
+            // Spec 93。目標の提案の提示。types.ts と snapshotToSpec も同時に足すこと。
+            "allowGoalSuggestions",
             "allowHandoff",
             // Spec 81。手分け（plan）の提示。types.ts と snapshotToSpec も同時に足すこと。
             "allowPlan",

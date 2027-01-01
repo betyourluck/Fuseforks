@@ -199,6 +199,8 @@ fn ctx(work_dir: Option<&Path>, ledger: &Arc<TurnImages>) -> ToolContext {
         run_approval: fuseforks_core::command::RunApproval::default(),
         judges_dir: None,
         turn_images: Some(Arc::clone(ledger)),
+        allow_goal_suggestions: false,
+        turn_origin: None,
     }
 }
 

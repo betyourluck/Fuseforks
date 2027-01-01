@@ -1728,6 +1728,7 @@
     "INVALID_NEXT_STEPS_TEMPLATE": "已关闭工具的模板不能用于后续建议",
     "GOAL_NOT_FOUND": "未找到目标",
     "INVALID_GOAL": "目标的内容不正确",
+    "GOAL_SUGGESTION_CHANGED": "目标提案已更改，请确认新的提案",
     "GOAL_STORE_BLOCKED": "goals.json 已损坏，无法更改目标"
   },
   "orchestrator": {

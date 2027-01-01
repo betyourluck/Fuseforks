@@ -82,6 +82,8 @@ async fn refused_writes_and_the_delete_sweep_each_leave_one_line() {
         run_approval: fuseforks_core::command::RunApproval::Required,
         judges_dir: None,
         turn_images: None,
+        allow_goal_suggestions: false,
+        turn_origin: None,
     };
     let note = format!("blackboard/doing/agent - {TASK}.md");
     let refused = FileTool
