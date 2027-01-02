@@ -227,6 +227,13 @@ describe("目標のタブ", () => {
     expect(fn![1]).toMatch(/if \(!ok\) return;\s*await run\(\(\) => ipc\.approveGoalCheck\(goal\.id\)\);/);
   });
 
+  it("消した目標のメモは読みに行かない（読んでいる間に消えても、エラーを出さない）", () => {
+    const watcher = /\(\) => selected\.value\?\.memoChars,([\s\S]*?)\n\);/.exec(goalsPane);
+    expect(watcher![1]).toMatch(/\(chars\) => \{[\s\S]*?if \(chars === undefined\) return;[\s\S]*?loadMemo/);
+    const load = /async function loadMemo[\s\S]*?\n\}/.exec(goalsPane);
+    expect(load![0]).toMatch(/catch \(e\) \{[\s\S]*?if \(selectedId\.value !== id\) return;\s*error\.value/);
+  });
+
   it("担当が追記しても、書きかけのメモは上書きしない", () => {
     expect(goalsPane).toMatch(/if \(selectedId\.value && !memoDirty\.value\) void loadMemo\(selectedId\.value\);/);
     expect(goalsPane).toMatch(/:disabled="busy \|\| !memoDirty \|\| memoChars > MAX_MEMO_CHARS"/);

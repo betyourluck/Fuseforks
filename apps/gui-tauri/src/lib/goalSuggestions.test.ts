@@ -8,6 +8,7 @@ import {
   nameKey,
   suggestionBanner,
   toEditedSuggestion,
+  trackReplaced,
 } from "./goalSuggestions";
 import { proposalBanner } from "./proposalBanner";
 import { osNoticeFor } from "./osNotice";
@@ -52,6 +53,34 @@ describe("帯に出す案", () => {
     const goals = [goal("g", "a", { pendingProposal: proposal })];
     expect(suggestionBanner(goals, [one("s", "b", 1)], agents)).toBeNull();
     expect(proposalBanner(goals, agents, 1)?.others).toBe(1);
+  });
+});
+
+describe("案が新しくなった知らせ", () => {
+  const old = one("old", "a", 1, { deadlineMs: 10, firstRun: { afterMinutes: 10, message: "聞く" } });
+
+  it("同じ個体の、置き換えた案にだけ、変わった所を付ける", () => {
+    const next = one("new", "a", 2, { ...old, id: "new", deadlineMs: 20, replaced: 1 });
+    expect(trackReplaced({}, [one("b1", "b", 1), old], [next, one("b1", "b", 1)])).toEqual({ new: ["deadline"] });
+    const message = { ...next, deadlineMs: 10, firstRun: { afterMinutes: 10, message: "別の依頼" } };
+    expect(trackReplaced({}, [old], [message]).new).toEqual(["firstRun"]);
+    const all = {
+      ...next, title: "別", objective: "別", doneWhen: "別", firstRun: { afterMinutes: 11, message: "聞く" },
+    };
+    expect(trackReplaced({}, [old], [all]).new).toEqual(["title", "objective", "doneWhen", "deadline", "firstRun"]);
+    expect(trackReplaced({}, [old], [{ ...next, deadlineMs: 10, firstRun: null }]).new).toEqual(["firstRun"]);
+  });
+
+  it("取り直しても消えず、承認か却下で案が無くなると消える", () => {
+    const next = one("new", "a", 2, { replaced: 1 });
+    const known = { new: ["deadline" as const] };
+    expect(trackReplaced(known, [next], [next])).toEqual(known);
+    expect(trackReplaced(known, [next], [])).toEqual({});
+  });
+
+  it("前の案を知らない（再起動の後）・却下の後の新しい案には付けない", () => {
+    expect(trackReplaced({}, [], [one("new", "a", 2, { replaced: 1 })])).toEqual({});
+    expect(trackReplaced({}, [old], [one("fresh", "a", 2)])).toEqual({});
   });
 });
 

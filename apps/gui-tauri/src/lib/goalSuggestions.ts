@@ -49,6 +49,41 @@ export function suggestionBanner(
   };
 }
 
+/** 置き換わった案で変わりうる所（知らせに並べる順）。 */
+export const REPLACED_FIELDS = ["title", "objective", "doneWhen", "deadline", "firstRun"] as const;
+export type ReplacedField = (typeof REPLACED_FIELDS)[number];
+/** 案の id → 前の案から変わった所。**画面が前の案を見ていた間だけ分かる**（前の案は保存していない）。 */
+export type ReplacedSuggestions = Record<string, ReplacedField[]>;
+
+function changedFields(before: GoalSuggestionView, after: GoalSuggestionView): ReplacedField[] {
+  const changed: Record<ReplacedField, boolean> = {
+    title: before.title !== after.title,
+    objective: before.objective !== after.objective,
+    doneWhen: before.doneWhen !== after.doneWhen,
+    deadline: (before.deadlineMs ?? null) !== (after.deadlineMs ?? null),
+    firstRun:
+      before.firstRun?.afterMinutes !== after.firstRun?.afterMinutes ||
+      before.firstRun?.message !== after.firstRun?.message,
+  };
+  return REPLACED_FIELDS.filter((field) => changed[field]);
+}
+
+/** 一覧を取り直したときに、置き換わった案の変わった所を覚える。案が無くなれば（承認・却下）消える。 */
+export function trackReplaced(
+  known: ReplacedSuggestions,
+  before: readonly GoalSuggestionView[],
+  after: readonly GoalSuggestionView[],
+): ReplacedSuggestions {
+  const next: ReplacedSuggestions = {};
+  for (const one of after) {
+    const kept = known[one.id];
+    const previous = before.find((old) => old.agentId === one.agentId && old.id !== one.id);
+    if (kept) next[one.id] = kept;
+    else if (one.replaced > 0 && previous) next[one.id] = changedFields(previous, one);
+  }
+  return next;
+}
+
 /** 「承認してから N 分後」の書き方。割り切れるときだけ時間・日へ直す（日時は計算しない）。 */
 export function afterApproval(minutes: number): { key: string; count: number } {
   if (minutes % 1_440 === 0) return { key: "goals.suggestion.afterDays", count: minutes / 1_440 };

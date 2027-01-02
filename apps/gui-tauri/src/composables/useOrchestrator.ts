@@ -10,6 +10,7 @@
 import { reactive, readonly } from "vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
+import { trackReplaced, type ReplacedSuggestions } from "../lib/goalSuggestions";
 import { mergeRequests, requestOf } from "../lib/activityBoard";
 import { snapshotToSpec } from "../lib/agentSpec";
 import { reorderGroupIds } from "../lib/agentGroups";
@@ -153,6 +154,8 @@ interface OrchestratorState {
   goals: GoalView[];
   /** 承認を待っている目標の案（Spec 93）。`goals` と同じくタイトルバーと会話ペインの帯が読む。 */
   goalSuggestions: GoalSuggestionView[];
+  /** 置き換わった案の、前の案から変わった所（帯の知らせ）。メモリだけで、再起動すると空になる。 */
+  replacedSuggestions: ReplacedSuggestions;
   /**
    * 起動と終了の端末側の 2 つの設定（Spec 69 D1）。`null` = まだ読んでいない。
    *
@@ -308,6 +311,7 @@ const state = reactive<OrchestratorState>({
   mcpHost: null,
   goals: [],
   goalSuggestions: [],
+  replacedSuggestions: {},
   startup: null,
   planReviewBypass: false,
   runApproval: "required",
@@ -532,7 +536,9 @@ async function refreshGoals(): Promise<void> {
 /** 目標の案を取り直す（Spec 93）。起動時と `goalSuggestionsChanged` で呼ぶ。失敗しても黙る（上と同じ理由）。 */
 async function refreshGoalSuggestions(): Promise<void> {
   try {
-    state.goalSuggestions = await ipc.listGoalSuggestions();
+    const next = await ipc.listGoalSuggestions();
+    state.replacedSuggestions = trackReplaced(state.replacedSuggestions, state.goalSuggestions, next);
+    state.goalSuggestions = next;
   } catch (error) {
     console.warn("[useOrchestrator] 目標の案を読めませんでした:", error);
   }

@@ -885,6 +885,8 @@
       "toggle": "Show / hide the request (sent to the servant by Fuseforks)"
     },
     "suggestionBanner": "{name} suggests a goal: “{title}”",
+    "suggestionReplaced": "This suggestion has been replaced by a new one",
+    "suggestionReplacedFields": "This suggestion has been replaced by a new one (changed: {fields})",
     "proposalFull": "Full text"
   },
   "editor": {
@@ -1611,6 +1613,14 @@
       "deadline": "Stopped at the deadline. Move the deadline later, press \"Save\", then press \"Resume\" — bound schedules fire again."
     },
     "suggestion": {
+      "field": {
+        "title": "name",
+        "objective": "objective",
+        "doneWhen": "done when",
+        "deadline": "deadline",
+        "firstRun": "first run"
+      },
+      "fieldJoin": ", ",
       "badge": "Suggested",
       "heading": "{name} suggests a goal: “{title}”",
       "hint": "Approving creates the goal. It runs nothing by itself (the first run comes up again as a proposed next run for you to approve).",

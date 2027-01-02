@@ -125,6 +125,8 @@ async function loadMemo(id: string): Promise<void> {
     memoText.value = text;
     memoLoaded.value = text;
   } catch (e) {
+    // 読んでいる間に消えたか、別の目標へ移った。
+    if (selectedId.value !== id) return;
     error.value = formatError(ipc.toErrorPayload(e));
   }
 }
@@ -132,7 +134,9 @@ async function loadMemo(id: string): Promise<void> {
 // 担当が追記するとメモの字数が変わる。**利用者が書きかけていない間だけ**読み直す（書きかけを上書きしない）。
 watch(
   () => selected.value?.memoChars,
-  () => {
+  (chars) => {
+    // 目標が消えると字数も無くなる。消えた目標のメモは読みに行かない。
+    if (chars === undefined) return;
     if (selectedId.value && !memoDirty.value) void loadMemo(selectedId.value);
   },
 );

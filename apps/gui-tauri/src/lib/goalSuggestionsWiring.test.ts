@@ -1,5 +1,7 @@
 /** 目標の案（Spec 93 P2）の配線の走査。規則は `goalSuggestions.test.ts`、ここは部品がその規則を通っているかを見る。 */
 import { describe, expect, it } from "vitest";
+
+import { REPLACED_FIELDS } from "./goalSuggestions";
 // @ts-expect-error @types/node を入れない方針のため（vite.config.ts と同じ扱い）
 import { readFileSync } from "node:fs";
 
@@ -34,6 +36,27 @@ describe("会話ペインの帯", () => {
     const at = panel.indexOf("<GoalSuggestionBanner");
     expect(at).toBeGreaterThan(panel.indexOf("data-proposal-banner"));
     expect(at).toBeLessThan(panel.indexOf("<ChatInput"));
+  });
+
+  it("置き換わった案は、承認か却下まで知らせを出す。変わった所は分かるときだけ", () => {
+    expect(banner).toMatch(/<p v-if="one\.replaced > 0"[^>]*text-warn[^>]*data-goal-suggestion-replaced>/);
+    expect(banner).toContain("state.replacedSuggestions[one.value.id]");
+    expect(banner).toContain('$t("chat.suggestionReplacedFields", { fields: changed })');
+    expect(banner).toContain('$t("chat.suggestionReplaced")');
+    // 1 回目は知らせと重なるので、回数は 2 回から。
+    expect(banner).toContain('v-if="one.replaced > 1"');
+    // 取り直しの前の一覧と比べる（代入の後だと、いつも同じものどうしになる）。
+    expect(orchestrator).toMatch(
+      /const next = await ipc\.listGoalSuggestions\(\);\s*state\.replacedSuggestions = trackReplaced\(state\.replacedSuggestions, state\.goalSuggestions, next\);\s*state\.goalSuggestions = next;/,
+    );
+  });
+
+  it("変わった所の名前が 3 言語にある", () => {
+    for (const lang of ["ja", "en", "zh-Hans"]) {
+      const dict = JSON.parse(read(`../locales/${lang}.json`));
+      for (const field of REPLACED_FIELDS) expect(dict.goals.suggestion.field[field], `${lang} ${field}`).toBeTruthy();
+      expect(dict.goals.suggestion.fieldJoin, lang).toBeTruthy();
+    }
   });
 
   it("全文・却下・直す・承認がこの順に並び、見えている案の id で操作する", () => {
@@ -85,7 +108,7 @@ describe("共有状態・通知・設定", () => {
     expect(arm![1]).toContain("void refreshGoalSuggestions();");
     expect(arm![1]).toContain("osNoticeFor(event)");
     expect(arm![1]).toContain("!isBackground(document)");
-    expect(orchestrator).toMatch(/try \{\s*state\.goalSuggestions = await ipc\.listGoalSuggestions\(\);\s*\} catch/);
+    expect(orchestrator).toMatch(/try \{\s*const next = await ipc\.listGoalSuggestions\(\);[\s\S]{0,200}?\} catch/);
   });
 
   it("個体の設定のチェックは、変えたら保存できる", () => {

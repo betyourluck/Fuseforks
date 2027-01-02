@@ -885,6 +885,8 @@
       "toggle": "展开 / 收起请求（Fuseforks 发给仆从的内容）"
     },
     "suggestionBanner": "{name} 提议了一个目标：“{title}”",
+    "suggestionReplaced": "提议已更新",
+    "suggestionReplacedFields": "提议已更新（更改之处：{fields}）",
     "proposalFull": "全文"
   },
   "editor": {
@@ -1611,6 +1613,14 @@
       "deadline": "已过期限并停止。把期限改到更晚并“保存”后，再按“恢复”，绑定的计划会再次触发。"
     },
     "suggestion": {
+      "field": {
+        "title": "名称",
+        "objective": "目的",
+        "doneWhen": "完成条件",
+        "deadline": "期限",
+        "firstRun": "首次执行"
+      },
+      "fieldJoin": "、",
       "badge": "提议",
       "heading": "{name} 提议的目标：“{title}”",
       "hint": "批准后会创建目标。仅批准不会执行任何操作（首次执行会作为下一次的提议，再次请您批准）。",

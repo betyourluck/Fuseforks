@@ -885,6 +885,8 @@
       "toggle": "依頼文を開く / 畳む（Fuseforks がサーヴァントへ送った文）"
     },
     "suggestionBanner": "{name} が目標を提案しています: 『{title}』",
+    "suggestionReplaced": "案が新しくなりました",
+    "suggestionReplacedFields": "案が新しくなりました（変わった所: {fields}）",
     "proposalFull": "全文"
   },
   "editor": {
@@ -1611,6 +1613,14 @@
       "deadline": "期限を過ぎて止まりました。期限を先へ直して「保存」してから「再開」を押すと、結び付いた予定がまた発火します。"
     },
     "suggestion": {
+      "field": {
+        "title": "名前",
+        "objective": "目的",
+        "doneWhen": "終わりの条件",
+        "deadline": "期限",
+        "firstRun": "最初の 1 回"
+      },
+      "fieldJoin": "・",
       "badge": "提案",
       "heading": "{name} の目標の提案: 『{title}』",
       "hint": "承認すると目標ができます。承認だけでは何も実行されません（最初の 1 回は、次の回の提案としてもう一度承認します）。",

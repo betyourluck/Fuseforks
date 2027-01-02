@@ -4,9 +4,12 @@
  *
  * ボタンは 全文 / 却下 / 直す / 承認。**全文を開かなくても承認できる**（利用者裁定）— 承認しても目標ができる
  * だけで、何も発火しない（最初の 1 回は、次の回の提案の帯でもう一度承認する）。
+ * 置き換わった案には、承認か却下まで知らせを出す（帯の中身が黙って入れ替わると気づけない）。
  * 「直す」は作成欄が要るので、スケジュールのダイアログの「目標」のタブで開く。
  */
 import { computed, ref } from "vue";
+
+import { useI18n } from "vue-i18n";
 
 import { useOrchestrator } from "../composables/useOrchestrator";
 import { formatClock } from "../lib/clock";
@@ -21,7 +24,15 @@ const emit = defineEmits<{
 }>();
 
 const orchestrator = useOrchestrator();
+const { state } = orchestrator;
+const { t } = useI18n();
 const one = computed(() => props.banner.suggestion);
+/** 前の案から変わった所。前の案を見ていなければ（再起動の後）空。 */
+const changed = computed(() =>
+  (state.replacedSuggestions[one.value.id] ?? [])
+    .map((field) => t(`goals.suggestion.field.${field}`))
+    .join(t("goals.suggestion.fieldJoin")),
+);
 const firstRun = computed(() => (one.value.firstRun ? afterApproval(one.value.firstRun.afterMinutes) : null));
 
 /** 全文を開いている案の id。案が置き換わると閉じる（読んでいない中身を開いたまま差し替えない）。 */
@@ -46,6 +57,9 @@ async function decide(op: (id: string) => Promise<boolean>): Promise<void> {
     role="status"
     data-goal-suggestion-banner
   >
+    <p v-if="one.replaced > 0" class="font-medium text-warn" data-goal-suggestion-replaced>
+      {{ changed ? $t("chat.suggestionReplacedFields", { fields: changed }) : $t("chat.suggestionReplaced") }}
+    </p>
     <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
       <span class="min-w-0 flex-1 basis-48 truncate">
         {{ $t("chat.suggestionBanner", { name: banner.owner, title: one.title }) }}
@@ -108,7 +122,7 @@ async function decide(op: (id: string) => Promise<boolean>): Promise<void> {
       </span>
       <span>{{ $t("goals.suggestion.ceiling", { ceiling: SUGGESTED_CEILING.toLocaleString("en-US") }) }}</span>
       <RelativeTime :ms="one.suggestedAtMs" />
-      <span v-if="one.replaced > 0">{{ $t("goals.suggestion.replaced", { count: one.replaced }) }}</span>
+      <span v-if="one.replaced > 1">{{ $t("goals.suggestion.replaced", { count: one.replaced }) }}</span>
     </div>
   </div>
 </template>
