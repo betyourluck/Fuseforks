@@ -1416,7 +1416,6 @@
     "needsApproval": "要承認",
     "probeBadge": "前判定",
     "acceptanceBadge": "後判定",
-    "agentLabel": "{id}（{name}）",
     "nextDueTitle": "次回の発火予定",
     "pausedTitle": "一時停止中",
     "nextDue": "次回: {time}",

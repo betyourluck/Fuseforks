@@ -337,8 +337,7 @@ async function approveCheck(goal: GoalView): Promise<void> {
 // ---- 表示 ----------------------------------------------------------------------
 
 function agentLabel(id: string): string {
-  const agent = state.agents.find((a) => a.id === id);
-  return agent ? t("schedule.agentLabel", { id, name: agent.name }) : id;
+  return state.agents.find((a) => a.id === id)?.name ?? id;
 }
 
 /** 実効トークンの数。桁区切りは言語に追従させない（ログの数字と突き合わせる）。 */
@@ -723,7 +722,7 @@ function boundSchedules(goal: GoalView): ScheduleView[] {
               >
                 <option value="" disabled>{{ $t("schedule.selectServant") }}</option>
                 <option v-for="agent in agents" :key="agent.id" :value="agent.id">
-                  {{ $t("schedule.agentLabel", { id: agent.id, name: agent.name }) }}
+                  {{ agent.name }}
                 </option>
               </select>
             </label>

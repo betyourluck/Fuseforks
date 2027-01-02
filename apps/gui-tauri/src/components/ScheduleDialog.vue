@@ -432,10 +432,9 @@ function reportLabel(
   return `${t(display.labelKey)}${reason} · ${at}`;
 }
 
-/** 宛先の表示。id と表示名の併記（Spec 06 の規律 — 番号がずれた村で効いた）。 */
+/** 宛先の表示。表示名だけ（村で重ならない）。村に居ない個体は id。 */
 function agentLabel(id: string): string {
-  const agent = state.agents.find((a) => a.id === id);
-  return agent ? t("schedule.agentLabel", { id, name: agent.name }) : id;
+  return state.agents.find((a) => a.id === id)?.name ?? id;
 }
 
 function formatNextDue(task: ScheduleView): string {
@@ -764,7 +763,7 @@ const maximized = ref(false);
                 >
                   <option value="" disabled>{{ $t("schedule.selectServant") }}</option>
                   <option v-for="agent in agents" :key="agent.id" :value="agent.id">
-                    {{ $t("schedule.agentLabel", { id: agent.id, name: agent.name }) }}
+                    {{ agent.name }}
                   </option>
                 </select>
               </label>

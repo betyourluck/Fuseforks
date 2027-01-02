@@ -10,7 +10,6 @@
  * 覆いの判定に掛かる）。閉じるのは、選ぶ・Esc・欄の外へフォーカスが出る、の 3 つ。
  */
 import { computed, ref } from "vue";
-import { useI18n } from "vue-i18n";
 
 import { agentCandidates, type FilterableAgent } from "../lib/agentFilter";
 
@@ -23,8 +22,6 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ (e: "update:modelValue", id: string): void }>();
 
-const { t } = useI18n();
-
 const open = ref(false);
 /** 打っている文字。開くたびに空から始める。 */
 const query = ref("");
@@ -35,12 +32,8 @@ const input = ref<HTMLInputElement | null>(null);
 const candidates = computed(() => agentCandidates(props.agents, query.value));
 const selected = computed(() => props.agents.find((agent) => agent.id === props.modelValue) ?? null);
 
-function label(agent: FilterableAgent): string {
-  return t("schedule.agentLabel", { id: agent.id, name: agent.name });
-}
-
 /** 閉じている間、欄には選んでいる個体を出す（選んでいなければ空 = placeholder の「すべて」）。 */
-const shown = computed(() => (open.value ? query.value : selected.value ? label(selected.value) : ""));
+const shown = computed(() => (open.value ? query.value : selected.value?.name ?? ""));
 
 function openList(): void {
   if (open.value) return;
@@ -152,7 +145,9 @@ function onKeydown(event: KeyboardEvent): void {
         ]"
         @click="pick(agent.id)"
       >
-        <span class="min-w-0 flex-1 truncate">{{ label(agent) }}</span>
+        <!-- 表示名が主役。id は、id でも探せるので薄く添える。 -->
+        <span class="min-w-0 truncate">{{ agent.name }}</span>
+        <span class="min-w-0 flex-1 truncate font-mono text-[10px] text-ink-dim">{{ agent.id }}</span>
         <span class="shrink-0 text-ink-dim">{{ counts[agent.id] ?? 0 }}</span>
       </li>
       <li v-if="!candidates.length" class="px-2 py-1 text-ink-dim">

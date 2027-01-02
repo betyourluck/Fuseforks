@@ -1416,7 +1416,6 @@
     "needsApproval": "Approval needed",
     "probeBadge": "Pre-check",
     "acceptanceBadge": "Acceptance",
-    "agentLabel": "{id} ({name})",
     "nextDueTitle": "Next firing time",
     "pausedTitle": "Paused",
     "nextDue": "Next: {time}",

@@ -1416,7 +1416,6 @@
     "needsApproval": "需要批准",
     "probeBadge": "前置检查",
     "acceptanceBadge": "验收检查",
-    "agentLabel": "{id}（{name}）",
     "nextDueTitle": "下次触发时间",
     "pausedTitle": "已暂停",
     "nextDue": "下次：{time}",
