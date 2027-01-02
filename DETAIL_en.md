@@ -42,6 +42,7 @@ Fuseforks/
 │       │   │   ├── schedules.rs     Schedule firing (ticker, pre-check, delivery, acceptance check)
 │       │   │   ├── goals.rs         Goal wiring (gate, ceiling and set-aside, settlement, completion check, deadline, proposals and notes; Spec 92)
 │       │   │   ├── goal_tool.rs     The goal tool (status / note / propose_next; offered only to the owner of an open goal)
+│       │   │   ├── suggestions.rs   Goal suggestion wiring (the suggest_goal tool, recording, approving, rejecting, the one-line notice to the servant; [Spec 93](specs/93_goal-suggestions.md))
 │       │   │   ├── turn.rs          Running a turn (phases 1-8; **kept whole as the core file** — see the note below)
 │       │   │   ├── delegation.rs    Delegation and handoff (ask / plan / transfer)
 │       │   │   ├── reply_text.rs    Result text the requester reads (ask / plan / judge results and replies; in the village language)
@@ -54,6 +55,7 @@ Fuseforks/
 │       │   ├── compute.rs           ★ CPU-bound processing and Tokio↔Rayon bridging
 │       │   ├── schedule.rs          Schedule types and firing rules (pure functions. time and timezone as args)
 │       │   ├── goal.rs              Goal types and rules (pure functions: gate, firing ceiling, proposal time, notes limit and brief; Spec 92)
+│       │   ├── goal_suggestion.rs   Goal suggestion types, argument checks, name comparison, replies to the model (pure functions; Spec 93)
 │       │   ├── schedule_probe.rs    Schedule pre-check and acceptance check (pure functions: judgement, appendix, approval key, redelivery branch. Spec 28 / 46)
 │       │   ├── process.rs           Spawning and awaiting a child process (shared by the run tool and pre-checks)
 │       │   ├── doc_index.rs         Markdown heading index (pure functions; the PageIndex idea)
@@ -161,6 +163,7 @@ Fuseforks/
             ├── lib/scheduleProbe.ts Pre-check display rules (pure functions; returns dictionary keys)
             ├── lib/scheduleDraft.ts Schedule form draft ⇄ wire round-trip (pure functions; the editing entry)
             ├── lib/goals.ts         Goal form round-trip, actions per status, remainder, count of pending proposals (pure functions; Spec 92)
+            ├── lib/goalSuggestions.ts Which suggestion the band shows, round-trip with the form, goals with the same name, what a replacement changed (pure functions; Spec 93)
             ├── lib/agentFilter.ts   Rules for narrowing the schedule and goal lists to one servant (candidates match the start of a name or id; pure functions)
             ├── lib/systemDispatch.ts Rules for folding requests the core sent to a servant (schedule fires, approval resumes, bundles) in the chat pane (pure functions)
             ├── lib/proposalBanner.ts Rules for the "proposed next run" band above the chat input (the soonest proposal, plus a count of the rest; approve and reject right in the band. Spec 92)
@@ -226,6 +229,7 @@ Fuseforks/
                 ├── BatchWorkDirDialog.vue             Modal: change work folders together (from the list footer)
                 ├── OrdinanceDialog.vue / McpDialog.vue / ScheduleDialog.vue   Modal: ordinance / MCP / schedule
                 ├── GoalsPane.vue        The "Goals" tab of the Schedules dialog (list, state, approving and rejecting proposals, form, notes; Spec 92)
+                ├── GoalSuggestionBanner.vue / GoalSuggestionDetail.vue   "Suggested goal" band above the chat input / full text of a suggestion (shared by the band and the "Goals" tab; Spec 93)
                 ├── SettingsDialog.vue / SessionDialog.vue    Modal: system settings / conversation list
                 ├── DialogSizeButton.vue               Maximize / restore a dialog (left of `✕`; the 7 title-bar dialogs, servant settings, model templates, conversation list, judge editor. Maximized fills the window below the title bar; each opening starts at the normal size)
                 ├── CausalTimelineDialog.vue           Modal: one request's flow chart (opened from a request message in the conversation pane; Spec 80)
@@ -306,7 +310,7 @@ The bridge is established via `compute::spawn_rayon` using a `oneshot` channel, 
 | Modal | Role list, add, edit, and delete (from "Roles" in the title bar, [Spec 14](specs/14_role-label.md)) | Opened occasionally |
 | Modal | Skill list, create, import, edit the files inside, and delete (from "Skills" in the title bar, [Spec 83](specs/83_soul-and-skills.md), [Spec 85](specs/85_skill-file-editing.md)) | Opened occasionally |
 | Modal | Command approval (from "Commands" in the title bar, [Spec 20](specs/20_command-approval.md)) | Opened occasionally |
-| Modal | Schedule list, addition, **editing**, deletion, pre-checks, acceptance checks and approvals (from "Schedule" in the title bar; two panes — list on the left, form on the right. 2026-08-30). The "Goals" tab lists goals and lets you create, edit, change status, approve or reject proposals, and edit notes (Spec 92) | Opened occasionally |
+| Modal | Schedule list, addition, **editing**, deletion, pre-checks, acceptance checks and approvals (from "Schedule" in the title bar; two panes — list on the left, form on the right. 2026-08-30). The "Goals" tab lists goals and lets you create, edit, change status, approve or reject proposals, and edit notes (Spec 92), and approve, edit or reject goals suggested by servants (Spec 93) | Opened occasionally |
 | Modal | System settings (from "System Settings" in the title bar, [Spec 13](specs/13_settings-dialog.md)) | Opened occasionally |
 | Modal | Conversation list, renaming, forking, and export (from "Conversations" in the chat pane, [Spec 12](specs/12_session-persistence.md); two panes — the list on the left, the selected conversation on the right, [Spec 79](specs/79_session-dialog-two-pane.md)) | Opened occasionally |
 | **Full screen** | **Stats** (the bar chart icon to the left of the clock, in the bottom bar, toggles it with the three panes; [Spec 39](specs/39_stats-view.md)) — what this village has paid, by conversation × **servant × model** × how each turn ended (**a servant that switched models gets one row per model** — prices differ per model, so folding them together makes any cost estimate wrong). **Hovering the cache-rate cell shows the input breakdown** (cache read / cache write / fresh; [Spec 40](specs/40_cache-write-accounting.md) — **no extra column**: a ninth column in an eight-column table makes horizontal scrolling permanent). **In a village with registered rates, two lines of `≈ $` appear at the top** ([Spec 41](specs/41_model-pricing.md): the amount and the rate date, then the coverage). **Coverage has two axes** (rows and tokens) because **either one alone misleads** — a real run showed `5/7 rows · 99.9% of tokens`: by rows it looks a third short, by tokens it looks complete. **Not a modal: it replaces the three panes wholesale** (they are only hidden — a half-typed message and the current selection survive). The title bar and the status bar stay, but **the title bar's dialog entries are disabled while it is open** (the window controls are not). **"All conversations" shows one month at a time, cut at the closing day** ([Spec 42](specs/42_stats-period.md): with closing day 25 you see "2026-08 (7/26–8/25)"; with end of month, the 1st through the last day. `◀ ▶` page through earlier months — `▶` stops at the current period, `◀` at the month holding the first record. **"All time" restores the lifetime totals.** When a period is applied, only conversations that paid within it are listed). **What AI drafting paid appears in a separate "AI drafting" table** ([Spec 63](specs/63_ai-draft-assist.md): per template; "calls" counts LLM calls). It is not in the totals tiles or the servant table above, but it is in `≈ $` | Opened occasionally |
@@ -1301,6 +1305,7 @@ for; the latter is a different problem.
 |---|---|---|
 | MCP-provided (`MCP_DOCKER__fetch` and friends) | **"external tool"** | The schema belongs to the server. Adding our own field and forwarding it makes servers that declare `additionalProperties: false` reject the call |
 | `ask` / `plan` / `room_log` | **the row is absent** | Their arguments already appear as messages in the conversation. A reason would put a summary next to text that is already on screen |
+| `goal` / `suggest_goal` | **the row is absent** | Notes, proposed next runs and suggested goals are shown as they are in the "Goals" tab or the band above the chat input |
 
 **"No reason given" and "external tool" are different states.** The first means the model
 did not write one; the second means we never asked. Collapsing them into one blank makes
@@ -2429,7 +2434,7 @@ Agent settings reside in the OS application-data area.
   fuseforks.log               Diagnostic log (below; rotates one generation to fuseforks.log.old at 8 MB)
   .fuseforks.lock             Village lock (empty; an OS lock so that two processes never open the same village. Spec 64)
   schedules.json              Schedules (time-triggered requests; managed from "Schedule" in the title bar)
-  goals.json                  Goals (objective, owner, total and ceiling, deadline, completion check, pending proposal; Spec 92; absent until you create a goal)
+  goals.json                  Goals (objective, owner, total and ceiling, deadline, completion check, pending proposal; Spec 92) and suggested goals waiting for approval (Spec 93). Absent while there are neither
   goals/<id>.md               Notes per goal (the owner adds entries with the goal tool; you edit them in the "Goals" tab)
   village_id                  This village's identifier (Spec 28; a random value that binds pre-check approvals to this village)
   Ordinance.md                Village ordinance (rules shared by all agents; edit from "Ordinance" in the title bar)
@@ -3031,7 +3036,7 @@ Each firing of a schedule is a separate request, and the token limit starts fres
 
 The "Schedules" and "Goals" lists can be **narrowed to one servant** with the box at the top left (recipient for schedules, owner for goals). Typing narrows the candidates to names or ids that start with what you typed. The filter is shared by the two tabs and is not saved (each opening starts with "All").
 
-A goal holds an objective, one owner servant, a ceiling on the running total (effective tokens), a deadline, a completion check, and notes. Choosing a goal in the schedule form binds that schedule to it. **Only a person creates goals and writes schedules.**
+A goal holds an objective, one owner servant, a ceiling on the running total (effective tokens), a deadline, a completion check, and notes. Choosing a goal in the schedule form binds that schedule to it. **Goals are created and schedules written only by a person's action** (a servant can suggest a goal, but it is not a goal until you approve it; see "Suggested goals" below).
 
 | What happens | Rule |
 |---|---|
@@ -3046,7 +3051,7 @@ A goal holds an objective, one owner servant, a ceiling on the running total (ef
 
 **Notes** live in `goals/<goal id>.md`. They are what the owner keeps across firings, and they are added to the request on every firing (newest entries first when over 4,000 characters; the whole text is readable with `goal`'s `status`). You can edit them in the "Goals" tab. At the limit the owner's entry is refused and one notification is shown (not repeated for the same goal until you save the notes).
 
-**Notifications** (OS notification and an in-app toast) are shown for five events: the owner proposed, the notes are full, the goal was achieved, and the goal stopped at its ceiling or deadline.
+**Notifications** (OS notification and an in-app toast) are shown for five events: the owner proposed, the notes are full, the goal was achieved, and the goal stopped at its ceiling or deadline. (For suggested goals, see "Suggested goals" below.)
 
 Things to know:
 
@@ -3058,6 +3063,34 @@ Things to know:
 - A village with no goals sends the model the same things and writes the same log lines as before.
 
 Log lines: `goal fire:` / `goal gate:` / `goal settle:` / `goal check:` / `goal stop:` / `goal achieved:` / `goal note:` / `goal propose:` / `goal proposal:` and `schedule once:`. The objective, notes and proposal text are not written.
+
+#### Suggested goals — a servant says "this should be a goal"
+
+When you ask for work that cannot be finished without several days or runs, a servant can put forward one **suggested goal** ([Spec 93](specs/93_goal-suggestions.md)). Only servants with "**Allow goal suggestions**" turned on in their settings do this, and it is **off by default**. Turning it on offers them the `suggest_goal` tool.
+
+**A suggestion is not a goal.** It becomes one only when you approve it, and **approval alone runs nothing**. If the suggestion comes with a first run, that run appears afterwards as a "proposed next run"; approve it as well and it becomes a one-time schedule. There is no setting that approves automatically.
+
+Suggestions appear in the band above the chat input and in the "Goals" tab of the Schedules dialog. While a proposed next run is waiting, the band shows that first.
+
+| Action | What happens |
+|---|---|
+| Full text | Opens the objective, the finish condition and the first run's request in place. You can approve without opening it |
+| Approve | Creates the goal as suggested. The owner is the servant that suggested it, the ceiling is 2,000,000 effective tokens, and there is no completion check. The finish condition goes at the end of the objective |
+| Edit | Opens the suggestion in the form of the "Goals" tab. Change the name, objective, owner, ceiling, deadline, completion check or first run, then approve |
+| Reject | Removes the suggestion. In the same conversation, a suggestion with the same name is not recorded again |
+
+Things to know:
+
+- **One suggestion per servant.** A new one discards the earlier one, and its contents are not kept. The band then says that the suggestion has been replaced and what changed, until you approve or reject it (what changed is known only while the app was showing the earlier one). An edit you had open is kept, but it can no longer be approved as that suggestion.
+- **Suggestions are recorded only in requests you made directly, and in the servant such a request was handed off to.** Not in schedule firings, external requests, or work another servant asked for. One servant can suggest 3 times per conversation (approval resets the count).
+- **Suggestions do not expire.** They survive a restart, and turning "Allow goal suggestions" off. Rejected names and the count are kept in memory only, so a restart forgets them.
+- **An allowed servant's input grows by about 500–800 tokens on every call.** The first call after changing the setting misses the input cache. While a suggestion is waiting, one line with its name is added too.
+- **Whether a model suggests when it should varies.** On requests for multi-day work, `gpt-6.2-sol` did so 58 times out of 60, `claude-sonnet-5-6` 51 out of 60, and `gemini-4-neon` 48 out of 48. **`muse-spark-1.3` did so 40 times out of 60, short of our pass line of 48.** When nothing is suggested, ask for it ("make this a suggested goal") or create the goal yourself in the "Goals" tab. No model suggested a goal for work that fits in one request. (Measured in a Japanese village, first turn of the request only; the English tool text has not been measured.)
+- Changing a date in the objective under "Edit" does not change the "Done when:" line at the end of the same field. Edit both.
+- **A notification** is shown once when a new suggestion appears (not for replacements). It includes the suggestion's name.
+- Not offered in `fuseforks-cli` or in a container. What is sent to servants you have not allowed, and the log, stay the same as before.
+
+Log lines: `goal suggest:` (one per tool call; the reason for a refusal is in `outcome=`) and `goal suggestion:` (approved, edited, rejected). Names, objectives and request text are not written.
 
 ### System Settings
 
@@ -3391,6 +3424,10 @@ fuseforks-cli bake --data-dir "$env:APPDATA\jp.outcasts.fuseforks" --out deploy\
 copied from the GUI only the first time, and conversations are never carried over. Lines that "auto-approve and allow" added to `allow`
 in the container disappear (they are named). **Stop the container before rebuilding** — on a Docker Desktop bind mount the village lock
 does not cross between Windows and the container (measured: rebuilding without stopping replaces files underneath a running village).
+
+**Goals** keep their objective, owner, ceiling, deadline and completion check from the GUI, and their status, total and pending proposal
+from the container (Spec 92). **Suggested goals** (Spec 93) are never copied from the GUI; a rebuild keeps those already in the copy. The
+container has no screen to approve either, and servants make no new suggestions there.
 
 | `bake` exit code | Meaning |
 |---|---|

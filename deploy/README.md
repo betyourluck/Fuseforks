@@ -122,6 +122,8 @@ docker compose -f deploy\compose.yaml up -d
   running total and pending proposal stay as the container left them. Notes (`goals/<id>.md`) are copied only on the
   first `bake`. **The container has no screen to approve a proposal** — an owner's proposal stays in the copy's
   `goals.json` and does not become a schedule. A schedule whose goal is missing is reported as `GOAL_MISSING` and does not fire
+- **Suggested goals** (put forward by a servant, not yet approved) are not copied. A re-`bake` keeps whatever suggestions are in
+  the container's `goals.json`. Servants make no new suggestions in a container, even with "Allow goal suggestions" on
 - Lines that "auto-approve and allow" added to `run.json`'s `allow` inside the container disappear on re-`bake`
   (the GUI owns `allow`). They are named on stderr; copy them into the GUI's village if you want to keep them
 - `--update --env-out` **does not rewrite lines already in `.env`**. It only adds missing names and fills a gap line once its value is available.

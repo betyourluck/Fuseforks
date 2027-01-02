@@ -8460,7 +8460,7 @@ conversation_termination:
       P1 (コア) と P2 (画面) の分は 2027-01-01 に済み。画面の置き場 = 帯 GoalSuggestionBanner.vue・全文
       GoalSuggestionDetail.vue (帯とタブが共有)・タブ GoalsPane.vue の suggestion / accept の 2 つの形・規則 lib/goalSuggestions.ts。
       accept_goal_suggestion は、コアが断ったときも掃除を通す (先に書いた端末の承認を残さない)。
-      P3 で直す所 = DETAIL / README / PRIVACY と deploy の README
+      P3 (2027-01-02) で DETAIL / README / PRIVACY と deploy の README まで済み
   next_steps_contract: |
     次の候補 = 利用者が頼んだ相手の答えの下に、次の頼み方を 0〜3 個出す部品 (Spec 90 rev2、2026-12-28 P0 で凍結)。
     **本節は実装より先に凍結した契約で、着地は P1〜P3。設定していない村は挙動もワイヤもバイト等価。**

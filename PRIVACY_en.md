@@ -61,7 +61,7 @@ is transmitted anywhere.
 | `sessions.redb` | Conversation history |
 | `Ordinance.md` | Shared rules you wrote |
 | `schedules.json` | Time-triggered request settings |
-| `goals.json` | Goal settings and state — the objective, the owner agent, the running token total and ceiling, the deadline, the command that checks completion, and a proposal waiting for approval |
+| `goals.json` | Goal settings and state — the objective, the owner agent, the running token total and ceiling, the deadline, the command that checks completion, and a proposal waiting for approval. Goals suggested by an agent (name, objective, finish condition, deadline, and first request) are also kept here until you approve or reject them or a new suggestion replaces them |
 | `goals/<id>.md` | Notes per goal (written by the owner agent; you can also edit them in the app) |
 | `mcp.json` | Declarations of MCP servers to connect to |
 | `agents/<id>/` | Per-agent persona, memory, icon, and the list of commands you allowed |
@@ -188,6 +188,7 @@ When you register a model, the following is sent to that provider:
 - Conversation history (a recent window)
 - Rules, personas, and memory text you wrote
 - A goal's objective and notes (to the owner agent's model, when a schedule bound to that goal fires)
+- The name of a suggested goal (to the model of the agent that suggested it, while it waits for approval and once after you approve or reject it)
 - Skill names and descriptions (only skills chosen for that agent). A skill's body and accompanying files
   are sent when the agent reads them, or when you attach the skill to a request with `/name` in the input box
 - Results of tools the agent ran (which may include file contents and search results)
