@@ -9833,6 +9833,10 @@ llm_wire:
         組織検証の 400 は出なかった
       - **11/11 発が wire::XaiResponse に serde で通る** (D2 の判定)
     invariants: |
+      - 関数ツールには strict: false を**常に送る** (2027-01-02・failures.md #171)。
+        省略すると接続先が strict: true に直し (応答の tools[].strict で確認)、省略できる欄まで
+        必須になって、モデルが "" や [] で埋める。検索ツールには付けない。
+        送るのは openai_responses だけ — xai / meta / perplexity は撃っておらず、strict の欄を出さない
       - encode は store: false を**常に送る** (xai_responses と同じ。Spec 34 D3)。
         **2 つの Responses ワイヤで揃える** — 片方だけ寄せると保持の扱いが
         非対称になり、その差がどの画面にもログにも出ない

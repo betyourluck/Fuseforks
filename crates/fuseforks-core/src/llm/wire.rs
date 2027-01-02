@@ -1573,6 +1573,11 @@ pub enum ResponsesTool {
         description: String,
         /// 引数の JSON Schema。
         parameters: serde_json::Value,
+        /// 引数を schema に厳密に従わせるか。`None` はワイヤに出さない。
+        ///
+        /// **OpenAI だけが `Some(false)` を送る**（`failures.md` #171）。
+        #[serde(skip_serializing_if = "Option::is_none")]
+        strict: Option<bool>,
     },
 }
 

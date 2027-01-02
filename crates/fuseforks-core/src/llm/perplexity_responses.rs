@@ -121,6 +121,7 @@ pub fn encode(
                 name: spec.name.clone(),
                 description: spec.description.clone(),
                 parameters: spec.parameters.clone(),
+                strict: None,
             });
         }
     }

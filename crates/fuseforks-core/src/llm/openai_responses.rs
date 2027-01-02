@@ -59,6 +59,9 @@ pub fn encode(
                 name: spec.name.clone(),
                 description: spec.description.clone(),
                 parameters: spec.parameters.clone(),
+                // **省略しない。** 省略すると接続先が `strict: true` に直し、省略できる欄まで必須になって、
+                // モデルが `""` や `[]` で埋める（実測 — `failures.md` #171）。
+                strict: Some(false),
             });
         }
     }
@@ -367,6 +370,19 @@ mod tests {
         }
     }
 
+    /// 省略すると接続先が `strict: true` に直し、省略できる欄を全部必須にする（`failures.md` #171）。
+    #[test]
+    fn every_function_tool_says_strict_false() {
+        let mut req = base_request();
+        req.tools.push(spec("create_thread"));
+        let wire = serde_json::to_value(encode(&req, true, true, false)).unwrap();
+        let tools = wire["tools"].as_array().unwrap();
+        let strict: Vec<_> = tools.iter().map(|tool| tool.get("strict")).collect();
+        let no = serde_json::json!(false);
+        // 検索ツールには付けない。
+        assert_eq!(strict, [None, Some(&no), Some(&no)]);
+    }
+
     /// golden: リクエスト全体の形。**`temperature` が出ないこと**が
     /// 1 本で読める（canonical には 0.7 が入っているが、型に欄が無い）。
     /// `store` / `summary` / `context` の常送も同じ 1 本で凍る。
@@ -376,7 +392,7 @@ mod tests {
         let json = serde_json::to_string(&body).unwrap();
         assert_eq!(
             json,
-            r#"{"model":"gpt-5.6-terra","input":[{"role":"system","content":"あなたは検証用の応答者です"},{"role":"user","content":"AAPL の現在価格を教えて"}],"tools":[{"type":"web_search"},{"type":"function","name":"get_price","description":"テスト用","parameters":{"type":"object","properties":{}}}],"include":["web_search_call.action.sources"],"reasoning":{"summary":"detailed","context":"current_turn"},"store":false,"max_output_tokens":1024}"#
+            r#"{"model":"gpt-5.6-terra","input":[{"role":"system","content":"あなたは検証用の応答者です"},{"role":"user","content":"AAPL の現在価格を教えて"}],"tools":[{"type":"web_search"},{"type":"function","name":"get_price","description":"テスト用","parameters":{"type":"object","properties":{}},"strict":false}],"include":["web_search_call.action.sources"],"reasoning":{"summary":"detailed","context":"current_turn"},"store":false,"max_output_tokens":1024}"#
         );
     }
 
