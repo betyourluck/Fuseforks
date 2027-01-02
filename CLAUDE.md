@@ -1001,7 +1001,8 @@ repos/betyourluck/winget-pkgs/git/refs/heads/master -f sha=<本家の先頭> -F 
 0.9.1 = PR #517867（2026-12-26 08:21 UTC 提出 = publish の 51 秒後。wingetcreate で通った。2026-12-26 15:55 UTC マージ = publish の 7 時間 35 分後）/
 0.9.2 = PR #518161（2026-12-26 16:47:58 UTC 提出 = publish の 37 秒後。wingetcreate で通った。2026-12-26 17:42 UTC マージ = publish の 55 分後。2026-12-27 に `winget search` が 0.9.2 を返すことを確認）/
 0.9.3 = PR #520230（2026-12-29 00:26:44 UTC 提出 = publish の 42 秒後。wingetcreate で通った。2026-12-29 01:21 UTC マージ = publish の 55 分後。同日 `winget search` が 0.9.3 を返し、開発機にも 0.9.3 が入っていることを確認）/
-0.9.4 = PR #522099（2026-12-30 14:39:57 UTC 提出 = publish の 50 秒後。wingetcreate で通った。2026-12-30 17:26 UTC マージ = publish の 2 時間 47 分後。2027-01-01 に `winget search` が 0.9.4 を返すことを確認）。** 所要を測れた update PR
+0.9.4 = PR #522099（2026-12-30 14:39:57 UTC 提出 = publish の 50 秒後。wingetcreate で通った。2026-12-30 17:26 UTC マージ = publish の 2 時間 47 分後。2027-01-01 に `winget search` が 0.9.4 を返すことを確認） /
+0.9.5 = PR #526131（2027-01-02 15:15:46 UTC 提出。wingetcreate で通った。マージ待ち）。** 所要を測れた update PR
 （0.1.12 / 0.2.0〜0.2.5 / 0.3.2〜0.3.7 / 0.4.0 / 0.5.0 / 0.6.0〜0.6.9 / 0.7.0〜0.7.9 / 0.8.0〜0.8.4 / 0.9.0〜0.9.4）は、**0.3.4 と 0.8.4 を除く全部が 46 分〜7 時間 35 分・
 中央値 1 時間前後、0.8.4 は 12 時間 1 分、0.3.4 だけ 29 時間**。自動検証は毎回 1 時間以内に終わり、幅を作っているのは人の承認の待ち。
 **古い版は壊れずに止まる**（エラーが出ないので気づく契機が無い）ので、
@@ -3369,8 +3370,9 @@ D5 の検査でボタンが死ぬ」と指摘したが、**承認待ちが出る
 
 **[Spec 93](specs/93_goal-suggestions.md)（目標の提案）は P0〜P3 完了・P4（実機）の 13 項目も済み。** 残りは、実機から直した「置き換わった案を帯で知らせる」画面の確認だけ。直していない観察 2 つは Spec の「P4 実機記録」。
 - **[Spec 94](specs/94_past-messages.md)** は査読か P0 から（指示待ち）
-- 同日、OpenAI Responses の関数ツールに `strict: false` を送るようにした（`failures.md` #171。次の版から）
-- 次のタグのノートの「利用者が負う条件」に足すもの = 目標の提案は既定オフ・許すと入力が毎回 500〜800 トークン増える・`muse-spark-1.3` は出すべきときに出さないことが多い
+- 同日、OpenAI Responses の関数ツールに `strict: false` を送るようにした（`failures.md` #171。`v0.9.5` から）
+- **同日 `v0.9.5` = `19d391b` を 4 経路で配った**（Spec 92・93 と #171 が初めて配布物に入った。タグ履歴が正。winget PR #526131 / tap `62b2d36`）。
+  **次の一手**: winget 0.9.5 のマージ確認 → タグ履歴と winget の節へ書き戻し / ランディングページのスケジュールのカードに目標と 1 回きりを足すか（未決）
 
 ## 現在地（2027-01-01 更新）
 
@@ -6054,6 +6056,15 @@ P4 は D12 どおり単独コミット = revert 単位が撤去に一致）。
   **タグは利用者、publish・winget・tap は Neo** — winget 0.7.3 = PR #491181（`gh repo sync` → `wingetcreate update … --out` で生成して確かめてから
   `wingetcreate submit --token`。`InstallerLocale` 無し・ProductCode は `{6A5AC8BF-…}`・`InstallerSha256` は Release の digest と一致。13:47:51 UTC 提出 =
   publish の 52 秒後。14:39:51 UTC マージ = publish の 53 分後）/ tap `e0ea261`（sha256 は Release API の `digest`）/ LP は `releases/latest` なので触らない
+- **`v0.9.5` = `19d391b`（2027-01-02 JST タグ。26 コミット — [Spec 92](specs/92_goals-and-one-shot-schedules.md)（目標と 1 回きりの予定）/ [Spec 93](specs/93_goal-suggestions.md)（目標の提案。既定オフ）/
+  OpenAI Responses の `strict: false`（#171）/ スケジュールのサーヴァントを表示名で出す）**。3 OS 緑（1 度目で通った）・アセット 7 件・publish 2027-01-02 15:15:07 UTC。
+  **タグの前に、手元の GUI 以外の全テスト（2,081 本）と `test.yml`（3 OS・2,120 本）を回して緑を確かめた。** 手元のテストは D: の空きが 23 GB では足りず 2 回とも 1 本も走らなかった
+  （`0xc000009a` と `1318`）→ `CARGO_TARGET_DIR=C:/fuseforks-target CARGO_INCREMENTAL=0 -j 4` で通った（C: は空きが 730 GB ある。次もこの形で回す）。
+  ノートは英・中・日の 3 部（`extra/release/v0.9.5.md`。gitignore 済み）で、「利用者が負う条件」は、v0.9.4 以前は 1 回きりか目標つきの予定が 1 つでもあると予定なしで起動する / 天井の無い目標は
+  止めるまでトークンを使う / 途中で落ちた実行の分は累計に入らない / 提案を許すと入力が毎回 500〜800 トークン増える / `muse-spark-1.3` は 60 回中 40 回 / CLI とコンテナに承認の画面は無い /
+  手で確かめたのは Windows で Claude と Gemini だけ・**置き換わった案の知らせは自動テストだけ**。
+  **承認は利用者、タグ・ノート・publish・winget・tap は Neo** — winget 0.9.5 = PR #526131（`InstallerLocale` 無し・ProductCode は `{6603D9FA-…}`・`InstallerSha256` は Release の digest と一致。15:15:46 UTC 提出 = publish の 39 秒後）/
+  tap `62b2d36`（sha256 は Release API の `digest`）/ LP は `releases/latest` なので直接取得のリンクは触らない（目標・1 回きりの予定をカードに足すかは未決）
 - **`v0.9.4` = `c923b92`（2026-12-30 JST タグ。17 コミット・うちコードは 8 本 — [Spec 91](specs/91_hard-stop.md)（■ で生成中の呼び出しを切る・「止めて送る」）の P1・P2 /
   次の依頼の処理中に前の答えの候補が出る件（#169・`95930d2`）/ 同梱ツールの省略できる欄の空の値（#170・`dc64867` / `b199d00`）/ `rag` の走査を ■ でやめる（`0e8fb7e`）/
   `rag` が見出しを解析しなくてよいファイルで解析しない（`c923b92`））**。3 OS 緑（1 度目で通った）・アセット 7 件・publish 2026-12-30 14:39:07 UTC。
